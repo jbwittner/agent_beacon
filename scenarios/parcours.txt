@@ -1,0 +1,71 @@
+// Parcours de validation : chaque étape vérifie une règle de #4, #11 et #12.
+//   simulateur : ./dev.sh scenario scenarios/parcours.txt
+//                captures dans .pio/captures/ (hors dépôt)
+//   carte      : ./dev.sh send scenarios/parcours.txt
+//                chaque @shot devient une pause pour regarder l'écran (~3 min au total)
+
+// 1. Démarrage : déconnecté.
+@shot .pio/captures/p01-demarrage.bmp
+
+// 2. Quotas reçus : affichés.
+{"quota":{"provider":"claude","five_hour":{"used":0.40,"reset_in_s":7200},"seven_day":{"used":0.10,"reset_in_s":600000}}}
+@wait 200
+@shot .pio/captures/p02-quotas.bmp
+
+// 3. Une minute plus tard, sans nouveau quota mais avec des battements :
+//    le compte à rebours a avancé (reset dans 1 h 59).
+@wait 10000
+{}
+@wait 10000
+{}
+@wait 10000
+{}
+@wait 10000
+{}
+@wait 10000
+{}
+@wait 10000
+{}
+@wait 200
+@shot .pio/captures/p03-compte-a-rebours.bmp
+
+// 4. Nouvelle réception : remplace l'affichage sans action.
+{"quota":{"provider":"claude","five_hour":{"used":0.45,"reset_in_s":7140},"seven_day":{"used":0.11,"reset_in_s":599940}}}
+@wait 200
+@shot .pio/captures/p04-mise-a-jour.bmp
+
+// 5. Seuils (décision JB), chaque fenêtre indépendamment :
+//    5 h pile à 80 % → anneau extérieur jaune ; 7 jours à 79 % → bleu.
+{"quota":{"provider":"claude","five_hour":{"used":0.80,"reset_in_s":7000},"seven_day":{"used":0.79,"reset_in_s":599000}}}
+@wait 200
+@shot .pio/captures/p05-seuil-80.bmp
+//    5 h pile à 95 % → rouge ; 7 jours à 94 % → jaune.
+{"quota":{"provider":"claude","five_hour":{"used":0.95,"reset_in_s":60},"seven_day":{"used":0.94,"reset_in_s":598900}}}
+@wait 200
+@shot .pio/captures/p06-seuil-95.bmp
+
+// 6. Le reset 5 h passe (60 s) sans nouveau quota : anneau gris, plus de
+//    rouge. Les battements maintiennent la liaison.
+@wait 30000
+{}
+@wait 31000
+@shot .pio/captures/p07-reset-passe.bmp
+
+// 7. Nouvelle fenêtre peu consommée : retour à la couleur normale.
+{"quota":{"provider":"claude","five_hour":{"used":0.02,"reset_in_s":18000},"seven_day":{"used":0.94,"reset_in_s":598800}}}
+@wait 200
+@shot .pio/captures/p08-retour-normal.bmp
+
+// 8. Plus rien pendant 61 s : liaison perdue, quotas effacés.
+@wait 61000
+@shot .pio/captures/p09-liaison-perdue.bmp
+
+// 9. Reprise : en attente de données, sans restaurer les anciens quotas.
+{}
+@wait 200
+@shot .pio/captures/p10-reprise.bmp
+
+// 10. Nouveaux quotas : retour à l'affichage.
+{"quota":{"provider":"claude","five_hour":{"used":0.05,"reset_in_s":17000}}}
+@wait 200
+@shot .pio/captures/p11-nouveaux-quotas.bmp

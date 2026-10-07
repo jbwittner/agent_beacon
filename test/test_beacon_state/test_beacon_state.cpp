@@ -1,0 +1,158 @@
+/* Tests de l'état du Beacon : liaison (#11) et instantanés de quotas (#4).
+ * Le temps est simulé : aucun test n'attend réellement.
+ * Lancer : pio test -e test
+ */
+#include <string.h>
+#include <unity.h>
+#include "core/beacon_state.h"
+
+using namespace beacon;
+
+void setUp() {}
+void tearDown() {}
+
+static Message heartbeat() { return Message(); }
+
+static Message quota(float fiveHourUsed, uint32_t fiveHourResetS) {
+  Message m;
+  m.hasQuota = true;
+  m.quota.fiveHour.known = true;
+  m.quota.fiveHour.used = fiveHourUsed;
+  m.quota.fiveHour.resetKnown = true;
+  m.quota.fiveHour.resetInS = fiveHourResetS;
+  return m;
+}
+
+// --- Liaison -----------------------------------------------------------------
+
+void test_starts_disconnected() {
+  BeaconState s;
+  TEST_ASSERT_EQUAL(LinkStatus::Disconnected, s.link());
+}
+
+void test_heartbeat_waits_for_data() {
+  BeaconState s;
+  s.on_message(heartbeat(), 1000);
+  TEST_ASSERT_EQUAL(LinkStatus::WaitingData, s.link());
+}
+
+void test_quota_makes_link_active() {
+  BeaconState s;
+  s.on_message(quota(0.5f, 600), 1000);
+  TEST_ASSERT_EQUAL(LinkStatus::Active, s.link());
+}
+
+void test_link_lost_after_timeout_only() {
+  BeaconState s;
+  s.on_message(quota(0.5f, 600), 1000);
+  TEST_ASSERT_FALSE(s.tick(1000 + kLinkTimeoutMs));
+  TEST_ASSERT_EQUAL(LinkStatus::Active, s.link());
+  TEST_ASSERT_TRUE(s.tick(1000 + kLinkTimeoutMs + 1));
+  TEST_ASSERT_EQUAL(LinkStatus::Disconnected, s.link());
+  TEST_ASSERT_FALSE(s.tick(1000 + kLinkTimeoutMs + 2));  // signalé une seule fois
+}
+
+void test_heartbeats_keep_link_alive() {
+  BeaconState s;
+  s.on_message(quota(0.5f, 600), 0);
+  for (uint32_t t = 10000; t <= 300000; t += 10000) {
+    s.on_message(heartbeat(), t);
+    TEST_ASSERT_FALSE(s.tick(t + 5000));
+  }
+  TEST_ASSERT_EQUAL(LinkStatus::Active, s.link());
+}
+
+void test_link_loss_forgets_quotas() {
+  BeaconState s;
+  s.on_message(quota(0.5f, 600), 0);
+  s.tick(kLinkTimeoutMs + 1);
+  TEST_ASSERT_FALSE(s.quotas(Provider::Claude).received);
+
+  // Reprise : en attente, sans restaurer l'ancien quota
+  s.on_message(heartbeat(), kLinkTimeoutMs + 10);
+  TEST_ASSERT_EQUAL(LinkStatus::WaitingData, s.link());
+}
+
+void test_millis_wraparound_is_harmless() {
+  BeaconState s;
+  const uint32_t nearWrap = UINT32_MAX - 5000;
+  s.on_message(quota(0.5f, 600), nearWrap);
+  TEST_ASSERT_FALSE(s.tick(nearWrap + 30000));  // déborde, 30 s plus tard
+  TEST_ASSERT_EQUAL(LinkStatus::Active, s.link());
+}
+
+// --- Quotas ------------------------------------------------------------------
+
+void test_quota_message_replaces_whole_snapshot() {
+  BeaconState s;
+  Message both = quota(0.5f, 600);
+  both.quota.sevenDay.known = true;
+  both.quota.sevenDay.used = 0.2f;
+  s.on_message(both, 0);
+  TEST_ASSERT_TRUE(s.quotas(Provider::Claude).sevenDay.report.known);
+
+  // Le message suivant ne fournit plus la fenêtre 7 jours : elle devient
+  // inconnue au lieu de garder l'ancienne valeur comme si elle était actuelle.
+  s.on_message(quota(0.6f, 500), 1000);
+  TEST_ASSERT_FALSE(s.quotas(Provider::Claude).sevenDay.report.known);
+  TEST_ASSERT_FLOAT_WITHIN(0.0001f, 0.6f, s.quotas(Provider::Claude).fiveHour.report.used);
+}
+
+void test_reset_countdown() {
+  BeaconState s;
+  s.on_message(quota(0.5f, 120), 10000);
+  const WindowState &w = s.quotas(Provider::Claude).fiveHour;
+  TEST_ASSERT_EQUAL_UINT32(120, w.reset_remaining_s(10000));
+  TEST_ASSERT_EQUAL_UINT32(119, w.reset_remaining_s(11000));
+  TEST_ASSERT_EQUAL_UINT32(1, w.reset_remaining_s(10000 + 119999));
+  TEST_ASSERT_FALSE(w.reset_passed(10000 + 119999));
+  TEST_ASSERT_EQUAL_UINT32(0, w.reset_remaining_s(10000 + 120000));
+  TEST_ASSERT_TRUE(w.reset_passed(10000 + 120000));
+}
+
+void test_unknown_reset_never_passes() {
+  BeaconState s;
+  Message m = quota(0.5f, 0);
+  m.quota.fiveHour.resetKnown = false;
+  s.on_message(m, 0);
+  TEST_ASSERT_FALSE(s.quotas(Provider::Claude).fiveHour.reset_passed(999999));
+}
+
+void test_test_flag_follows_latest_snapshot() {
+  BeaconState s;
+  Message fixture = quota(0.5f, 600);
+  fixture.quota.isTest = true;
+  s.on_message(fixture, 0);
+  TEST_ASSERT_TRUE(s.quotas(Provider::Claude).isTest);
+  s.on_message(quota(0.5f, 600), 1000);
+  TEST_ASSERT_FALSE(s.quotas(Provider::Claude).isTest);
+}
+
+// --- Révision ----------------------------------------------------------------
+
+void test_revision_changes_only_on_visible_change() {
+  BeaconState s;
+  s.on_message(quota(0.5f, 600), 0);
+  const uint32_t r = s.revision();
+  s.on_message(heartbeat(), 10);  // battement : rien ne change à l'écran
+  TEST_ASSERT_EQUAL_UINT32(r, s.revision());
+  s.on_message(quota(0.6f, 500), 20);
+  TEST_ASSERT_NOT_EQUAL(r, s.revision());
+}
+
+int main() {
+  UNITY_BEGIN();
+  RUN_TEST(test_starts_disconnected);
+  RUN_TEST(test_heartbeat_waits_for_data);
+  RUN_TEST(test_quota_makes_link_active);
+  RUN_TEST(test_link_lost_after_timeout_only);
+  RUN_TEST(test_heartbeats_keep_link_alive);
+  RUN_TEST(test_link_loss_forgets_quotas);
+  RUN_TEST(test_millis_wraparound_is_harmless);
+  RUN_TEST(test_quota_message_replaces_whole_snapshot);
+  RUN_TEST(test_reset_countdown);
+  RUN_TEST(test_unknown_reset_never_passes);
+  RUN_TEST(test_test_flag_follows_latest_snapshot);
+  RUN_TEST(test_revision_changes_only_on_visible_change);
+  return UNITY_END();
+}

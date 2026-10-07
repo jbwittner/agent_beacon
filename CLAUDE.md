@@ -4,36 +4,45 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## Project
 
-"Objet quotas": firmware for a Waveshare ESP32-S3-Touch-LCD-2.1 (round 480×480 ST7701 RGB panel, CST820 touch, 8 MB OPI PSRAM, 16 MB flash). A Mac companion app (not in this repo) drives the board over USB serial: it pushes Claude Code / opencode quota levels and session alerts, and the board renders them with LVGL. Code comments and UI strings are in French — keep that convention.
+Agent Beacon: firmware for a Waveshare ESP32-S3-Touch-LCD-2.1 (round 480×480 ST7701 RGB panel, CST820 touch, 8 MB OPI PSRAM, 16 MB flash). A host computer pushes Claude quota snapshots over USB serial; the board renders them with LVGL. Scope is currently **Claude quotas only** — no session alerts, no other tools/providers. Code comments, UI strings and docs are in French — keep that convention. Serial logs stay ASCII.
+
+Detailed docs live in `docs/` (French): `protocole.md` (serial contract, shared with the host side), `architecture.md` (layers, rules, how-to recipes), `ecran.md` (every screen state with simulator captures), `decisions.md` (choices awaiting product validation).
 
 ## Commands
 
-PlatformIO project; `platformio.ini` sits at the repo root, sources live under `firmware/` (`src_dir`/`include_dir` are remapped). Single env: `waveshare_21`. Uses the pioarduino platform (Arduino-ESP32 3.x), not the stock espressif32 platform.
+PlatformIO project; `platformio.ini` at the repo root, sources under `firmware/` (`src_dir`/`include_dir` remapped). `dev.sh` wraps everything:
 
 ```bash
-pio run                       # build
-pio run -t upload             # flash over USB
-pio device monitor            # serial monitor, 115200, with esp32_exception_decoder
-pio run -t upload -t monitor  # flash then monitor
+./dev.sh build            # board firmware (env waveshare_21, pioarduino / Arduino-ESP32 3.x)
+./dev.sh upload | flash   # flash (then monitor), 115200 with esp32_exception_decoder
+./dev.sh test             # Unity tests of core/ on the Mac (env test) — pio test -e test
+./dev.sh sim              # SDL2 simulator window (env sim), JSON lines on stdin
+./dev.sh scenario <file>  # replay a scenario headless (virtual clock), shots in .pio/captures/
+./dev.sh shots            # regenerate docs/captures/*.png from scenarios/captures.txt
+./dev.sh send [file]      # play a scenario on the real board over USB (tools/beacon_send.py, pio's python+pyserial); no file = interactive
+./dev.sh version          # sha256[:8] of last built ELF; must match "# pret (protocole 2, firmware xxxxxxxx)" from the board
+./tools/gen_fonts.sh      # regenerate firmware/src/ui/fonts (needs npx + a prior pio run)
 ```
 
-No tests or linter. Library versions are pinned on purpose (`lvgl@8.3.10`, `ArduinoJson@7.4.2`) — LVGL code is v8 API, don't use v9 calls.
+Library versions are pinned on purpose (`lvgl@8.3.10`, `ArduinoJson@7.4.2`) — LVGL code is v8 API, don't use v9 calls.
 
-## Serial protocol (USB CDC, 115200)
-
-One JSON object per line, newline-terminated, max 511 bytes. Host → board:
-
-- `{"q5h":0.62,"qweek":0.35,"reset":"14:30"}` — quotas as 0.0–1.0 (fields optional, applied independently)
-- `{"alert":{"tool":"cc"|"oc","session":"name"}}` — shows full-screen pulsing alert (orange for Claude Code, purple for opencode)
-- `{"clear":true}` — hides alert
-
-Board → host: `{"t":"ack"}` when the alert is touched; every line starting with `#` is a log the host must ignore. No valid message for `OFFLINE_TIMEOUT_MS` (60 s) → UI greys out as "hors ligne"; host is expected to send at least every 10 s.
+After any UI change: run `./dev.sh shots` and look at the PNGs; after any logic change: `./dev.sh test`. Validate with the simulator before the board.
 
 ## Architecture
 
-- `firmware/src/main.cpp` is the only application code: UI construction (`build_ui`), protocol parsing (`read_serial` → `apply`), and offline handling. Everything else in `firmware/src/` is Waveshare's `01_LVGL_Arduino` demo drivers, kept intentionally unchanged — prefer adding logic to `main.cpp` over editing drivers.
-- Threading: `loop()` on core 1 polls serial and calls `Lvgl_Loop()` (`lv_timer_handler`); all LVGL calls must stay on this task (LVGL is not thread-safe). `Driver_Loop` runs as a FreeRTOS task pinned to core 0 polling IMU/RTC/battery. LVGL tick comes from an `esp_timer` (`LV_TICK_CUSTOM 0`).
-- Display: LVGL draw buffers are the RGB panel's two PSRAM frame buffers (`esp_lcd_rgb_panel_get_frame_buffer`) with `full_refresh = 1`; flush goes through `LCD_addWindow`.
-- Init order matters (`setup()`): `Driver_Init` (I2C, TCA9554PWR IO expander — LCD, touch and SD control lines plus buzzer (EXIO8) go through it via `Set_EXIO`, so it must be up first — RTC, IMU) → `LCD_Init` → `SD_Init` (must come after LCD; re-init SD if LCD is re-initialised) → `Lvgl_Init` → `build_ui`.
-- `Lvgl_Init` still creates the demo "Hello Ardino and LVGL!" label on the active screen; `build_ui` draws on that same screen.
-- LVGL config: `firmware/include/lv_conf.h` (picked up via `-DLV_CONF_INCLUDE_SIMPLE`). Only Montserrat 20/28/48 are enabled for the UI's `set_font` helper; enable more fonts there if a new size is needed.
+Layers under `firmware/src/` (include paths are rooted there: `#include "core/protocol.h"`):
+
+- `core/` — pure C++ (ArduinoJson only, no LVGL/Arduino), compiled alone by the `test` env. `protocol` (line assembly + JSON → `Message`), `beacon_state` (link status + latest quota snapshot; time passed in as `nowMs`, unsigned-subtraction arithmetic), `view_model` (state → `ScreenView`: all texts, greyed values, which screen). **Every display decision belongs in `view_model.cpp`, with a test.**
+- `ui/` — LVGL only: `screen` builds widgets once and renders a `ScreenView`, touching only what changed (full_refresh redraws the whole screen on any invalidation). Layout constants at the top of `screen.cpp`, colours/ring geometry in `theme.h`, `mascot` is the animated Claude sprite.
+- `app/` — glue: `app_feed(char)`, `app_tick()` (re-renders on `revision()` change or every second for countdowns). Platforms implement `platform_now_ms()` / `platform_send_line()` (`app/platform.h`).
+- `board/` — `main.cpp` (setup/loop) + `drivers/` = Waveshare `01_LVGL_Arduino` demo drivers, kept unchanged (moved, not edited; they include each other by bare filename).
+- `sim/` — `main_sim.cpp` (window mode, or `--headless` with virtual clock reading a scenario from stdin; `@wait/@shot/@touch/@quit` directives).
+- `scenarios/` (repo root) — scenario files shared by the simulator (`@shot` = capture) and the board via `tools/beacon_send.py` (`@shot` = pause, `@touch` ignored).
+
+Key rules (see `docs/decisions.md`): a `quota` message is a full snapshot (missing window → greyed "donnée absente", never 0 %); `reset_in_s` is relative and counted down locally; past reset → greyed; ring colour per window from the displayed (rounded) percent: ≥80 % yellow, ≥95 % red, else window colour (JB decision, `kWarningPercent`/`kCriticalPercent`); `test: true` → "données de test" badge; 60 s without a valid line → disconnected, quotas forgotten, nothing restored on reconnect.
+
+Board threading: `loop()` on core 1 does serial, app and `Lvgl_Loop()` — all LVGL calls must stay there. `Driver_Loop` runs on core 0 polling IMU/RTC/battery. LVGL tick from an `esp_timer`.
+
+Board init order matters (`setup()`): `Driver_Init` (I2C, TCA9554PWR IO expander — LCD, touch, SD control lines and buzzer EXIO8 go through it) → `LCD_Init` → `SD_Init` (after LCD; re-init SD if LCD is re-initialised) → `Lvgl_Init` (creates a demo label, cleared by `BeaconScreen::build`) → `app_init`.
+
+Fonts: LVGL's built-in Montserrat is ASCII-only, so the UI uses generated `beacon_font_20/28` (ASCII + Latin-1) and `beacon_font_48` (digits, `%`, `-` only). Only built-in Montserrat 14 stays enabled in `firmware/include/lv_conf.h` (LVGL/demo default).

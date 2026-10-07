@@ -1,0 +1,118 @@
+# Protocole série — version 2
+
+Contrat entre l'ordinateur hôte et le Beacon. Il est partagé par le lot 1
+([#12](https://forgejo.wittner.tech/jbwittner/agent_beacon/issues/12), réception
+et affichage) et le lot 2 ([#13](https://forgejo.wittner.tech/jbwittner/agent_beacon/issues/13),
+émission côté hôte). Toute évolution se fait ici d'abord, puis dans le code
+(`firmware/src/core/protocol.cpp`) et ses tests (`test/test_protocol`).
+
+## Transport
+
+| | |
+|---|---|
+| Liaison | USB CDC (port série virtuel), 115 200 bauds |
+| Trame | une ligne = un objet JSON, terminée par `\n` (`\r\n` accepté) |
+| Taille | 511 octets maximum par ligne, sans le retour à la ligne ; une ligne plus longue est ignorée en entier |
+| Encodage | UTF-8 |
+
+## Hôte → Beacon
+
+Un message est un objet JSON. Les clés inconnues sont ignorées : un hôte plus
+récent que le firmware ne le casse pas.
+
+### Quotas : `quota`
+
+```json
+{"quota":{
+  "provider": "claude",
+  "test": false,
+  "five_hour": {"used": 0.62, "reset_in_s": 5400},
+  "seven_day": {"used": 0.35, "reset_in_s": 302400}
+}}
+```
+
+(Sur le fil, le message tient sur une seule ligne.)
+
+| Champ | Type | Obligatoire | Sens |
+|---|---|---|---|
+| `provider` | chaîne | oui | fournisseur ; seule valeur acceptée : `"claude"` |
+| `test` | booléen | non (`false`) | `true` pour toute donnée de fixture : l'écran affiche « données de test » |
+| `five_hour` | objet ou `null` | non | fenêtre glissante de 5 heures |
+| `seven_day` | objet ou `null` | non | fenêtre de 7 jours (« hebdomadaire ») |
+| `….used` | nombre ≥ 0 | non | **part utilisée** du quota : `0.62` = 62 % utilisés. Peut dépasser `1.0` |
+| `….reset_in_s` | nombre ≥ 0 | non | secondes restantes avant le reset de la fenêtre, **calculées au moment de l'émission** |
+
+Règles :
+
+1. **Un message `quota` est un instantané complet.** Il remplace tout ce que le
+   Beacon savait du fournisseur. Une fenêtre absente, `null` ou sans `used`
+   devient « donnée absente » à l'écran (grisée), même si un message
+   précédent l'avait fournie. L'hôte ne doit donc jamais omettre une fenêtre
+   qu'il connaît.
+2. **Rien n'est inventé.** Une valeur invalide (négative, mauvais type) est
+   traitée comme absente, et le Beacon le signale dans ses logs. Il n'y a pas
+   de valeur par défaut : une donnée manquante n'est jamais affichée comme 0 %.
+3. **Le compte à rebours est relatif.** `reset_in_s` évite de synchroniser les
+   horloges : le Beacon décompte à partir de la réception. L'hôte recalcule la
+   valeur à chaque émission. Renvoyer un ancien message tel quel ferait passer
+   une ancienne mesure pour fraîche (#13).
+4. **Reset dépassé.** Quand le compte à rebours atteint zéro sans nouveau
+   message, la fenêtre est grisée (« reset atteint ») : la valeur reçue
+   décrit une période terminée.
+5. `reset_in_s` sans `used` est ignoré. Au-delà de 30 jours, il est rejeté
+   comme invalide.
+6. Un `test` qui n'est pas un booléen compte comme `true` : mieux vaut un
+   bandeau de trop qu'une fixture prise pour une mesure réelle.
+
+### Battement : `{}`
+
+Tout objet JSON valide, même vide, prouve que la liaison est vivante. L'hôte
+envoie un message au moins toutes les **10 secondes** ; `{}` suffit quand il
+n'a rien de nouveau.
+
+## Beacon → hôte
+
+Le Beacon n'envoie que des logs : des lignes qui commencent par `#`, que
+l'hôte peut afficher pour la mise au point mais ne doit pas interpréter.
+
+| Log | Cause |
+|---|---|
+| `# pret (protocole 2, firmware 46783bf4)` | démarrage terminé ; l'empreinte identifie le firmware flashé (`./dev.sh version`) |
+| `# ok` | message compris entièrement |
+| `# partiellement ignore : …` | message valide dont une partie a été ignorée (le détail suit) |
+| `# ligne ignoree : …` | JSON illisible ou qui n'est pas un objet |
+| `# ligne trop longue, ignoree` | plus de 511 octets |
+| `# liaison perdue : quotas effaces` | aucun message depuis 60 s |
+
+## Liaison
+
+| État | Condition | Écran |
+|---|---|---|
+| Déconnecté | rien reçu depuis le démarrage, ou depuis **60 s** | « Déconnecté — Aucune information reçue » |
+| En attente de données | messages reçus, mais aucun `quota` depuis la (re)connexion | « En attente de données » |
+| Actif | au moins un `quota` reçu depuis la (re)connexion | quotas |
+
+À la perte de liaison, le Beacon **oublie** les quotas. Rien n'est restauré à
+la reprise : il faut un nouveau message `quota` (#11).
+
+## Migration depuis la version 1
+
+| Version 1 | Version 2 |
+|---|---|
+| `{"q5h":0.62}` | `{"quota":{"provider":"claude","five_hour":{"used":0.62}}}` |
+| `{"qweek":0.35}` | `"seven_day":{"used":0.35}` dans le même `quota` |
+| `{"reset":"14:30"}` (heure locale, 5 h seulement) | `"reset_in_s"` dans chaque fenêtre |
+| champs appliqués un par un | instantané complet par fournisseur |
+| `alert`, `clear`, réponse `{"t":"ack"}` | retirés pour l'instant (ignorés s'ils sont envoyés) |
+
+Le Beacon logue `# partiellement ignore : ancien format q5h/qweek/reset ignore, …`
+quand il reçoit les anciennes clés de quotas.
+
+## Essayer sans hôte
+
+Le simulateur accepte exactement ces lignes sur son entrée standard :
+
+```bash
+./dev.sh sim
+{"quota":{"provider":"claude","test":true,"five_hour":{"used":0.4,"reset_in_s":3600}}}
+```

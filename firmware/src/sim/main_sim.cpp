@@ -1,176 +1,363 @@
-/* Simulateur de l'écran rond sur le Mac (SDL2) : même interface et même
- * protocole que la carte (ui.cpp), sans téléverser.
+/* Simulateur de l'écran rond sur le Mac (SDL2) : même application que la
+ * carte (app/, core/, ui/), sans téléverser.
  *
- * Entrée : lignes JSON sur stdin, comme sur le port série. La souris fait le doigt.
- * Sortie : ce que la carte enverrait au Mac, sur stdout.
- * Raccourcis (fenêtre au premier plan) :
- *   espace  quotas au hasard     a  alerte Claude Code    o  alerte opencode
- *   c       efface l'alerte      h  battement toutes les 10 s (oui/non)
- *   q, Échap  quitter
+ * Deux modes :
+ *
+ *   program               fenêtre interactive. Les lignes tapées sur stdin
+ *                         sont envoyées comme par le port série ; la souris
+ *                         fait le doigt. Raccourcis (fenêtre au premier plan) :
+ *                           espace  quotas au hasard (marqués données de test)
+ *                           p       quotas partiels (fenêtre 7 jours absente)
+ *                           h       battement toutes les 10 s (oui/non)
+ *                           q, Échap  quitter
+ *
+ *   program --headless    sans fenêtre, avec une horloge virtuelle : lit un
+ *                         scénario complet sur stdin, le rejoue aussi vite que
+ *                         possible, puis s'arrête. Sert à valider l'interface
+ *                         et à produire les captures de la documentation
+ *                         (./dev.sh shots, scénarios dans scenarios/).
+ *
+ * Format des lignes, dans les deux modes :
+ *   {...}            message JSON envoyé au Beacon
+ *   // texte         commentaire, ignoré
+ *   @wait <ms>       attend (temps virtuel en mode --headless)
+ *   @shot <fichier>  capture l'écran au format BMP
+ *   @touch <x> <y>   appui bref à cette position (0 à 479)
+ *   @quit            quitte
+ *
+ * Sortie : ce que la carte enverrait à l'hôte, sur stdout.
  */
 #define SDL_MAIN_HANDLED
 #include <SDL.h>
 #include <poll.h>
 #include <stdio.h>
 #include <stdlib.h>
+#include <string.h>
 #include <unistd.h>
 #include <lvgl.h>
-#include "../ui.h"
+#include <string>
+#include <deque>
+#include "app/app.h"
+#include "app/platform.h"
 
-#define W 480
-#define H 480
-#define BEAT_MS 10000
+namespace {
 
-static SDL_Renderer *ren;
-static SDL_Texture *tex;
-static uint16_t frame[W * H];
-static bool inside[W * H];   // l'écran est rond : le reste reste noir
-static lv_color_t lvBuf[W * H];
-static int mouseX, mouseY;
-static bool mouseDown;
+constexpr int kWidth = 480;
+constexpr int kHeight = 480;
+constexpr uint32_t kHeartbeatMs = 10000;  // comme l'hôte réel
+constexpr uint32_t kStepMs = 5;           // pas de la boucle principale
+constexpr uint32_t kTouchMs = 100;        // durée d'un @touch
 
-uint32_t ui_now_ms() {
-  return SDL_GetTicks();
+// --- Écran ---------------------------------------------------------------------
+
+bool gHeadless = false;
+SDL_Renderer *gRenderer = nullptr;
+SDL_Texture *gTexture = nullptr;
+uint16_t gFrame[kWidth * kHeight];   // RGB565, ce que montrerait la dalle
+bool gInsideCircle[kWidth * kHeight];  // l'écran est rond : le reste reste noir
+lv_color_t gLvglBuffer[kWidth * kHeight];
+
+void compute_round_mask() {
+  const float radius = kWidth / 2.0f;
+  for (int y = 0; y < kHeight; y++) {
+    for (int x = 0; x < kWidth; x++) {
+      const float dx = x - (kWidth - 1) / 2.0f;
+      const float dy = y - (kHeight - 1) / 2.0f;
+      gInsideCircle[y * kWidth + x] = dx * dx + dy * dy <= radius * radius;
+    }
+  }
 }
 
-void ui_send(const char *line) {
+void flush_cb(lv_disp_drv_t *drv, const lv_area_t *area, lv_color_t *px) {
+  for (int y = area->y1; y <= area->y2; y++) {
+    for (int x = area->x1; x <= area->x2; x++, px++) {
+      const int i = y * kWidth + x;
+      gFrame[i] = gInsideCircle[i] ? px->full : 0;
+    }
+  }
+  if (!gHeadless) {
+    SDL_UpdateTexture(gTexture, NULL, gFrame, kWidth * sizeof(uint16_t));
+    SDL_RenderClear(gRenderer);
+    SDL_RenderCopy(gRenderer, gTexture, NULL, NULL);
+    SDL_RenderPresent(gRenderer);
+  }
+  lv_disp_flush_ready(drv);
+}
+
+bool save_screenshot(const char *path) {
+  beacon::app_tick();  // applique les messages qui précèdent immédiatement le @shot
+  lv_refr_now(NULL);   // et les dessine
+  SDL_Surface *surface = SDL_CreateRGBSurfaceWithFormatFrom(
+      gFrame, kWidth, kHeight, 16, kWidth * sizeof(uint16_t), SDL_PIXELFORMAT_RGB565);
+  const bool ok = surface != nullptr && SDL_SaveBMP(surface, path) == 0;
+  SDL_FreeSurface(surface);
+  return ok;
+}
+
+// --- Doigt (souris ou @touch) --------------------------------------------------------
+
+int gPointerX = 0;
+int gPointerY = 0;
+bool gPointerDown = false;
+
+void pointer_cb(lv_indev_drv_t *, lv_indev_data_t *data) {
+  data->point.x = gPointerX;
+  data->point.y = gPointerY;
+  data->state = gPointerDown ? LV_INDEV_STATE_PR : LV_INDEV_STATE_REL;
+}
+
+// --- Horloge ---------------------------------------------------------------------------
+// Temps réel en mode fenêtre, temps virtuel en mode --headless : un scénario
+// d'une heure se rejoue alors en quelques secondes.
+
+uint32_t gNowMs = 0;
+
+void advance_clock() {
+  if (gHeadless) {
+    gNowMs += kStepMs;
+  } else {
+    gNowMs = SDL_GetTicks();
+  }
+}
+
+// --- Lignes entrantes (stdin, scénario, raccourcis) ---------------------------------
+
+std::deque<std::string> gPending;  // lignes en attente d'exécution
+uint32_t gResumeAtMs = 0;          // fin du @wait en cours
+uint32_t gReleaseAtMs = 0;         // fin du @touch en cours
+bool gRunning = true;
+
+void send_to_beacon(const char *json) {
+  printf("> %s\n", json);
+  for (const char *p = json; *p; p++) beacon::app_feed(*p);
+  beacon::app_feed('\n');
+}
+
+// Exécute une ligne : message JSON, commentaire ou commande @.
+void run_line(const std::string &line) {
+  const char *text = line.c_str();
+  while (*text == ' ' || *text == '\t') text++;
+  if (*text == '\0' || strncmp(text, "//", 2) == 0) return;
+  if (*text != '@') {
+    send_to_beacon(text);
+    return;
+  }
+
+  char path[512];
+  unsigned ms = 0;
+  int x = 0, y = 0;
+  if (sscanf(text, "@wait %u", &ms) == 1) {
+    gResumeAtMs = gNowMs + ms;
+  } else if (sscanf(text, "@shot %511s", path) == 1) {
+    printf(save_screenshot(path) ? "# capture : %s\n" : "# capture impossible : %s\n", path);
+  } else if (sscanf(text, "@touch %d %d", &x, &y) == 2) {
+    gPointerX = x;
+    gPointerY = y;
+    gPointerDown = true;
+    gReleaseAtMs = gNowMs + kTouchMs;
+    gResumeAtMs = gReleaseAtMs + kTouchMs;  // laisse LVGL voir l'appui puis le relâché
+  } else if (strncmp(text, "@quit", 5) == 0) {
+    gRunning = false;
+  } else {
+    printf("# commande inconnue : %s\n", text);
+  }
+}
+
+void run_pending_lines() {
+  if (gPointerDown && gNowMs >= gReleaseAtMs) gPointerDown = false;
+  while (gRunning && !gPending.empty() && gNowMs >= gResumeAtMs) {
+    std::string line = gPending.front();
+    gPending.pop_front();
+    run_line(line);
+  }
+}
+
+// Découpe stdin en lignes. `blocking` : lit tout jusqu'à la fin du flux (mode
+// --headless, pour que l'attente du pipe ne consomme pas de temps virtuel) ;
+// sinon lit seulement ce qui est déjà disponible.
+bool gStdinOpen = true;
+std::string gStdinPartial;
+
+void read_stdin(bool blocking) {
+  struct pollfd pfd = {STDIN_FILENO, POLLIN, 0};
+  while (gStdinOpen && (blocking || poll(&pfd, 1, 0) > 0)) {
+    char buf[256];
+    const ssize_t n = read(STDIN_FILENO, buf, sizeof(buf));
+    if (n <= 0) {
+      gStdinOpen = false;
+      if (!gStdinPartial.empty()) gPending.push_back(gStdinPartial);
+      break;
+    }
+    for (ssize_t i = 0; i < n; i++) {
+      if (buf[i] == '\n') {
+        gPending.push_back(gStdinPartial);
+        gStdinPartial.clear();
+      } else {
+        gStdinPartial += buf[i];
+      }
+    }
+  }
+}
+
+// --- Raccourcis du mode fenêtre --------------------------------------------------------
+
+bool gHeartbeat = true;
+
+void send_random_quotas(bool withSevenDay) {
+  char line[256];
+  const double fiveHour = rand() % 101 / 100.0;
+  const int fiveHourReset = rand() % (5 * 3600);
+  if (withSevenDay) {
+    snprintf(line, sizeof(line),
+             "{\"quota\":{\"provider\":\"claude\",\"test\":true,"
+             "\"five_hour\":{\"used\":%.2f,\"reset_in_s\":%d},"
+             "\"seven_day\":{\"used\":%.2f,\"reset_in_s\":%d}}}",
+             fiveHour, fiveHourReset, rand() % 101 / 100.0, rand() % (7 * 86400));
+  } else {
+    snprintf(line, sizeof(line),
+             "{\"quota\":{\"provider\":\"claude\",\"test\":true,"
+             "\"five_hour\":{\"used\":%.2f,\"reset_in_s\":%d}}}",
+             fiveHour, fiveHourReset);
+  }
+  send_to_beacon(line);
+}
+
+void handle_key(SDL_Keycode key) {
+  switch (key) {
+    case SDLK_SPACE: send_random_quotas(true); break;
+    case SDLK_p: send_random_quotas(false); break;
+    case SDLK_h:
+      gHeartbeat = !gHeartbeat;
+      beacon::platform_send_line(gHeartbeat ? "# battement : oui"
+                                            : "# battement : non (deconnexion dans 60 s)");
+      break;
+    case SDLK_q:
+    case SDLK_ESCAPE: gRunning = false; break;
+  }
+}
+
+void poll_window_events() {
+  SDL_Event e;
+  while (SDL_PollEvent(&e)) {
+    switch (e.type) {
+      case SDL_QUIT:
+        gRunning = false;
+        break;
+      case SDL_MOUSEMOTION:
+        gPointerX = e.motion.x;
+        gPointerY = e.motion.y;
+        break;
+      case SDL_MOUSEBUTTONDOWN:
+      case SDL_MOUSEBUTTONUP:
+        if (e.button.button == SDL_BUTTON_LEFT) {
+          gPointerX = e.button.x;
+          gPointerY = e.button.y;
+          gPointerDown = e.type == SDL_MOUSEBUTTONDOWN;
+        }
+        break;
+      case SDL_KEYDOWN:
+        handle_key(e.key.keysym.sym);
+        break;
+    }
+  }
+}
+
+// --- Initialisation ---------------------------------------------------------------------
+
+void open_window() {
+  SDL_Init(SDL_INIT_VIDEO);
+  SDL_Window *window = SDL_CreateWindow("Agent Beacon – simulateur", SDL_WINDOWPOS_CENTERED,
+                                        SDL_WINDOWPOS_CENTERED, kWidth, kHeight, 0);
+  gRenderer = SDL_CreateRenderer(window, -1, SDL_RENDERER_ACCELERATED);
+  gTexture = SDL_CreateTexture(gRenderer, SDL_PIXELFORMAT_RGB565, SDL_TEXTUREACCESS_STREAMING,
+                               kWidth, kHeight);
+}
+
+// Même configuration d'affichage que la carte : écran entier redessiné à
+// chaque modification (full_refresh).
+void init_lvgl() {
+  lv_init();
+
+  static lv_disp_draw_buf_t drawBuffer;
+  lv_disp_draw_buf_init(&drawBuffer, gLvglBuffer, NULL, kWidth * kHeight);
+  static lv_disp_drv_t display;
+  lv_disp_drv_init(&display);
+  display.hor_res = kWidth;
+  display.ver_res = kHeight;
+  display.flush_cb = flush_cb;
+  display.full_refresh = 1;
+  display.draw_buf = &drawBuffer;
+  lv_disp_drv_register(&display);
+
+  static lv_indev_drv_t pointer;
+  lv_indev_drv_init(&pointer);
+  pointer.type = LV_INDEV_TYPE_POINTER;
+  pointer.read_cb = pointer_cb;
+  lv_indev_drv_register(&pointer);
+}
+
+}  // namespace
+
+// --- Services fournis à l'application ----------------------------------------------
+
+namespace beacon {
+
+uint32_t platform_now_ms() {
+  return gNowMs;
+}
+
+void platform_send_line(const char *line) {
   printf("%s\n", line);
   fflush(stdout);
 }
 
-// Comme si le Mac envoyait la ligne
-static void send_line(const char *line) {
-  printf("> %s\n", line);
-  for (const char *p = line; *p; p++) ui_feed(*p);
-  ui_feed('\n');
-}
+}  // namespace beacon
 
-static void flush_cb(lv_disp_drv_t *drv, const lv_area_t *area, lv_color_t *px) {
-  for (int y = area->y1; y <= area->y2; y++) {
-    for (int x = area->x1; x <= area->x2; x++, px++) {
-      int i = y * W + x;
-      frame[i] = inside[i] ? px->full : 0;
-    }
-  }
-  SDL_UpdateTexture(tex, NULL, frame, W * sizeof(uint16_t));
-  SDL_RenderClear(ren);
-  SDL_RenderCopy(ren, tex, NULL, NULL);
-  SDL_RenderPresent(ren);
-  lv_disp_flush_ready(drv);
-}
+// --- Boucle principale ----------------------------------------------------------------
 
-static void mouse_cb(lv_indev_drv_t *drv, lv_indev_data_t *data) {
-  data->point.x = mouseX;
-  data->point.y = mouseY;
-  data->state = mouseDown ? LV_INDEV_STATE_PR : LV_INDEV_STATE_REL;
-}
+int main(int argc, char **argv) {
+  gHeadless = argc > 1 && strcmp(argv[1], "--headless") == 0;
 
-static void random_quotas() {
-  char line[96];
-  snprintf(line, sizeof(line), "{\"q5h\":%.2f,\"qweek\":%.2f,\"reset\":\"%02d:%02d\"}",
-           rand() % 101 / 100.0, rand() % 101 / 100.0, rand() % 24, rand() % 4 * 15);
-  send_line(line);
-}
+  compute_round_mask();
+  if (!gHeadless) open_window();
+  init_lvgl();
+  advance_clock();
+  if (gHeadless) read_stdin(true);
 
-int main() {
-  SDL_Init(SDL_INIT_VIDEO);
-  SDL_Window *win = SDL_CreateWindow("Objet quotas – simulateur", SDL_WINDOWPOS_CENTERED,
-                                     SDL_WINDOWPOS_CENTERED, W, H, 0);
-  ren = SDL_CreateRenderer(win, -1, SDL_RENDERER_ACCELERATED);
-  tex = SDL_CreateTexture(ren, SDL_PIXELFORMAT_RGB565, SDL_TEXTUREACCESS_STREAMING, W, H);
-  for (int y = 0; y < H; y++) {
-    for (int x = 0; x < W; x++) {
-      float dx = x - (W - 1) / 2.0f, dy = y - (H - 1) / 2.0f;
-      inside[y * W + x] = dx * dx + dy * dy <= (W / 2.0f) * (W / 2.0f);
-    }
+  beacon::app_init();
+  beacon::platform_send_line("# pret (protocole 2)");
+  if (!gHeadless) {
+    beacon::platform_send_line(
+        "# simulateur : JSON ou @commande sur stdin ; espace quotas, p partiels, "
+        "h battement, q quitter");
+    srand(SDL_GetTicks());
+    send_random_quotas(true);
   }
 
-  // Même configuration d'affichage que la carte : écran entier redessiné à chaque fois
-  lv_init();
-  static lv_disp_draw_buf_t drawBuf;
-  lv_disp_draw_buf_init(&drawBuf, lvBuf, NULL, W * H);
-  static lv_disp_drv_t dispDrv;
-  lv_disp_drv_init(&dispDrv);
-  dispDrv.hor_res = W;
-  dispDrv.ver_res = H;
-  dispDrv.flush_cb = flush_cb;
-  dispDrv.full_refresh = 1;
-  dispDrv.draw_buf = &drawBuf;
-  lv_disp_drv_register(&dispDrv);
+  uint32_t lastTickMs = gNowMs;
+  uint32_t lastHeartbeatMs = gNowMs;
 
-  static lv_indev_drv_t indevDrv;
-  lv_indev_drv_init(&indevDrv);
-  indevDrv.type = LV_INDEV_TYPE_POINTER;
-  indevDrv.read_cb = mouse_cb;
-  lv_indev_drv_register(&indevDrv);
+  while (gRunning) {
+    if (!gHeadless) poll_window_events();
+    read_stdin(false);
+    run_pending_lines();
 
-  ui_build();
-  ui_send("# pret");
-  ui_send("# simulateur : JSON sur stdin ; espace quotas, a/o alerte, c efface, h battement, q quitter");
+    // Fin du scénario : en mode --headless, on s'arrête quand tout est joué.
+    if (gHeadless && !gStdinOpen && gPending.empty() && gNowMs >= gResumeAtMs) break;
 
-  bool running = true, stdinOpen = true, beat = true;
-  uint32_t lastTick = SDL_GetTicks(), lastBeat = 0;
-  srand(lastTick);
-  random_quotas();
-  lastBeat = SDL_GetTicks();
-
-  while (running) {
-    SDL_Event e;
-    while (SDL_PollEvent(&e)) {
-      switch (e.type) {
-        case SDL_QUIT:
-          running = false;
-          break;
-        case SDL_MOUSEMOTION:
-          mouseX = e.motion.x;
-          mouseY = e.motion.y;
-          break;
-        case SDL_MOUSEBUTTONDOWN:
-        case SDL_MOUSEBUTTONUP:
-          if (e.button.button == SDL_BUTTON_LEFT) {
-            mouseX = e.button.x;
-            mouseY = e.button.y;
-            mouseDown = e.type == SDL_MOUSEBUTTONDOWN;
-          }
-          break;
-        case SDL_KEYDOWN:
-          switch (e.key.keysym.sym) {
-            case SDLK_SPACE: random_quotas(); break;
-            case SDLK_a: send_line("{\"alert\":{\"tool\":\"cc\",\"session\":\"api-gateway\"}}"); break;
-            case SDLK_o: send_line("{\"alert\":{\"tool\":\"oc\",\"session\":\"mobile-app\"}}"); break;
-            case SDLK_c: send_line("{\"clear\":true}"); break;
-            case SDLK_h:
-              beat = !beat;
-              ui_send(beat ? "# battement : oui" : "# battement : non (hors ligne dans 60 s)");
-              break;
-            case SDLK_q:
-            case SDLK_ESCAPE: running = false; break;
-          }
-          break;
-      }
+    // Battement : un message vide garde la liaison active sans rien changer.
+    if (!gHeadless && gHeartbeat && gNowMs - lastHeartbeatMs >= kHeartbeatMs) {
+      lastHeartbeatMs = gNowMs;
+      send_to_beacon("{}");
     }
 
-    // stdin non bloquant ; à la fin du flux (pipe), la fenêtre reste ouverte
-    struct pollfd pfd = {STDIN_FILENO, POLLIN, 0};
-    while (stdinOpen && poll(&pfd, 1, 0) > 0) {
-      char buf[256];
-      ssize_t n = read(STDIN_FILENO, buf, sizeof(buf));
-      if (n <= 0) { stdinOpen = false; break; }
-      for (ssize_t i = 0; i < n; i++) ui_feed(buf[i]);
-    }
-
-    // Battement : un message vide garde l'écran en ligne sans rien changer
-    uint32_t now = SDL_GetTicks();
-    if (beat && now - lastBeat >= BEAT_MS) {
-      lastBeat = now;
-      for (const char *p = "{}\n"; *p; p++) ui_feed(*p);
-    }
-
-    lv_tick_inc(now - lastTick);
-    lastTick = now;
-    ui_tick();
+    beacon::app_tick();
+    lv_tick_inc(gNowMs - lastTickMs);
+    lastTickMs = gNowMs;
     lv_timer_handler();
-    SDL_Delay(5);
+
+    if (!gHeadless) SDL_Delay(kStepMs);
+    advance_clock();
   }
 
   SDL_Quit();

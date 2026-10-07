@@ -1,0 +1,59 @@
+#include "core/beacon_state.h"
+
+namespace beacon {
+
+uint32_t WindowState::reset_remaining_s(uint32_t nowMs) const {
+  uint32_t elapsedS = (nowMs - receivedAtMs) / 1000;
+  return elapsedS >= report.resetInS ? 0 : report.resetInS - elapsedS;
+}
+
+bool WindowState::reset_passed(uint32_t nowMs) const {
+  return report.resetKnown && reset_remaining_s(nowMs) == 0;
+}
+
+void BeaconState::on_message(const Message &message, uint32_t nowMs) {
+  lastMessageMs_ = nowMs;
+  if (!connected_) {
+    connected_ = true;  // (re)connexion : on passe en attente de données
+    revision_++;
+  }
+
+  if (message.hasQuota) {
+    // Instantané complet : une fenêtre absente du message devient inconnue,
+    // même si un message précédent l'avait fournie.
+    ProviderQuotas &q = quotas_[(size_t)message.quota.provider];
+    q.received = true;
+    q.isTest = message.quota.isTest;
+    q.fiveHour = {message.quota.fiveHour, nowMs};
+    q.sevenDay = {message.quota.sevenDay, nowMs};
+    revision_++;
+  }
+}
+
+bool BeaconState::tick(uint32_t nowMs) {
+  if (!connected_ || nowMs - lastMessageMs_ <= linkTimeoutMs_) return false;
+  connected_ = false;
+  forget_everything();
+  return true;
+}
+
+LinkStatus BeaconState::link() const {
+  if (!connected_) return LinkStatus::Disconnected;
+  for (const ProviderQuotas &q : quotas_) {
+    if (q.received) return LinkStatus::Active;
+  }
+  return LinkStatus::WaitingData;
+}
+
+const ProviderQuotas &BeaconState::quotas(Provider provider) const {
+  return quotas_[(size_t)provider];
+}
+
+// #11 : après une perte de liaison, rien de ce qui a été reçu avant ne doit
+// réapparaître comme actuel.
+void BeaconState::forget_everything() {
+  for (ProviderQuotas &q : quotas_) q = ProviderQuotas();
+  revision_++;
+}
+
+}  // namespace beacon

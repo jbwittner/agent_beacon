@@ -1,0 +1,52 @@
+// Captures de la documentation (docs/captures/), une par état de l'écran.
+// Rejoué par ./dev.sh shots, avec l'horloge virtuelle du simulateur.
+// Sur la carte (./dev.sh send scenarios/captures.txt), c'est une visite de
+// tous les états, avec une pause sur chacun.
+// Format des lignes : voir l'en-tête de firmware/src/sim/main_sim.cpp.
+
+// --- Liaison (#11) ---
+// Au démarrage, rien reçu : déconnecté.
+@shot docs/captures/01-deconnecte.bmp
+
+// L'hôte parle (battement) mais n'a pas encore envoyé de quotas.
+{}
+@wait 200
+@shot docs/captures/02-attente-donnees.bmp
+
+// --- Quotas (#12) ---
+// Instantané complet : deux fenêtres, valeur utilisée, compte à rebours.
+{"quota":{"provider":"claude","five_hour":{"used":0.62,"reset_in_s":5400},"seven_day":{"used":0.35,"reset_in_s":302400}}}
+@wait 200
+@shot docs/captures/03-quotas.bmp
+
+// Fenêtre 7 jours absente du message : grisée, jamais affichée comme 0 %.
+{"quota":{"provider":"claude","five_hour":{"used":0.62,"reset_in_s":5400}}}
+@wait 200
+@shot docs/captures/04-fenetre-absente.bmp
+
+// Heure de reset inconnue : la valeur reste affichée.
+{"quota":{"provider":"claude","five_hour":{"used":0.62},"seven_day":{"used":0.35,"reset_in_s":302400}}}
+@wait 200
+@shot docs/captures/05-reset-inconnu.bmp
+
+// Le reset annoncé est passé sans nouveau message : la valeur décrit une
+// fenêtre terminée, elle est grisée.
+{"quota":{"provider":"claude","five_hour":{"used":0.97,"reset_in_s":30},"seven_day":{"used":0.35,"reset_in_s":302400}}}
+@wait 31000
+@shot docs/captures/06-reset-atteint.bmp
+
+// Seuils (décision JB) : jaune à partir de 80 %, rouge à partir de 95 %,
+// chaque fenêtre évaluée indépendamment.
+{"quota":{"provider":"claude","five_hour":{"used":0.85,"reset_in_s":2700},"seven_day":{"used":0.96,"reset_in_s":172800}}}
+@wait 200
+@shot docs/captures/07-seuils.bmp
+
+// Dépassement : la valeur réelle est affichée, l'arc est plein (et rouge).
+{"quota":{"provider":"claude","five_hour":{"used":1.08,"reset_in_s":1500},"seven_day":{"used":0.71,"reset_in_s":86400}}}
+@wait 200
+@shot docs/captures/08-depassement.bmp
+
+// Fixture : données marquées test par l'hôte.
+{"quota":{"provider":"claude","test":true,"five_hour":{"used":0.25,"reset_in_s":12600},"seven_day":{"used":0.5,"reset_in_s":518400}}}
+@wait 200
+@shot docs/captures/09-donnees-de-test.bmp

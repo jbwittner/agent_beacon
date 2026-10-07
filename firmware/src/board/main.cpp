@@ -1,0 +1,99 @@
+/* Agent Beacon – point d'entrée de la carte Waveshare ESP32-S3-Touch-LCD-2.1.
+ *
+ * Ce fichier ne fait que démarrer le matériel et brancher le port série USB
+ * sur l'application (app/). Les pilotes de board/drivers/ viennent de la démo
+ * 01_LVGL_Arduino de Waveshare et restent inchangés.
+ *
+ * Fils d'exécution :
+ *  - loop() (cœur 1) : port série, application et LVGL. Tout appel LVGL doit
+ *    rester sur cette tâche.
+ *  - Driver_Loop (cœur 0) : IMU, RTC et batterie, hérités de la démo.
+ */
+#include <Arduino.h>
+#include <esp_app_desc.h>
+#include "app/app.h"
+#include "app/platform.h"
+#include "drivers/BAT_Driver.h"
+#include "drivers/Gyro_QMI8658.h"
+#include "drivers/LVGL_Driver.h"
+#include "drivers/RTC_PCF85063.h"
+#include "drivers/SD_Card.h"
+#include "drivers/TCA9554PWR.h"
+
+// ---------------------------------------------------------------------------
+// Services fournis à l'application
+// ---------------------------------------------------------------------------
+
+namespace beacon {
+
+uint32_t platform_now_ms() {
+  return millis();
+}
+
+void platform_send_line(const char *line) {
+  Serial.println(line);
+}
+
+}  // namespace beacon
+
+// ---------------------------------------------------------------------------
+// Pilotes de la démo Waveshare
+// ---------------------------------------------------------------------------
+
+static void Driver_Loop(void *parameter) {
+  while (1) {
+    QMI8658_Loop();
+    RTC_Loop();
+    BAT_Get_Volts();
+    vTaskDelay(pdMS_TO_TICKS(100));
+  }
+}
+
+// L'extension d'E/S TCA9554PWR pilote les lignes de contrôle de l'écran, du
+// tactile, de la carte SD et le buzzer : elle doit être prête avant eux.
+static void Driver_Init() {
+  Flash_test();
+  BAT_Init();
+  I2C_Init();
+  TCA9554PWR_Init(0x00);
+  Set_EXIO(EXIO_PIN8, Low);  // buzzer éteint
+  PCF85063_Init();
+  QMI8658_Init();
+
+  xTaskCreatePinnedToCore(Driver_Loop, "Other Driver task", 4096, NULL, 3, NULL, 0);
+}
+
+// Annonce la fin du démarrage, avec l'empreinte du firmware : elle change à
+// chaque modification du code, ce qui permet de vérifier que la carte tourne
+// bien la dernière version téléversée (comparer avec ./dev.sh version).
+static void announce_ready() {
+  char sha[9];
+  esp_app_get_elf_sha256(sha, sizeof(sha));
+  char line[48];
+  snprintf(line, sizeof(line), "# pret (protocole 2, firmware %s)", sha);
+  beacon::platform_send_line(line);
+}
+
+// ---------------------------------------------------------------------------
+// Arduino
+// ---------------------------------------------------------------------------
+
+void setup() {
+  Serial.begin(115200);
+  Driver_Init();
+  LCD_Init();  // si l'écran est réinitialisé plus tard, réinitialiser aussi la carte SD
+  SD_Init();   // doit être appelé après LCD_Init()
+  Lvgl_Init();
+
+  beacon::app_init();
+  announce_ready();
+}
+
+void loop() {
+  while (Serial.available()) {
+    beacon::app_feed((char)Serial.read());
+  }
+  beacon::app_tick();
+  Lvgl_Loop();
+  vTaskDelay(pdMS_TO_TICKS(5));
+}

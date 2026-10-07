@@ -1,0 +1,243 @@
+/* Tests de la vue : ce que l'écran affiche pour chaque état.
+ * Ce sont les vérifications de l'issue #12, sans écran.
+ * Lancer : pio test -e test
+ */
+#include <string.h>
+#include <unity.h>
+#include "core/view_model.h"
+
+using namespace beacon;
+
+void setUp() {}
+void tearDown() {}
+
+static Message quota_message() {
+  Message m;
+  m.hasQuota = true;
+  m.quota.fiveHour = {true, 0.62f, true, 5400};
+  m.quota.sevenDay = {true, 0.35f, true, 3 * 86400 + 4 * 3600};
+  return m;
+}
+
+static ScreenView view_after(const Message &m, uint32_t receivedMs, uint32_t nowMs) {
+  BeaconState s;
+  s.on_message(m, receivedMs);
+  return build_view(s, nowMs);
+}
+
+// --- Formats -----------------------------------------------------------------
+
+static void assert_duration(const char *expected, uint32_t seconds) {
+  char out[16];
+  format_duration(seconds, out, sizeof(out));
+  TEST_ASSERT_EQUAL_STRING(expected, out);
+}
+
+void test_format_duration() {
+  assert_duration("< 1 min", 0);
+  assert_duration("< 1 min", 59);
+  assert_duration("1 min", 60);
+  assert_duration("59 min", 3599);
+  assert_duration("1 h 00", 3600);
+  assert_duration("1 h 30", 5400);
+  assert_duration("4 h 59", 5 * 3600 - 1);
+  assert_duration("23 h 59", 86399);
+  assert_duration("1 j", 86400);
+  assert_duration("3 j 4 h", 3 * 86400 + 4 * 3600 + 59 * 60);
+  assert_duration("7 j", 7 * 86400);
+}
+
+void test_format_percent() {
+  char out[12];
+  format_percent(0.0f, out, sizeof(out));
+  TEST_ASSERT_EQUAL_STRING("0 %", out);
+  format_percent(0.625f, out, sizeof(out));
+  TEST_ASSERT_EQUAL_STRING("63 %", out);
+  format_percent(1.08f, out, sizeof(out));
+  TEST_ASSERT_EQUAL_STRING("108 %", out);  // dépassement montré tel quel
+}
+
+// --- Vues de liaison (#11) ---------------------------------------------------
+
+void test_disconnected_view() {
+  BeaconState s;
+  ScreenView v = build_view(s, 0);
+  TEST_ASSERT_EQUAL(Screen::Status, v.screen);
+  TEST_ASSERT_EQUAL_STRING("Déconnecté", v.statusTitle);
+  TEST_ASSERT_EQUAL_STRING("Aucune information reçue", v.statusDetail);
+  TEST_ASSERT_FALSE(v.mascotActive);
+}
+
+void test_waiting_view() {
+  ScreenView v = view_after(Message(), 0, 0);
+  TEST_ASSERT_EQUAL(Screen::Status, v.screen);
+  TEST_ASSERT_EQUAL_STRING("En attente de données", v.statusTitle);
+}
+
+// --- Vue des quotas (#12) ----------------------------------------------------
+
+void test_valid_reception_shows_values_windows_and_unit() {
+  ScreenView v = view_after(quota_message(), 0, 0);
+  TEST_ASSERT_EQUAL(Screen::Quotas, v.screen);
+  TEST_ASSERT_EQUAL_STRING("Claude", v.providerName);
+  TEST_ASSERT_FALSE(v.testBadge);
+  TEST_ASSERT_TRUE(v.mascotActive);
+
+  TEST_ASSERT_EQUAL(Tone::Normal, v.fiveHour.tone);
+  TEST_ASSERT_EQUAL_STRING("62 %", v.fiveHour.value);
+  TEST_ASSERT_EQUAL_STRING("5 h · utilisé", v.fiveHour.caption);
+  TEST_ASSERT_EQUAL_STRING("reset dans 1 h 30", v.fiveHour.reset);
+  TEST_ASSERT_EQUAL(62, v.fiveHour.arcPercent);
+
+  TEST_ASSERT_EQUAL_STRING("35 %", v.sevenDay.value);
+  TEST_ASSERT_EQUAL_STRING("7 jours · utilisé", v.sevenDay.caption);
+  TEST_ASSERT_EQUAL_STRING("reset dans 3 j 4 h", v.sevenDay.reset);
+}
+
+void test_countdown_runs_without_new_message() {
+  ScreenView v = view_after(quota_message(), 0, 30 * 60 * 1000);
+  TEST_ASSERT_EQUAL_STRING("reset dans 1 h 00", v.fiveHour.reset);
+}
+
+void test_new_reception_updates_display() {
+  BeaconState s;
+  s.on_message(quota_message(), 0);
+  Message next = quota_message();
+  next.quota.fiveHour.used = 0.7f;
+  s.on_message(next, 60000);
+  TEST_ASSERT_EQUAL_STRING("70 %", build_view(s, 60000).fiveHour.value);
+}
+
+void test_missing_window_is_greyed_never_zero() {
+  Message m = quota_message();
+  m.quota.sevenDay = QuotaWindow();
+  ScreenView v = view_after(m, 0, 0);
+  TEST_ASSERT_EQUAL(Tone::Unavailable, v.sevenDay.tone);
+  TEST_ASSERT_EQUAL_STRING("--", v.sevenDay.value);
+  TEST_ASSERT_EQUAL_STRING("donnée absente", v.sevenDay.reset);
+  TEST_ASSERT_EQUAL(0, v.sevenDay.arcPercent);
+  TEST_ASSERT_EQUAL_STRING("7 jours · utilisé", v.sevenDay.caption);  // fenêtre toujours identifiée
+  TEST_ASSERT_EQUAL(Tone::Normal, v.fiveHour.tone);  // l'autre fenêtre reste affichée
+}
+
+void test_unknown_reset_keeps_value() {
+  Message m = quota_message();
+  m.quota.fiveHour.resetKnown = false;
+  ScreenView v = view_after(m, 0, 0);
+  TEST_ASSERT_EQUAL(Tone::Normal, v.fiveHour.tone);
+  TEST_ASSERT_EQUAL_STRING("62 %", v.fiveHour.value);
+  TEST_ASSERT_EQUAL_STRING("reset inconnu", v.fiveHour.reset);
+}
+
+void test_passed_reset_greys_window() {
+  ScreenView v = view_after(quota_message(), 0, 5400 * 1000);
+  TEST_ASSERT_EQUAL(Tone::Unavailable, v.fiveHour.tone);
+  TEST_ASSERT_EQUAL_STRING("--", v.fiveHour.value);
+  TEST_ASSERT_EQUAL_STRING("reset atteint", v.fiveHour.reset);
+}
+
+void test_arc_is_capped_at_full_circle() {
+  Message m = quota_message();
+  m.quota.fiveHour.used = 1.3f;
+  ScreenView v = view_after(m, 0, 0);
+  TEST_ASSERT_EQUAL(100, v.fiveHour.arcPercent);
+  TEST_ASSERT_EQUAL_STRING("130 %", v.fiveHour.value);
+}
+
+void test_fixture_is_flagged() {
+  Message m = quota_message();
+  m.quota.isTest = true;
+  TEST_ASSERT_TRUE(view_after(m, 0, 0).testBadge);
+}
+
+// --- Seuils de couleur (décision JB, #12) -----------------------------------
+
+static Tone five_hour_tone(float used) {
+  Message m = quota_message();
+  m.quota.fiveHour.used = used;
+  return view_after(m, 0, 0).fiveHour.tone;
+}
+
+void test_below_warning_threshold_is_normal() {
+  TEST_ASSERT_EQUAL(Tone::Normal, five_hour_tone(0.0f));
+  TEST_ASSERT_EQUAL(Tone::Normal, five_hour_tone(0.79f));
+  TEST_ASSERT_EQUAL(Tone::Normal, five_hour_tone(0.794f));  // affiché « 79 % »
+}
+
+void test_warning_from_80_percent() {
+  TEST_ASSERT_EQUAL(Tone::Warning, five_hour_tone(0.80f));
+  TEST_ASSERT_EQUAL(Tone::Warning, five_hour_tone(0.795f));  // affiché « 80 % » : jaune aussi
+  TEST_ASSERT_EQUAL(Tone::Warning, five_hour_tone(0.94f));
+  TEST_ASSERT_EQUAL(Tone::Warning, five_hour_tone(0.944f));  // affiché « 94 % »
+}
+
+void test_critical_from_95_percent() {
+  TEST_ASSERT_EQUAL(Tone::Critical, five_hour_tone(0.945f));  // affiché « 95 % »
+  TEST_ASSERT_EQUAL(Tone::Critical, five_hour_tone(0.95f));
+  TEST_ASSERT_EQUAL(Tone::Critical, five_hour_tone(1.0f));
+  TEST_ASSERT_EQUAL(Tone::Critical, five_hour_tone(1.3f));  // dépassement
+}
+
+void test_thresholds_apply_to_each_window_independently() {
+  Message m = quota_message();
+  m.quota.fiveHour.used = 0.97f;
+  m.quota.sevenDay.used = 0.50f;
+  ScreenView v = view_after(m, 0, 0);
+  TEST_ASSERT_EQUAL(Tone::Critical, v.fiveHour.tone);
+  TEST_ASSERT_EQUAL(Tone::Normal, v.sevenDay.tone);
+
+  m.quota.fiveHour.used = 0.10f;
+  m.quota.sevenDay.used = 0.85f;
+  v = view_after(m, 0, 0);
+  TEST_ASSERT_EQUAL(Tone::Normal, v.fiveHour.tone);
+  TEST_ASSERT_EQUAL(Tone::Warning, v.sevenDay.tone);
+}
+
+void test_missing_window_never_gets_threshold_colour() {
+  Message m = quota_message();
+  m.quota.fiveHour.used = 0.99f;
+  m.quota.sevenDay = QuotaWindow();
+  ScreenView v = view_after(m, 0, 0);
+  TEST_ASSERT_EQUAL(Tone::Critical, v.fiveHour.tone);
+  TEST_ASSERT_EQUAL(Tone::Unavailable, v.sevenDay.tone);
+}
+
+void test_back_to_normal_after_reset() {
+  BeaconState s;
+  Message full = quota_message();
+  full.quota.fiveHour = {true, 0.98f, true, 60};
+  s.on_message(full, 0);
+  TEST_ASSERT_EQUAL(Tone::Critical, build_view(s, 0).fiveHour.tone);
+
+  // Reset passé sans nouveau message : grisé, plus de rouge
+  TEST_ASSERT_EQUAL(Tone::Unavailable, build_view(s, 60000).fiveHour.tone);
+
+  // Nouvelle fenêtre, peu consommée : couleur normale
+  Message fresh = quota_message();
+  fresh.quota.fiveHour = {true, 0.02f, true, 5 * 3600};
+  s.on_message(fresh, 61000);
+  TEST_ASSERT_EQUAL(Tone::Normal, build_view(s, 61000).fiveHour.tone);
+}
+
+int main() {
+  UNITY_BEGIN();
+  RUN_TEST(test_format_duration);
+  RUN_TEST(test_format_percent);
+  RUN_TEST(test_disconnected_view);
+  RUN_TEST(test_waiting_view);
+  RUN_TEST(test_valid_reception_shows_values_windows_and_unit);
+  RUN_TEST(test_countdown_runs_without_new_message);
+  RUN_TEST(test_new_reception_updates_display);
+  RUN_TEST(test_missing_window_is_greyed_never_zero);
+  RUN_TEST(test_unknown_reset_keeps_value);
+  RUN_TEST(test_passed_reset_greys_window);
+  RUN_TEST(test_arc_is_capped_at_full_circle);
+  RUN_TEST(test_fixture_is_flagged);
+  RUN_TEST(test_below_warning_threshold_is_normal);
+  RUN_TEST(test_warning_from_80_percent);
+  RUN_TEST(test_critical_from_95_percent);
+  RUN_TEST(test_thresholds_apply_to_each_window_independently);
+  RUN_TEST(test_missing_window_never_gets_threshold_colour);
+  RUN_TEST(test_back_to_normal_after_reset);
+  return UNITY_END();
+}

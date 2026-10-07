@@ -1,0 +1,70 @@
+#pragma once
+/* Ce que l'écran doit montrer, calculé à partir de l'état.
+ *
+ * Toutes les décisions d'affichage vivent ici : textes, valeurs grisées,
+ * vue à afficher. La couche LVGL (ui/) ne fait que placer ces textes et
+ * choisir les couleurs selon le `Tone`. Résultat : tout le comportement
+ * visible est testable sans écran (test/test_view_model).
+ */
+#include <stddef.h>
+#include <stdint.h>
+#include "core/beacon_state.h"
+
+namespace beacon {
+
+constexpr size_t kViewTextSize = 40;
+
+// Comment présenter une fenêtre. Les seuils de consommation sont une
+// décision de JB pour les premiers essais (#12) ; ils s'appliquent à chaque
+// fenêtre indépendamment, sur le pourcentage affiché.
+enum class Tone : uint8_t {
+  Normal,       // sous kWarningPercent : couleur propre à la fenêtre
+  Warning,      // de kWarningPercent à kCriticalPercent exclu : cercle jaune
+  Critical,     // à partir de kCriticalPercent : cercle rouge
+  Unavailable,  // donnée absente ou périmée : grisée, jamais une valeur
+};
+
+constexpr int kWarningPercent = 80;
+constexpr int kCriticalPercent = 95;
+
+struct WindowView {
+  Tone tone = Tone::Unavailable;
+  uint8_t arcPercent = 0;          // longueur de l'arc, 0 à 100
+  char value[12] = {};             // « 62 % », ou « -- » si inconnue
+  char caption[kViewTextSize] = {};  // fenêtre et sens : « 5 h · utilisé »
+  char reset[kViewTextSize] = {};    // « reset dans 1 h 30 », « reset inconnu »…
+};
+
+enum class Screen : uint8_t {
+  Status,  // message plein écran à la place des quotas (liaison)
+  Quotas,  // vue des quotas d'un fournisseur
+};
+
+struct ScreenView {
+  Screen screen = Screen::Status;
+
+  // Screen::Status
+  char statusTitle[kViewTextSize] = {};
+  char statusDetail[kViewTextSize] = {};
+
+  // Screen::Quotas
+  char providerName[16] = {};
+  bool testBadge = false;  // les données affichées sont des fixtures
+  WindowView fiveHour;
+  WindowView sevenDay;
+
+  // Mascotte : animée et en couleur seulement quand des données sont là.
+  bool mascotActive = false;
+};
+
+// Construit la vue complète. `nowMs` sert aux comptes à rebours.
+ScreenView build_view(const BeaconState &state, uint32_t nowMs);
+
+// « 3 j 4 h », « 1 h 05 », « 12 min », « < 1 min ». Arrondi à l'inférieur :
+// on n'annonce jamais un reset plus tard qu'en réalité.
+void format_duration(uint32_t seconds, char *out, size_t size);
+
+// « 62 % » : arrondi au pour-cent le plus proche, sans plafond à 100.
+void format_percent(float used, char *out, size_t size);
+
+}  // namespace beacon

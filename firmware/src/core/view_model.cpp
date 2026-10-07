@@ -1,0 +1,139 @@
+#include "core/view_model.h"
+
+#include <math.h>
+#include <stdio.h>
+
+namespace beacon {
+
+// Textes affichés. Regroupés ici pour être relus d'un coup d'œil ; ils sont
+// en UTF-8 et les polices de ui/fonts couvrent le Latin-1.
+namespace text {
+constexpr const char *kDisconnected = "Déconnecté";
+constexpr const char *kNoInformation = "Aucune information reçue";
+constexpr const char *kWaiting = "En attente de données";
+constexpr const char *kLinkActive = "Liaison USB active";
+constexpr const char *kUnknownValue = "--";
+constexpr const char *kFiveHourCaption = "5 h · utilisé";
+constexpr const char *kSevenDayCaption = "7 jours · utilisé";
+constexpr const char *kWindowMissing = "donnée absente";
+constexpr const char *kResetUnknown = "reset inconnu";
+constexpr const char *kResetPassed = "reset atteint";
+constexpr const char *kResetIn = "reset dans %s";
+}  // namespace text
+
+void format_duration(uint32_t seconds, char *out, size_t size) {
+  const uint32_t minutes = seconds / 60;
+  const uint32_t hours = minutes / 60;
+  const uint32_t days = hours / 24;
+
+  if (days > 0) {
+    if (hours % 24 == 0) {
+      snprintf(out, size, "%u j", (unsigned)days);
+    } else {
+      snprintf(out, size, "%u j %u h", (unsigned)days, (unsigned)(hours % 24));
+    }
+  } else if (hours > 0) {
+    snprintf(out, size, "%u h %02u", (unsigned)hours, (unsigned)(minutes % 60));
+  } else if (minutes > 0) {
+    snprintf(out, size, "%u min", (unsigned)minutes);
+  } else {
+    snprintf(out, size, "< 1 min");
+  }
+}
+
+void format_percent(float used, char *out, size_t size) {
+  snprintf(out, size, "%d %%", (int)lroundf(used * 100.0f));
+}
+
+namespace {
+
+const char *provider_name(Provider provider) {
+  switch (provider) {
+    case Provider::Claude: return "Claude";
+  }
+  return "?";
+}
+
+Tone tone_for_percent(long percent) {
+  if (percent >= kCriticalPercent) return Tone::Critical;
+  if (percent >= kWarningPercent) return Tone::Warning;
+  return Tone::Normal;
+}
+
+void copy(char *out, size_t size, const char *text) {
+  snprintf(out, size, "%s", text);
+}
+
+// Vue d'une fenêtre. Deux cas sont grisés, sans valeur affichée : la fenêtre
+// non fournie, et la fenêtre dont le reset annoncé est passé (la valeur reçue
+// décrit alors une période terminée, pas la consommation actuelle).
+WindowView build_window(const WindowState &window, const char *caption, uint32_t nowMs) {
+  WindowView view;
+  copy(view.caption, sizeof(view.caption), caption);
+
+  const QuotaWindow &report = window.report;
+  if (!report.known) {
+    copy(view.value, sizeof(view.value), text::kUnknownValue);
+    copy(view.reset, sizeof(view.reset), text::kWindowMissing);
+    return view;
+  }
+  if (window.reset_passed(nowMs)) {
+    copy(view.value, sizeof(view.value), text::kUnknownValue);
+    copy(view.reset, sizeof(view.reset), text::kResetPassed);
+    return view;
+  }
+
+  // Seuils évalués sur le pourcentage affiché, arrondi : un « 80 % » à
+  // l'écran est toujours jaune, le chiffre et la couleur ne se contredisent
+  // jamais.
+  const long percent = lroundf(report.used * 100.0f);
+  view.tone = tone_for_percent(percent);
+  format_percent(report.used, view.value, sizeof(view.value));
+  view.arcPercent = (uint8_t)(percent < 0 ? 0 : percent > 100 ? 100 : percent);
+
+  if (report.resetKnown) {
+    char duration[16];
+    format_duration(window.reset_remaining_s(nowMs), duration, sizeof(duration));
+    snprintf(view.reset, sizeof(view.reset), text::kResetIn, duration);
+  } else {
+    copy(view.reset, sizeof(view.reset), text::kResetUnknown);
+  }
+  return view;
+}
+
+}  // namespace
+
+ScreenView build_view(const BeaconState &state, uint32_t nowMs) {
+  ScreenView view;
+
+  switch (state.link()) {
+    case LinkStatus::Disconnected:
+      view.screen = Screen::Status;
+      copy(view.statusTitle, sizeof(view.statusTitle), text::kDisconnected);
+      copy(view.statusDetail, sizeof(view.statusDetail), text::kNoInformation);
+      break;
+
+    case LinkStatus::WaitingData:
+      view.screen = Screen::Status;
+      copy(view.statusTitle, sizeof(view.statusTitle), text::kWaiting);
+      copy(view.statusDetail, sizeof(view.statusDetail), text::kLinkActive);
+      break;
+
+    case LinkStatus::Active: {
+      // Un seul fournisseur pour l'instant ; l'alternance au toucher (#6)
+      // choisira ici lequel afficher.
+      const Provider provider = Provider::Claude;
+      const ProviderQuotas &q = state.quotas(provider);
+      view.screen = Screen::Quotas;
+      view.mascotActive = true;
+      copy(view.providerName, sizeof(view.providerName), provider_name(provider));
+      view.testBadge = q.isTest;
+      view.fiveHour = build_window(q.fiveHour, text::kFiveHourCaption, nowMs);
+      view.sevenDay = build_window(q.sevenDay, text::kSevenDayCaption, nowMs);
+      break;
+    }
+  }
+  return view;
+}
+
+}  // namespace beacon
