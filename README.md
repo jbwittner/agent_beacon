@@ -8,15 +8,37 @@ temps avant reset), envoyés par l'ordinateur hôte sur le port série USB.
 
 ## Prérequis
 
-- [PlatformIO](https://platformio.org/) (ou l'extension VS Code pioarduino).
-  Si seule l'extension est installée, ajouter `pio` au `PATH` :
+Développement sur macOS. Ces outils ne sont **pas** fournis par le dépôt : à
+installer soi-même.
 
-  ```bash
-  echo 'export PATH="$HOME/.platformio/penv/bin:$PATH"' >> ~/.zshrc
-  ```
+| Outil | Sert à | Commandes concernées | Installation |
+|---|---|---|---|
+| [PlatformIO](https://platformio.org/) Core (`pio`) | tout compiler | toutes | extension VS Code pioarduino, ou `brew install platformio` |
+| Outils en ligne de commande Xcode (`clang`) | compiler pour le Mac | `test`, `sim`, `scenario`, `shots` | `xcode-select --install` |
+| SDL2 (`sdl2-config`) | fenêtre et rendu du simulateur | `sim`, `scenario`, `shots` | `brew install sdl2` |
+| Node.js (`npx`) | régénérer les polices | `tools/gen_fonts.sh` | `brew install node` |
 
-- Pour le simulateur : SDL2 (`brew install sdl2`).
-- Pour régénérer les polices : Node.js (`npx`).
+Si seule l'extension VS Code est installée, ajouter `pio` au `PATH` :
+
+```bash
+echo 'export PATH="$HOME/.platformio/penv/bin:$PATH"' >> ~/.zshrc
+```
+
+SDL2 est une bibliothèque système : si un `brew autoremove` l'enlève, le
+simulateur ne compile plus (`SDL2 introuvable`) et un simulateur déjà compilé
+ne démarre plus. La réinstaller suffit.
+
+Le reste est **téléchargé automatiquement** au premier usage :
+
+- par PlatformIO, selon `platformio.ini` : `lvgl@8.3.10` et `ArduinoJson@7.4.2`
+  (versions figées), Unity pour les tests, et la plateforme ESP32 pioarduino
+  (Arduino-ESP32 3.x) avec sa chaîne de compilation — celle-ci suit la
+  dernière version `stable`, elle n'est pas figée ;
+- par `npx`, à la régénération des polices : `lv_font_conv@1.5.2` (figée).
+
+Déjà présents sans rien installer : pyserial, dans le Python de PlatformIO
+(`./dev.sh send`) ; `sips` (captures en PNG) et `shasum` (`./dev.sh version`),
+fournis avec macOS.
 
 ## Utilisation
 
