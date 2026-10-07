@@ -45,7 +45,7 @@ signal ne repose pas sur la couleur seule.
 
 | | |
 |---|---|
-| <img src="captures/01-deconnecte.png" width="240" alt="Déconnecté"> | **Déconnecté.** Au démarrage, ou après 60 s sans message. Aucun quota affiché, mascotte grise et immobile. |
+| <img src="captures/01-deconnecte.png" width="240" alt="Déconnecté"> | **Déconnecté.** Au démarrage, ou après 30 s sans message. Aucun quota affiché, mascotte grise et immobile. |
 | <img src="captures/02-attente-donnees.png" width="240" alt="En attente de données"> | **En attente de données.** L'hôte parle (battements), mais aucun quota n'a encore été reçu depuis la (re)connexion. |
 
 ## Données absentes ou périmées (#12)

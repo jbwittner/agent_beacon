@@ -46,9 +46,19 @@
 
 // 6. Le reset 5 h passe (60 s) sans nouveau quota : anneau gris, plus de
 //    rouge. Les battements maintiennent la liaison.
-@wait 30000
+@wait 10000
 {}
-@wait 31000
+@wait 10000
+{}
+@wait 10000
+{}
+@wait 10000
+{}
+@wait 10000
+{}
+@wait 10000
+{}
+@wait 1000
 @shot .pio/captures/p07-reset-passe.bmp
 
 // 7. Nouvelle fenêtre peu consommée : retour à la couleur normale.
@@ -56,8 +66,8 @@
 @wait 200
 @shot .pio/captures/p08-retour-normal.bmp
 
-// 8. Plus rien pendant 61 s : liaison perdue, quotas effacés.
-@wait 61000
+// 8. Plus rien pendant 31 s : liaison perdue, quotas effacés.
+@wait 31000
 @shot .pio/captures/p09-liaison-perdue.bmp
 
 // 9. Reprise : en attente de données, sans restaurer les anciens quotas.

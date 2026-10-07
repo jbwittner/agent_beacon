@@ -229,7 +229,7 @@ void handle_key(SDL_Keycode key) {
     case SDLK_h:
       gHeartbeat = !gHeartbeat;
       beacon::platform_send_line(gHeartbeat ? "# battement : oui"
-                                            : "# battement : non (deconnexion dans 60 s)");
+                                            : "# battement : non (deconnexion dans 30 s)");
       break;
     case SDLK_q:
     case SDLK_ESCAPE: gRunning = false; break;

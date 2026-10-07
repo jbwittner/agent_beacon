@@ -33,7 +33,7 @@ import time
 import serial
 
 BAUD = 115200
-HEARTBEAT_S = 10  # comme l'hôte réel : la carte se déconnecte après 60 s
+HEARTBEAT_S = 10  # comme l'hôte réel : la carte se déconnecte après 30 s
 READY_LINE = "# pret"
 READY_TIMEOUT_S = 4  # démarrage complet de la carte : ~1 s
 

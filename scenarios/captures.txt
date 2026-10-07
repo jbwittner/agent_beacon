@@ -30,9 +30,11 @@
 @shot docs/captures/05-reset-inconnu.bmp
 
 // Le reset annoncé est passé sans nouveau message : la valeur décrit une
-// fenêtre terminée, elle est grisée.
+// fenêtre terminée, elle est grisée. Le battement garde la liaison (30 s).
 {"quota":{"provider":"claude","five_hour":{"used":0.97,"reset_in_s":30},"seven_day":{"used":0.35,"reset_in_s":302400}}}
-@wait 31000
+@wait 15000
+{}
+@wait 16000
 @shot docs/captures/06-reset-atteint.bmp
 
 // Seuils (décision JB) : jaune à partir de 80 %, rouge à partir de 95 %,

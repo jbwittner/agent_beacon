@@ -24,7 +24,7 @@ indique l'endroit.
 | D4 | Décompte du reset (#12) | L'hôte envoie `reset_in_s` (relatif) ; le Beacon décompte à la minute. | Pas besoin de synchroniser l'horloge du Beacon (sa RTC n'est pas réglée). | `core/beacon_state.cpp` `WindowState` |
 | D5 | Reset passé sans nouveau message | Fenêtre grisée, « reset atteint ». | La valeur décrit une période terminée. | `core/view_model.cpp` `build_window` |
 | D6 | Identification des fixtures (#12) | Champ `test` ; un `test` mal formé compte comme vrai ; bandeau « données de test ». | Une fixture ne doit jamais passer pour du réel. | `core/protocol.cpp` `parse_quota` |
-| D7 | Délai de détection de perte de liaison (#11) | **60 s** sans ligne valide (l'hôte émet toutes les 10 s). | Valeur déjà en place avant #12. | `core/beacon_state.h` `kLinkTimeoutMs` |
+| D7 | Délai de détection de perte de liaison (#11) | **30 s** sans ligne valide ; l'hôte émet au moins toutes les 10 s. | Décision JB : 60 s était trop long à constater. | `core/beacon_state.h` `kLinkTimeoutMs` |
 | D8 | Premier démarrage (#11) | Même écran que la perte de liaison : « Déconnecté — Aucune information reçue ». | Pas de différence utile pour l'utilisateur. | `core/view_model.cpp` `build_view` |
 | D9 | Ancien format `q5h`/`qweek`/`reset` | Ignoré et signalé dans les logs ; pas de compatibilité. | Le lot 2 (#13) émettra le nouveau format ; deux formats doubleraient le code et les tests. | `core/protocol.cpp` `parse_message` |
 | D10 | Couleur normale sous 80 % (#12 : « à définir ») | Couleur de la fenêtre : vert pour 5 h, bleu pour 7 jours. | Couleurs déjà en place ; elles distinguent les deux anneaux. | `ui/theme.h` `kFiveHour`, `kSevenDay` |

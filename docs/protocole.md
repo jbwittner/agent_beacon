@@ -68,7 +68,8 @@ Règles :
 
 Tout objet JSON valide, même vide, prouve que la liaison est vivante. L'hôte
 envoie un message au moins toutes les **10 secondes** ; `{}` suffit quand il
-n'a rien de nouveau.
+n'a rien de nouveau. Le Beacon tolère ainsi deux battements manqués avant de
+se déclarer déconnecté (30 s).
 
 ## Beacon → hôte
 
@@ -82,13 +83,13 @@ l'hôte peut afficher pour la mise au point mais ne doit pas interpréter.
 | `# partiellement ignore : …` | message valide dont une partie a été ignorée (le détail suit) |
 | `# ligne ignoree : …` | JSON illisible ou qui n'est pas un objet |
 | `# ligne trop longue, ignoree` | plus de 511 octets |
-| `# liaison perdue : quotas effaces` | aucun message depuis 60 s |
+| `# liaison perdue : quotas effaces` | aucun message depuis 30 s |
 
 ## Liaison
 
 | État | Condition | Écran |
 |---|---|---|
-| Déconnecté | rien reçu depuis le démarrage, ou depuis **60 s** | « Déconnecté — Aucune information reçue » |
+| Déconnecté | rien reçu depuis le démarrage, ou depuis **30 s** | « Déconnecté — Aucune information reçue » |
 | En attente de données | messages reçus, mais aucun `quota` depuis la (re)connexion | « En attente de données » |
 | Actif | au moins un `quota` reçu depuis la (re)connexion | quotas |
 

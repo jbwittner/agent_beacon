@@ -21,7 +21,7 @@ namespace beacon {
 
 // Sans ligne valide pendant ce délai, la liaison est considérée perdue.
 // L'hôte envoie au moins un message (ou un battement `{}`) toutes les 10 s.
-constexpr uint32_t kLinkTimeoutMs = 60000;
+constexpr uint32_t kLinkTimeoutMs = 30000;
 
 enum class LinkStatus : uint8_t {
   Disconnected,  // jamais rien reçu, ou plus rien depuis kLinkTimeoutMs

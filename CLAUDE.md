@@ -39,7 +39,7 @@ Layers under `firmware/src/` (include paths are rooted there: `#include "core/pr
 - `sim/` — `main_sim.cpp` (window mode, or `--headless` with virtual clock reading a scenario from stdin; `@wait/@shot/@touch/@quit` directives).
 - `scenarios/` (repo root) — scenario files shared by the simulator (`@shot` = capture) and the board via `tools/beacon_send.py` (`@shot` = pause, `@touch` ignored).
 
-Key rules (see `docs/decisions.md`): a `quota` message is a full snapshot (missing window → greyed "donnée absente", never 0 %); `reset_in_s` is relative and counted down locally; past reset → greyed; ring colour per window from the displayed (rounded) percent: ≥80 % yellow, ≥95 % red, else window colour (JB decision, `kWarningPercent`/`kCriticalPercent`); `test: true` → "données de test" badge; 60 s without a valid line → disconnected, quotas forgotten, nothing restored on reconnect.
+Key rules (see `docs/decisions.md`): a `quota` message is a full snapshot (missing window → greyed "donnée absente", never 0 %); `reset_in_s` is relative and counted down locally; past reset → greyed; ring colour per window from the displayed (rounded) percent: ≥80 % yellow, ≥95 % red, else window colour (JB decision, `kWarningPercent`/`kCriticalPercent`); `test: true` → "données de test" badge; 30 s without a valid line → disconnected, quotas forgotten, nothing restored on reconnect.
 
 Board threading: `loop()` on core 1 does serial, app and `Lvgl_Loop()` — all LVGL calls must stay there. `Driver_Loop` runs on core 0 polling IMU/RTC/battery. LVGL tick from an `esp_timer`.
 
