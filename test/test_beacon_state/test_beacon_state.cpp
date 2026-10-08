@@ -386,6 +386,46 @@ void test_notices_are_forgotten_on_link_loss() {
   TEST_ASSERT_EQUAL(0, s.notice_count());
 }
 
+// --- Message plein écran de l'hôte ---------------------------------------------
+
+static Message host_message(const char *title) {
+  Message m;
+  m.pendingValid = false;
+  m.hasHostMessage = true;
+  strcpy(m.hostMessage.title, title);
+  return m;
+}
+
+void test_host_message_is_set_replaced_and_cleared() {
+  BeaconState s;
+  TEST_ASSERT_FALSE(s.has_host_message());
+  s.on_message(host_message("Début"), 0);
+  TEST_ASSERT_TRUE(s.has_host_message());
+  TEST_ASSERT_EQUAL_STRING("Début", s.host_message().title);
+  s.on_message(host_message("Suite"), 1000);
+  TEST_ASSERT_EQUAL_STRING("Suite", s.host_message().title);
+  // Une autre ligne sans `message` ne le touche pas.
+  s.on_message(heartbeat(), 2000);
+  TEST_ASSERT_TRUE(s.has_host_message());
+  Message clear;
+  clear.pendingValid = false;
+  clear.clearHostMessage = true;
+  const uint32_t before = s.revision();
+  s.on_message(clear, 3000);
+  TEST_ASSERT_FALSE(s.has_host_message());
+  TEST_ASSERT_NOT_EQUAL(before, s.revision());
+}
+
+void test_host_message_dismissed_or_lost_with_the_link() {
+  BeaconState s;
+  s.on_message(host_message("Début"), 0);
+  s.dismiss_host_message();
+  TEST_ASSERT_FALSE(s.has_host_message());
+  s.on_message(host_message("Début"), 1000);
+  s.tick(1000 + kLinkTimeoutMs + 1);
+  TEST_ASSERT_FALSE(s.has_host_message());
+}
+
 // --- Son des notifications ----------------------------------------------------
 
 void test_new_notice_chimes_once_with_the_most_urgent_kind() {
@@ -468,6 +508,8 @@ int main() {
   RUN_TEST(test_dismissal_removes_one_notice);
   RUN_TEST(test_full_queue_forgets_the_last_to_show);
   RUN_TEST(test_notices_are_forgotten_on_link_loss);
+  RUN_TEST(test_host_message_is_set_replaced_and_cleared);
+  RUN_TEST(test_host_message_dismissed_or_lost_with_the_link);
   RUN_TEST(test_new_notice_chimes_once_with_the_most_urgent_kind);
   RUN_TEST(test_notice_dropped_from_a_full_queue_does_not_chime);
   RUN_TEST(test_link_loss_forgets_a_pending_chime);

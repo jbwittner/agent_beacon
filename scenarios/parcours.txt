@@ -7,6 +7,12 @@
 // 1. Démarrage : déconnecté.
 @shot .pio/captures/p01-demarrage.bmp
 
+// Écran de titre, retiré avant de commencer.
+{"message":{"title":"Parcours de validation","text":"Seuils, reset, perte de liaison (#4, #11, #12)"}}
+@wait 200
+@shot .pio/captures/p01-titre.bmp
+{"message":null}
+
 // 2. Quotas reçus : affichés.
 {"quota":{"provider":"claude","five_hour":{"used":0.40,"reset_in_s":7200},"seven_day":{"used":0.10,"reset_in_s":600000}}}
 @wait 200
@@ -79,3 +85,8 @@
 {"quota":{"provider":"claude","five_hour":{"used":0.05,"reset_in_s":17000}}}
 @wait 200
 @shot .pio/captures/p11-nouveaux-quotas.bmp
+
+// Fin du parcours.
+{"message":{"title":"Parcours terminé","text":"Toutes les étapes ont été jouées"}}
+@wait 200
+@shot .pio/captures/p12-fin.bmp

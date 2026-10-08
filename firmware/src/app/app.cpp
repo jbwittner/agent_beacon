@@ -39,11 +39,14 @@ void render_now() {
   gLastRenderMs = now;
 }
 
-// Appui bref sur l'écran : retire la notification affichée de la file (la
-// suivante apparaît), sinon fournisseur suivant ; affiché tout de suite.
+// Appui bref sur l'écran : retire le message de l'hôte s'il est affiché,
+// sinon la notification affichée (la suivante apparaît), sinon fournisseur
+// suivant ; affiché tout de suite.
 void on_touch() {
   ShownNotice shown;
-  if (shown_notice(gState, platform_now_ms(), shown)) {
+  if (shown_host_message(gState)) {
+    gState.dismiss_host_message();
+  } else if (shown_notice(gState, platform_now_ms(), shown)) {
     gState.dismiss_notice(shown.seq);
   } else {
     gSelected = next_provider(gSelected);

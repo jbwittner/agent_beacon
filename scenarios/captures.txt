@@ -171,3 +171,9 @@
 @touch 240 240
 @wait 200
 @shot docs/captures/27-notif-masquee.bmp
+
+// --- Message de l'hôte ---
+// Écran plein, avant tout le reste : titre et fin d'un scénario, démonstration.
+{"message":{"title":"Agent Beacon","text":"Démonstration : quotas Claude et Copilot, agents en cours et leurs notifications"}}
+@wait 200
+@shot docs/captures/28-message.bmp

@@ -137,6 +137,11 @@ class BeaconState {
   // plusieurs notifications de la même ligne). Une notification déjà en file
   // ou écartée (file pleine) ne sonne pas.
   bool take_chime(NoticeKind &kind);
+  // Message plein écran de l'hôte : affiché tant qu'il ne le retire pas
+  // (`message` à `null`), qu'un autre ne le remplace pas, ou jusqu'au tap.
+  bool has_host_message() const { return hasHostMessage_; }
+  const HostMessage &host_message() const { return hostMessage_; }
+  void dismiss_host_message();
 
   // Augmente à chaque changement d'état : permet à l'interface de ne
   // redessiner que si nécessaire.
@@ -155,6 +160,8 @@ class BeaconState {
   AgentCount agents_[kProviderCount];
   QueuedNotice notices_[kNoticeQueueSize];
   size_t noticeCount_ = 0;
+  bool hasHostMessage_ = false;
+  HostMessage hostMessage_;
   bool chimePending_ = false;
   NoticeKind chimeKind_ = NoticeKind::Done;
   uint32_t revision_ = 0;

@@ -18,6 +18,14 @@ void BeaconState::on_message(const Message &message, uint32_t nowMs) {
     revision_++;
   }
 
+  // Message plein écran : posé ou retiré par n'importe quelle ligne.
+  if (message.clearHostMessage && hasHostMessage_) dismiss_host_message();
+  if (message.hasHostMessage) {
+    hostMessage_ = message.hostMessage;
+    hasHostMessage_ = true;
+    revision_++;
+  }
+
   // Chaque ligne d'un fournisseur dit ce que l'hôte sait de ses agents (rien :
   // inconnu). Une ligne sans fournisseur lisible n'en dit rien.
   if (message.hasQuota || message.pendingValid) {
@@ -118,6 +126,12 @@ void BeaconState::remove_notice(uint32_t seq) {
 
 void BeaconState::dismiss_notice(uint32_t seq) { remove_notice(seq); }
 
+void BeaconState::dismiss_host_message() {
+  if (!hasHostMessage_) return;
+  hasHostMessage_ = false;
+  revision_++;
+}
+
 bool BeaconState::take_chime(NoticeKind &kind) {
   if (!chimePending_) return false;
   kind = chimeKind_;
@@ -133,6 +147,7 @@ void BeaconState::forget_everything() {
   for (AgentCount &a : agents_) a = AgentCount();
   // Les notifications aussi : l'hôte ne les renvoie pas.
   noticeCount_ = 0;
+  hasHostMessage_ = false;
   chimePending_ = false;
   revision_++;
 }

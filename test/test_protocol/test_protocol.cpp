@@ -356,6 +356,59 @@ void test_unknown_show_is_ignored() {
   TEST_ASSERT_TRUE(o.pendingValid);
 }
 
+// --- Message plein écran (clé `message` à la racine) -------------------------
+
+void test_host_message_is_parsed() {
+  Message m;
+  TEST_ASSERT_EQUAL(ParseStatus::Ok, parse("{\"message\":{\"title\":\"Agent Beacon\",\"text\":\"Démonstration\"}}", m));
+  TEST_ASSERT_TRUE(m.hasHostMessage);
+  TEST_ASSERT_FALSE(m.clearHostMessage);
+  TEST_ASSERT_EQUAL_STRING("Agent Beacon", m.hostMessage.title);
+  TEST_ASSERT_EQUAL_STRING("Démonstration", m.hostMessage.text);
+  TEST_ASSERT_EQUAL_STRING("", m.diagnostic);
+  // Seul, ce n'est le battement d'aucun fournisseur.
+  TEST_ASSERT_FALSE(m.pendingValid);
+
+  Message n;  // titre seul
+  parse("{\"message\":{\"title\":\"Fin\"}}", n);
+  TEST_ASSERT_TRUE(n.hasHostMessage);
+  TEST_ASSERT_EQUAL_STRING("", n.hostMessage.text);
+
+  Message o;  // avec un battement : la ligne garde son sens
+  parse("{\"provider\":\"copilot\",\"agents\":1,\"message\":{\"text\":\"x\"}}", o);
+  TEST_ASSERT_TRUE(o.hasHostMessage);
+  TEST_ASSERT_TRUE(o.pendingValid);
+  TEST_ASSERT_TRUE(o.agents.known);
+}
+
+void test_host_message_null_clears_it() {
+  Message m;
+  TEST_ASSERT_EQUAL(ParseStatus::Ok, parse("{\"message\":null}", m));
+  TEST_ASSERT_TRUE(m.clearHostMessage);
+  TEST_ASSERT_FALSE(m.hasHostMessage);
+  TEST_ASSERT_FALSE(m.pendingValid);
+  Message n;  // absent : rien ne change
+  parse("{}", n);
+  TEST_ASSERT_FALSE(n.clearHostMessage);
+  TEST_ASSERT_FALSE(n.hasHostMessage);
+}
+
+void test_host_message_texts_are_cut_and_checked() {
+  Message m;
+  // 39 octets puis « é » (2 octets) : coupé avant, sans couper le caractère.
+  parse("{\"message\":{\"title\":\"123456789012345678901234567890123456789é\"}}", m);
+  TEST_ASSERT_TRUE(m.hasHostMessage);
+  TEST_ASSERT_EQUAL_STRING("123456789012345678901234567890123456789", m.hostMessage.title);
+  Message n;
+  parse("{\"message\":3}", n);
+  TEST_ASSERT_FALSE(n.hasHostMessage);
+  TEST_ASSERT_NOT_NULL(strstr(n.diagnostic, "message n'est pas un objet"));
+  Message o;
+  parse("{\"message\":{}}", o);
+  TEST_ASSERT_FALSE(o.hasHostMessage);
+  TEST_ASSERT_NOT_NULL(strstr(o.diagnostic, "message sans titre ni texte"));
+}
+
 // --- Agents en cours (clé `agents` à la racine) ----------------------------
 
 void test_agents_follow_the_line_provider() {
@@ -571,6 +624,9 @@ int main() {
   RUN_TEST(test_heartbeat_names_its_provider);
   RUN_TEST(test_show_selects_a_provider);
   RUN_TEST(test_unknown_show_is_ignored);
+  RUN_TEST(test_host_message_is_parsed);
+  RUN_TEST(test_host_message_null_clears_it);
+  RUN_TEST(test_host_message_texts_are_cut_and_checked);
   RUN_TEST(test_agents_follow_the_line_provider);
   RUN_TEST(test_invalid_agents_are_unknown);
   RUN_TEST(test_notices_follow_the_line_provider);

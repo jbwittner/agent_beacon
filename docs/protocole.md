@@ -223,11 +223,39 @@ choisirait (démonstration, scénario sur la carte où `@touch` est ignoré) :
 devant : `show` change l'écran d'en dessous. Valeur inconnue : ignorée et
 signalée (`show inconnu`).
 
-Seule sur sa ligne (ni `quota` ni `provider`), elle ne vaut battement
+Seule sur sa ligne (ni `quota` ni `provider`, éventuellement avec `message`), elle ne vaut battement
 d'aucun fournisseur : la liaison est vivante, mais agents, mesure prévue et
 notifications de Claude ne changent pas (contrairement à `{}`). Ajoutée à une
 ligne de quota ou de battement, elle ne change rien au reste de la ligne.
 `beacon-host` ne l'envoie pas : elle sert aux scénarios (`scenarios/demo.txt`).
+
+Protocole **inchangé (v5)** : un firmware plus ancien ignore la clé.
+
+### Message plein écran : `message`
+
+L'hôte peut afficher un **message plein écran**, devant tout le reste
+(notifications comprises) : écran de titre et de fin d'un scénario,
+démonstration.
+
+```json
+{"message":{"title":"Agent Beacon","text":"Démonstration : quotas Claude et Copilot"}}
+{"message":null}
+```
+
+| Champ | Sens |
+|---|---|
+| `title` | titre, 40 octets au plus (coupé au-delà, sans couper un caractère) |
+| `text` | texte, 160 octets au plus ; passe à la ligne |
+
+L'un des deux au moins ; sinon, ou si `message` n'est ni un objet ni `null` :
+ignoré et signalé (`message sans titre ni texte`, `message n'est pas un
+objet`). Un nouveau `message` remplace le précédent ; `null` le retire, comme
+un appui sur l'écran (un appui le retire avant toute notification). Oublié à
+la perte de liaison. Les polices couvrent l'ASCII et le Latin-1 : pas d'emoji,
+ni de `œ`, `—` ou `’`.
+
+Comme `show`, seul sur sa ligne il ne vaut battement d'aucun fournisseur.
+`beacon-host` ne l'envoie pas : il sert aux scénarios (`scenarios/*.txt`).
 
 Protocole **inchangé (v5)** : un firmware plus ancien ignore la clé.
 
@@ -281,6 +309,7 @@ l'autre (#6). Hors « Déconnecté », l'écran décrit le fournisseur affiché.
 | Actif | au moins un `quota` du fournisseur affiché depuis la (re)connexion | quotas |
 | Quotas illisibles | dernier `quota` du fournisseur affiché reçu avec un `status` | état dédié (voir `status`) |
 | Notification | la file des notifications poussées (`notif`) n'est pas vide | la plus prioritaire, à la place de tout le reste (voir `notif`) |
+| Message | un `message` reçu, ni retiré ni touché | le message, devant tout le reste, notifications comprises (voir `message`) |
 
 À la perte de liaison, le Beacon **oublie** les quotas de tous les
 fournisseurs. Rien n'est restauré à la reprise : il faut de nouveaux messages

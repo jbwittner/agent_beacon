@@ -688,6 +688,50 @@ void test_no_notification_when_disconnected() {
   TEST_ASSERT_FALSE(shown_notice(s, kLinkTimeoutMs + 1, shown));
 }
 
+// --- Message plein écran de l'hôte ---------------------------------------------
+
+static Message host_message_line(const char *title, const char *text) {
+  Message m;
+  m.pendingValid = false;
+  m.hasHostMessage = true;
+  strcpy(m.hostMessage.title, title);
+  strcpy(m.hostMessage.text, text);
+  return m;
+}
+
+void test_host_message_comes_before_everything() {
+  BeaconState s;
+  s.on_message(quota_message(), 0);
+  s.on_message(notice_line(Provider::Copilot, NoticeKind::Permission, 1, 0), 0);
+  s.on_message(host_message_line("Agent Beacon", "Démonstration"), 0);
+  const ScreenView v = build_view(s, Provider::Claude, 0);
+  TEST_ASSERT_EQUAL(Screen::Message, v.screen);
+  TEST_ASSERT_EQUAL_STRING("Agent Beacon", v.message.title);
+  TEST_ASSERT_EQUAL_STRING("Démonstration", v.message.text);
+  // Aucun fournisseur : les deux logos animés, sans nom ni anneau intérieur.
+  TEST_ASSERT_TRUE(v.bothLogos);
+  TEST_ASSERT_TRUE(v.logoActive);
+  TEST_ASSERT_EQUAL_STRING("", v.providerName);
+  TEST_ASSERT_EQUAL_STRING("", v.agents);
+  TEST_ASSERT_FALSE(v.innerRing);
+  // Un tap le retire, lui d'abord : la notification reste en file.
+  ShownNotice shown;
+  TEST_ASSERT_TRUE(shown_host_message(s));
+  TEST_ASSERT_FALSE(shown_notice(s, 0, shown));
+  s.dismiss_host_message();
+  TEST_ASSERT_FALSE(shown_host_message(s));
+  TEST_ASSERT_EQUAL(Screen::Notification, build_view(s, Provider::Claude, 0).screen);
+  TEST_ASSERT_FALSE(build_view(s, Provider::Claude, 0).bothLogos);
+}
+
+void test_host_message_is_forgotten_on_link_loss() {
+  BeaconState s;
+  s.on_message(host_message_line("Fin", ""), 0);
+  s.tick(kLinkTimeoutMs + 1);
+  TEST_ASSERT_FALSE(shown_host_message(s));
+  TEST_ASSERT_EQUAL(Screen::Status, build_view(s, Provider::Claude, kLinkTimeoutMs + 1).screen);
+}
+
 int main() {
   UNITY_BEGIN();
   RUN_TEST(test_format_duration);
@@ -730,6 +774,8 @@ int main() {
   RUN_TEST(test_agents_badge_belongs_to_its_provider);
   RUN_TEST(test_agents_badge_on_status_screens);
   RUN_TEST(test_notification_titles);
+  RUN_TEST(test_host_message_comes_before_everything);
+  RUN_TEST(test_host_message_is_forgotten_on_link_loss);
   RUN_TEST(test_notification_shows_its_provider);
   RUN_TEST(test_notification_priority);
   RUN_TEST(test_notification_more_counts_the_next_ones);

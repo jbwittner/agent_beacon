@@ -86,6 +86,8 @@ docs/                        protocole, écran, décisions, architecture, hôte
    suite. Tant que la file n'est pas vide, sa notification la plus
    prioritaire passe avant tout le reste dans `build_view`
    (`Screen::Notification`).
+   Un message de l'hôte (`message`) passe encore devant (`Screen::Message`) ;
+   l'appui le retire en premier (`shown_host_message`).
 7. Une notification qui entre en file sonne : `handle_line` prend
    `take_chime()` (la plus urgente de la ligne) et passe son motif
    (`chime_for`) à `platform_chime()`. Sur la carte, une tâche du cœur 0

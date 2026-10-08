@@ -46,6 +46,7 @@ class BeaconScreen {
   void build_footer(lv_obj_t *parent);
   void build_status_view(lv_obj_t *parent);
   void build_notification_view(lv_obj_t *parent);
+  void build_message_view(lv_obj_t *parent);
   void render_identity(const ScreenView &view, bool onColor);
   void set_background(uint32_t rgb);
   void render_notification(const NotificationView &view);
@@ -94,6 +95,11 @@ class BeaconScreen {
   lv_obj_t *noticeSession_ = nullptr;
   lv_obj_t *noticeSince_ = nullptr;
   lv_obj_t *noticeMore_ = nullptr;  // « +2 » : autres notifications
+
+  // Message plein écran de l'hôte : titre et texte, sans anneau.
+  lv_obj_t *messageView_ = nullptr;
+  lv_obj_t *messageTitle_ = nullptr;
+  lv_obj_t *messageText_ = nullptr;
 };
 
 }  // namespace beacon

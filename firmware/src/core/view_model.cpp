@@ -294,8 +294,13 @@ void build_notification(const BeaconState &state, const QueuedNotice &queued, ui
 
 }  // namespace
 
+bool shown_host_message(const BeaconState &state) {
+  return state.link() != LinkStatus::Disconnected && state.has_host_message();
+}
+
 bool shown_notice(const BeaconState &state, uint32_t nowMs, ShownNotice &out) {
   if (state.link() == LinkStatus::Disconnected) return false;
+  if (state.has_host_message()) return false;  // le message est devant
   const QueuedNotice *top = top_notice(state, nowMs);
   if (top == nullptr) return false;
   out = {top->provider, top->notice.seq};
@@ -312,6 +317,18 @@ ScreenView build_view(const BeaconState &state, Provider selected, uint32_t nowM
     view.screen = Screen::Status;
     copy(view.statusTitle, sizeof(view.statusTitle), text::kDisconnected);
     copy(view.statusDetail, sizeof(view.statusDetail), text::kNoInformation);
+    return view;
+  }
+
+  // Message de l'hôte : avant tout, jusqu'au tap ou à son retrait. Il ne
+  // concerne aucun fournisseur : les deux logos, animés, sans nom.
+  if (state.has_host_message()) {
+    view.screen = Screen::Message;
+    view.innerRing = false;
+    view.bothLogos = true;
+    view.logoActive = true;
+    copy(view.message.title, sizeof(view.message.title), state.host_message().title);
+    copy(view.message.text, sizeof(view.message.text), state.host_message().text);
     return view;
   }
 

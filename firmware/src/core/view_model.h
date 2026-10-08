@@ -47,6 +47,7 @@ enum class Screen : uint8_t {
   Quotas,   // Claude : deux anneaux, 5 h (extérieur) et 7 jours (intérieur)
   Monthly,  // Copilot : un anneau, le mois, avec le compte des crédits
   Notification,  // un agent a besoin de l'utilisateur : à la place des quotas
+  Message,       // message plein écran de l'hôte (démonstration) : avant tout
 };
 
 // Screen::Notification : la notification la plus prioritaire de tous les
@@ -58,6 +59,12 @@ struct NotificationView {
   char session[kNoticeSessionSize] = {};  // vide : inconnu
   char since[kViewTextSize] = {};         // « depuis 3 min », « il y a 5 min »
   char more[8] = {};                      // « +2 » : montrées aux taps suivants ; vide : aucune
+};
+
+// Screen::Message : texte choisi par l'hôte.
+struct MessageView {
+  char title[kHostMessageTitleSize] = {};  // vide : pas de titre
+  char text[kHostMessageTextSize] = {};    // vide : pas de texte
 };
 
 struct ScreenView {
@@ -87,9 +94,13 @@ struct ScreenView {
   WindowView month;     // Screen::Monthly
 
   NotificationView notification;  // Screen::Notification
+  MessageView message;            // Screen::Message
 
   // Logo : animé et en couleur seulement quand des données sont là.
   bool logoActive = false;
+  // Les deux logos côte à côte (Screen::Message) plutôt que celui de
+  // `provider`.
+  bool bothLogos = false;
 };
 
 // Construit la vue du fournisseur choisi par l'utilisateur (`selected`,
@@ -111,6 +122,10 @@ struct ShownNotice {
 // toucher la retire de la file, et montre la suivante, plutôt que de changer
 // de fournisseur.
 bool shown_notice(const BeaconState &state, uint32_t nowMs, ShownNotice &out);
+
+// Vrai si le message plein écran de l'hôte est affiché : un toucher le
+// retire, avant toute notification.
+bool shown_host_message(const BeaconState &state);
 
 // « 3 j 4 h », « 1 h 05 », « 12 min », « < 1 min ». Arrondi à l'inférieur :
 // on n'annonce jamais un reset plus tard qu'en réalité.

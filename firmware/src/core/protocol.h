@@ -55,7 +55,7 @@ struct Message {
   uint32_t nextInS = 0;
   Provider pendingProvider = Provider::Claude;
   // Faux si la ligne ne parle d'aucun fournisseur (fournisseur inconnu à la
-  // racine, ligne `show` seule) : elle ne dit alors rien des mesures prévues
+  // racine, ligne `show` ou `message` seule) : elle ne dit alors rien des mesures prévues
   // ni des agents.
   bool pendingValid = true;
 
@@ -74,6 +74,12 @@ struct Message {
   // appui qui le choisirait (démonstration…). Absent ou invalide : rien.
   bool showKnown = false;
   Provider show = Provider::Claude;
+
+  // `message` à la racine : message plein écran à afficher (`hostMessage`)
+  // ou, à `null`, à retirer (`clearHostMessage`). Absent : rien ne change.
+  bool hasHostMessage = false;
+  bool clearHostMessage = false;
+  HostMessage hostMessage;
 
   // Explication lisible quand tout ou partie de la ligne a été ignorée
   // (champ invalide, ancien format…). Vide si tout a été compris.

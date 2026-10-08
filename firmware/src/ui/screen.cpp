@@ -41,6 +41,11 @@ constexpr int kNoticeProjectY = -12;
 constexpr int kNoticeSessionY = 26;
 constexpr int kNoticeSinceY = 64;
 constexpr int kNoticeMoreY = kRefreshY;
+// Message de l'hôte : sans anneau, le texte peut s'élargir ; titre et texte
+// passent à la ligne, la colonne reste centrée sous l'en-tête.
+constexpr int kMessageY = 30;
+constexpr int kMessageTextWidth = 360;
+constexpr int kMessageGap = 18;
 constexpr int kNoticeTextWidth = 340;  // au-delà, « ... »
 // Pastille sombre sous l'en-tête d'une notification.
 constexpr int kHeaderPillPadX = 22;
@@ -186,6 +191,7 @@ void BeaconScreen::build(lv_obj_t *screen) {
   build_footer(screen);
   build_status_view(screen);
   build_notification_view(screen);
+  build_message_view(screen);
 }
 
 void BeaconScreen::build_quota_view(lv_obj_t *parent) {
@@ -271,17 +277,42 @@ void BeaconScreen::build_notification_view(lv_obj_t *parent) {
   lv_obj_set_style_pad_ver(noticeMore_, 2, 0);
 }
 
+void BeaconScreen::build_message_view(lv_obj_t *parent) {
+  messageView_ = make_layer(parent);
+
+  lv_obj_t *column = lv_obj_create(messageView_);
+  lv_obj_remove_style_all(column);
+  lv_obj_set_size(column, kMessageTextWidth, LV_SIZE_CONTENT);
+  lv_obj_set_flex_flow(column, LV_FLEX_FLOW_COLUMN);
+  lv_obj_set_flex_align(column, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
+  lv_obj_set_style_pad_row(column, kMessageGap, 0);
+  lv_obj_clear_flag(column, LV_OBJ_FLAG_CLICKABLE | LV_OBJ_FLAG_SCROLLABLE);
+  lv_obj_align(column, LV_ALIGN_CENTER, 0, kMessageY);
+
+  auto paragraph = [&](const lv_font_t *font, uint32_t color) {
+    lv_obj_t *label = make_label(column, font, color, 0);
+    lv_label_set_long_mode(label, LV_LABEL_LONG_WRAP);
+    lv_obj_set_width(label, kMessageTextWidth);
+    return label;
+  };
+  messageTitle_ = paragraph(&beacon_font_28, theme::kText);
+  messageText_ = paragraph(&beacon_font_20, theme::kMuted);
+}
+
 // --- Rendu -------------------------------------------------------------------------
 
 void BeaconScreen::render(const ScreenView &view) {
   const bool status = view.screen == Screen::Status;
   const bool notification = view.screen == Screen::Notification;
+  const bool message = view.screen == Screen::Message;
+  const bool quotas = !status && !notification && !message;
   set_visible(quotaView_, view.screen == Screen::Quotas);
   set_visible(monthView_, view.screen == Screen::Monthly);
-  set_visible(footer_, !status && !notification);
+  set_visible(footer_, quotas);
   set_visible(statusView_, status);
   set_visible(notificationView_, notification);
-  set_visible(fiveHour_.arc, !notification);
+  set_visible(messageView_, message);
+  set_visible(fiveHour_.arc, !notification && !message);
   set_visible(sevenDay_.arc, view.innerRing);
   if (!notification) set_background(theme::kBackground);
   render_identity(view, notification);
@@ -304,8 +335,14 @@ void BeaconScreen::render(const ScreenView &view) {
     case Screen::Notification:
       render_notification(view.notification);
       break;
+    case Screen::Message:
+      set_visible(messageTitle_, view.message.title[0] != '\0');
+      set_text(messageTitle_, view.message.title);
+      set_visible(messageText_, view.message.text[0] != '\0');
+      set_text(messageText_, view.message.text);
+      break;
   }
-  if (!status && !notification) render_footer(view);
+  if (quotas) render_footer(view);
 }
 
 void BeaconScreen::set_background(uint32_t rgb) {
@@ -336,11 +373,12 @@ void BeaconScreen::render_notification(const NotificationView &view) {
 // Sur la couleur d'une notification (`onColor`), posé sur une pastille
 // sombre : logo, nom et compte d'agents gardent leurs couleurs.
 void BeaconScreen::render_identity(const ScreenView &view, bool onColor) {
-  const bool claude = view.provider == Provider::Claude;
+  const bool claude = view.bothLogos || view.provider == Provider::Claude;
+  const bool copilot = view.bothLogos || view.provider == Provider::Copilot;
   set_visible(claudeLogo_.obj(), claude);
-  set_visible(copilotLogo_.obj(), !claude);
+  set_visible(copilotLogo_.obj(), copilot);
   claudeLogo_.set_active(claude && view.logoActive);
-  copilotLogo_.set_active(!claude && view.logoActive);
+  copilotLogo_.set_active(copilot && view.logoActive);
   set_visible(providerName_, view.providerName[0] != '\0');
   set_text(providerName_, view.providerName);
   set_visible(agentsBadge_, view.agents[0] != '\0');

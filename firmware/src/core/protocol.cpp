@@ -196,6 +196,37 @@ void copy_utf8(char *dst, size_t size, const char *src) {
   dst[n] = '\0';
 }
 
+// Vrai si `root` a la clé `key`, même à `null` (que root[key] ne distingue
+// pas d'une clé absente).
+bool has_key(JsonObjectConst root, const char *key) {
+  for (JsonPairConst pair : root) {
+    if (strcmp(pair.key().c_str(), key) == 0) return true;
+  }
+  return false;
+}
+
+// `message` : objet `{"title":…,"text":…}` à afficher en plein écran, ou
+// `null` pour le retirer. Textes coupés à 40 et 160 octets ; sans titre ni
+// texte, ou d'un autre type : ignoré avec un avertissement.
+void parse_host_message(JsonVariantConst json, Message &out) {
+  if (json.isNull()) {
+    out.clearHostMessage = true;
+    return;
+  }
+  if (!json.is<JsonObjectConst>()) {
+    add_diagnostic(out, "message n'est pas un objet");
+    return;
+  }
+  HostMessage &m = out.hostMessage;
+  copy_utf8(m.title, sizeof(m.title), json["title"].as<const char *>());
+  copy_utf8(m.text, sizeof(m.text), json["text"].as<const char *>());
+  if (m.title[0] == '\0' && m.text[0] == '\0') {
+    add_diagnostic(out, "message sans titre ni texte");
+    return;
+  }
+  out.hasHostMessage = true;
+}
+
 bool parse_notice_kind(const char *name, NoticeKind &out) {
   if (name == nullptr) return false;
   static const struct {
@@ -349,12 +380,15 @@ ParseStatus parse_message(const char *json, size_t length, Message &out) {
   if (!show.isNull()) {
     out.showKnown = parse_provider(show.as<const char *>(), out.show);
     if (!out.showKnown) add_diagnostic(out, "show inconnu");
-    // Ligne `show` seule : battement d'aucun fournisseur (contrairement à
-    // `{}`, qui vaut pour Claude) : agents et mesure prévue intacts.
-    if (!out.hasQuota && root["provider"].isNull()) {
-      out.pendingValid = false;
-      return ParseStatus::Ok;
-    }
+  }
+  const bool message = has_key(root, "message");
+  if (message) parse_host_message(root["message"], out);
+  // Ligne `show` ou `message` seule : battement d'aucun fournisseur
+  // (contrairement à `{}`, qui vaut pour Claude) : agents et mesure prévue
+  // intacts.
+  if ((!show.isNull() || message) && !out.hasQuota && root["provider"].isNull()) {
+    out.pendingValid = false;
+    return ParseStatus::Ok;
   }
   // Battement : `provider` à la racine dit de quel fournisseur il annonce la
   // mesure (Claude si absent, comme avant le protocole 5).

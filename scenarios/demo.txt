@@ -6,14 +6,19 @@
 //                captures dans .pio/captures/ (hors dépôt), bips notés [bip]
 // L'écran affiché (Claude ou Copilot) est imposé par l'hôte (`show`) : pas
 // besoin de toucher l'écran. Les notifications sont levées par l'hôte
-// (`notif_clear`), comme quand on répond sur le PC.
+// (`notif_clear`), comme quand on répond sur le PC. Écrans de titre et de
+// fin : `message`.
+
+// --- Titre ---
+{"message":{"title":"Agent Beacon","text":"Démonstration : quotas Claude et Copilot, agents en cours et leurs notifications"}}
+@wait 200
+@shot .pio/captures/demo-01-titre.bmp
+@wait 2000
 
 // --- 1. Liaison ---
-// Au démarrage, rien reçu : déconnecté.
-@shot .pio/captures/demo-01-deconnecte.bmp
-
-// L'hôte parle mais n'a pas encore mesuré : il annonce sa première mesure.
-{"provider":"claude","next_in_s":45}
+// Le titre retiré, l'hôte n'a pas encore mesuré : il annonce sa première
+// mesure.
+{"provider":"claude","next_in_s":45,"message":null}
 @wait 200
 @shot .pio/captures/demo-02-attente.bmp
 
@@ -108,3 +113,9 @@
 // Beacon se déclare déconnecté et oublie tout.
 @wait 31000
 @shot .pio/captures/demo-17-deconnecte.bmp
+
+// --- Fin ---
+// L'hôte reparle, le temps d'un dernier écran.
+{"message":{"title":"Fin de la démo","text":"Agent Beacon : les quotas et les agents de ton PC, en un regard"}}
+@wait 200
+@shot .pio/captures/demo-18-fin.bmp

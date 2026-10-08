@@ -85,6 +85,16 @@ struct Notice {
   uint32_t seq = 0;     // numéro propre à cette notification : la levée la désigne par lui
 };
 
+// Message plein écran de l'hôte (clé `message`) : démonstration, scénario.
+// Tailles des textes, terminateur compris : 40 et 160 octets au plus.
+constexpr size_t kHostMessageTitleSize = 41;
+constexpr size_t kHostMessageTextSize = 161;
+
+struct HostMessage {
+  char title[kHostMessageTitleSize] = {};  // vide : pas de titre
+  char text[kHostMessageTextSize] = {};    // vide : pas de texte
+};
+
 // Par ligne, au plus : notifications apparues (`notif`) et levées
 // (`notif_clear`). L'hôte n'en envoie pas plus.
 constexpr size_t kMaxNotices = 4;

@@ -183,3 +183,16 @@ les quotas.
 | <img src="captures/25-notif-echec.png" width="240" alt="Échec"> | **Échec** du tour ; le titre de session trop long est coupé. « +1 » : le « Terminé » d'une autre session suit. |
 | <img src="captures/26-notif-suivante.png" width="240" alt="Notification suivante"> | **Après un appui** : l'échec est retiré, le « Terminé » s'affiche. |
 | <img src="captures/27-notif-masquee.png" width="240" alt="Notifications masquées"> | **Après un second appui** : plus rien à montrer, retour aux quotas de Copilot. |
+
+## Message de l'hôte
+
+L'hôte peut afficher un **message plein écran** (`message`, voir
+[protocole.md](protocole.md#message-plein-écran--message)) : les scénarios
+s'ouvrent et se terminent ainsi, la démonstration aussi. Il passe devant tout,
+notifications comprises : les deux logos animés, un titre et un texte qui
+passe à la ligne. Il reste jusqu'à ce que l'hôte le retire ou le remplace ;
+**un appui** le retire aussi (avant toute notification).
+
+| | |
+|---|---|
+| <img src="captures/28-message.png" width="240" alt="Message de l'hôte"> | **Écran de titre** d'une démonstration. |
