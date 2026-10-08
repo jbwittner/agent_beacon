@@ -68,10 +68,10 @@ bool parse_provider(const char *name, Provider &out) {
   return false;
 }
 
-// Durée facultative (age_s, next_in_s) : absente, elle reste inconnue ;
+// Durée facultative (age_s, next_in_s ; `name` sert au diagnostic) : absente, elle reste inconnue ;
 // invalide (négative, pas un nombre, au-delà de 30 jours), elle est ignorée
 // avec un avertissement. Jamais de valeur par défaut.
-void parse_seconds(JsonVariantConst json, const char *key, bool &known, uint32_t &value, Message &out) {
+void parse_seconds(JsonVariantConst json, const char *name, bool &known, uint32_t &value, Message &out) {
   if (json.isNull()) return;
   double seconds = json.as<double>();
   if (json.is<double>() && seconds >= 0.0 && seconds <= kMaxResetInS) {
@@ -80,7 +80,7 @@ void parse_seconds(JsonVariantConst json, const char *key, bool &known, uint32_t
     return;
   }
   char problem[48];
-  snprintf(problem, sizeof(problem), "quota.%s invalide", key);
+  snprintf(problem, sizeof(problem), "%s invalide", name);
   add_diagnostic(out, problem);
 }
 
@@ -161,8 +161,8 @@ void parse_quota(JsonVariantConst json, Message &out) {
   }
 
   out.quota.status = parse_status(json["status"], out);
-  parse_seconds(json["age_s"], "age_s", out.quota.ageKnown, out.quota.ageS, out);
-  parse_seconds(json["next_in_s"], "next_in_s", out.quota.nextKnown, out.quota.nextInS, out);
+  parse_seconds(json["age_s"], "quota.age_s", out.quota.ageKnown, out.quota.ageS, out);
+  parse_seconds(json["next_in_s"], "quota.next_in_s", out.quota.nextKnown, out.quota.nextInS, out);
   out.quota.fiveHour = parse_window(json["five_hour"], "five_hour", out);
   out.quota.sevenDay = parse_window(json["seven_day"], "seven_day", out);
   out.hasQuota = true;
@@ -193,6 +193,7 @@ ParseStatus parse_message(const char *json, size_t length, Message &out) {
   }
 
   if (!root["quota"].isNull()) parse_quota(root["quota"], out);
+  parse_seconds(root["next_in_s"], "next_in_s", out.nextKnown, out.nextInS, out);
 
   return ParseStatus::Ok;
 }

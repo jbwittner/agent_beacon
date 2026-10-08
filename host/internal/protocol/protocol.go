@@ -23,7 +23,8 @@ const MaxLineBytes = 511
 // MaxResetIn : le Beacon rejette un reset_in_s plus lointain.
 const MaxResetIn = 30 * 24 * time.Hour
 
-// Heartbeat prouve que la liaison est vivante, sans rien changer.
+// Heartbeat prouve que la liaison est vivante, sans rien changer. Sans
+// instantané mais avec une mesure prévue, le battement porte `next_in_s`.
 const Heartbeat = "{}"
 
 // State dit ce qu'une ligne transmet.
@@ -70,10 +71,17 @@ type wireMessage struct {
 	Quota wireQuota `json:"quota"`
 }
 
+// wireHeartbeat : battement d'un hôte qui n'a encore rien mesuré, avec
+// l'échéance de sa première mesure.
+type wireHeartbeat struct {
+	NextInS *int64 `json:"next_in_s"`
+}
+
 // Message rend la ligne à émettre à `now` (sans retour à la ligne).
 //
 //   - sans instantané : battement `{}`. Le Beacon reste « En attente de
-//     données » au lieu d'afficher des valeurs inventées ;
+//     données » au lieu d'afficher des valeurs inventées ; si `next` est
+//     connu, le battement porte `next_in_s` (« Mesure dans 14 min ») ;
 //   - instantané plus vieux que `maxAge` : message quota aux fenêtres null.
 //     Le Beacon les grise (« donnée absente ») au lieu de garder affichée
 //     une mesure ancienne comme si elle était actuelle ;
@@ -86,7 +94,14 @@ type wireMessage struct {
 // `notes` signale les adaptations faites (reset trop lointain).
 func Message(snap *quota.Snapshot, now time.Time, maxAge time.Duration, next time.Time) (line string, state State, notes []string) {
 	if snap == nil {
-		return Heartbeat, NoData, nil
+		if next.IsZero() {
+			return Heartbeat, NoData, nil
+		}
+		data, err := json.Marshal(wireHeartbeat{seconds(next.Round(0).Sub(now.Round(0)))})
+		if err != nil {
+			panic(err) // structure fixe : impossible
+		}
+		return string(data), NoData, nil
 	}
 	msg := wireMessage{wireQuota{Provider: snap.Provider, Test: snap.Test}}
 	if !next.IsZero() {

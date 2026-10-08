@@ -1,3 +1,4 @@
+| <img src="captures/15-attente-mesure.png" width="240" alt="En attente, mesure prévue"> | **En attente, mesure prévue.** L'hôte n'a encore aucune mesure (premier lancement, requêtes limitées par Anthropic) mais annonce la prochaine dans son battement (`next_in_s`) : « Mesure dans 14 min », décompté par le Beacon, puis « Mesure en cours ». |
 # Ce que montre l'écran
 
 Toutes les images viennent du simulateur. Elles sont régénérées par

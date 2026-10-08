@@ -1,4 +1,5 @@
-# Programme du PC : beacon-host
+| aucune mesure, rien de prévu (rien déposé dans l'API de test) | `{}` (battement) | « En attente de données » |
+| aucune mesure, une prévue (premier lancement, backoff après un 429, dernière mesure perdue) | `{"next_in_s":840}` (battement avec l'échéance) | « En attente de données — Mesure dans 14 min » |# Programme du PC : beacon-host
 
 `beacon-host` est le programme qui tourne sur l'ordinateur et alimente le
 Beacon par USB. Il implémente deux lots de

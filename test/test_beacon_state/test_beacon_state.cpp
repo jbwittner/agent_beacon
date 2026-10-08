@@ -13,6 +13,13 @@ void tearDown() {}
 
 static Message heartbeat() { return Message(); }
 
+static Message heartbeat_next(uint32_t nextInS) {
+  Message m;
+  m.nextKnown = true;
+  m.nextInS = nextInS;
+  return m;
+}
+
 static Message quota(float fiveHourUsed, uint32_t fiveHourResetS) {
   Message m;
   m.hasQuota = true;
@@ -128,6 +135,34 @@ void test_test_flag_follows_latest_snapshot() {
   TEST_ASSERT_FALSE(s.quotas(Provider::Claude).isTest);
 }
 
+// --- Mesure prévue, avant toute donnée ----------------------------------------
+
+void test_pending_measure_counts_down_and_follows_heartbeats() {
+  BeaconState s;
+  s.on_message(heartbeat_next(840), 1000);
+  TEST_ASSERT_EQUAL(LinkStatus::WaitingData, s.link());
+  TEST_ASSERT_TRUE(s.pending().known);
+  TEST_ASSERT_EQUAL_UINT32(780, s.pending().next_in_s(61000));
+  TEST_ASSERT_EQUAL_UINT32(0, s.pending().next_in_s(900000));
+
+  // Battement recalculé par l'hôte, même échéance : écran inchangé.
+  const uint32_t r = s.revision();
+  s.on_message(heartbeat_next(830), 11000);
+  TEST_ASSERT_EQUAL_UINT32(r, s.revision());
+
+  // Hôte qui ne dit plus rien (`{}`) : l'échéance est oubliée.
+  s.on_message(heartbeat(), 21000);
+  TEST_ASSERT_FALSE(s.pending().known);
+  TEST_ASSERT_NOT_EQUAL(r, s.revision());
+}
+
+void test_link_loss_forgets_pending_measure() {
+  BeaconState s;
+  s.on_message(heartbeat_next(840), 0);
+  s.tick(kLinkTimeoutMs + 1);
+  TEST_ASSERT_FALSE(s.pending().known);
+}
+
 // --- Révision ----------------------------------------------------------------
 
 void test_revision_changes_only_on_visible_change() {
@@ -153,6 +188,8 @@ int main() {
   RUN_TEST(test_reset_countdown);
   RUN_TEST(test_unknown_reset_never_passes);
   RUN_TEST(test_test_flag_follows_latest_snapshot);
+  RUN_TEST(test_pending_measure_counts_down_and_follows_heartbeats);
+  RUN_TEST(test_link_loss_forgets_pending_measure);
   RUN_TEST(test_revision_changes_only_on_visible_change);
   return UNITY_END();
 }

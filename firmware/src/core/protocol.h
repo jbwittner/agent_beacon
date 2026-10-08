@@ -46,6 +46,12 @@ struct Message {
   bool hasQuota = false;
   QuotaReport quota;
 
+  // `next_in_s` à la racine (battement d'un hôte encore sans mesure) :
+  // secondes avant la mesure qu'il a prévue. Ignoré dans un message quota,
+  // qui porte le sien.
+  bool nextKnown = false;
+  uint32_t nextInS = 0;
+
   // Explication lisible quand tout ou partie de la ligne a été ignorée
   // (champ invalide, ancien format…). Vide si tout a été compris.
   char diagnostic[kDiagnosticSize] = {};

@@ -67,6 +67,21 @@ struct ProviderQuotas {
   WindowState sevenDay;
 };
 
+// Mesure prévue par un hôte qui n'a encore rien mesuré, annoncée dans ses
+// battements : « En attente de données » dit alors quand elle arrivera.
+struct PendingMeasure {
+  bool known = false;
+  uint32_t nextInS = 0;  // à la réception
+  uint32_t receivedAtMs = 0;
+
+  // Secondes avant la mesure ; 0 une fois l'échéance passée (n'a de sens
+  // que si known).
+  uint32_t next_in_s(uint32_t nowMs) const {
+    uint32_t elapsedS = (nowMs - receivedAtMs) / 1000;
+    return elapsedS >= nextInS ? 0 : nextInS - elapsedS;
+  }
+};
+
 class BeaconState {
  public:
   explicit BeaconState(uint32_t linkTimeoutMs = kLinkTimeoutMs) : linkTimeoutMs_(linkTimeoutMs) {}
@@ -81,6 +96,7 @@ class BeaconState {
 
   LinkStatus link() const;
   const ProviderQuotas &quotas(Provider provider) const;
+  const PendingMeasure &pending() const { return pending_; }
 
   // Augmente à chaque changement d'état : permet à l'interface de ne
   // redessiner que si nécessaire.
@@ -93,6 +109,7 @@ class BeaconState {
   bool connected_ = false;
   uint32_t lastMessageMs_ = 0;
   ProviderQuotas quotas_[kProviderCount];
+  PendingMeasure pending_;
   uint32_t revision_ = 0;
 };
 

@@ -40,6 +40,17 @@ func TestNoSnapshotSendsHeartbeat(t *testing.T) {
 	}
 }
 
+func TestNoSnapshotAnnouncesNextMeasure(t *testing.T) {
+	line, state, _ := Message(nil, t0, time.Hour, t0.Add(14*time.Minute+500*time.Millisecond))
+	if line != `{"next_in_s":840}` || state != NoData {
+		t.Errorf("sans instantané, mesure prévue : %q (%v)", line, state)
+	}
+	// Mesure due (requête en cours) : 0, jamais négatif.
+	if line, _, _ = Message(nil, t0, time.Hour, t0.Add(-time.Second)); line != `{"next_in_s":0}` {
+		t.Errorf("échéance passée : %q", line)
+	}
+}
+
 func TestUnknownStaysDistinctFromMeasured(t *testing.T) {
 	s := example()
 	s.SevenDay = nil                  // fenêtre inconnue

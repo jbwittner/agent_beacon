@@ -72,6 +72,20 @@ void test_waiting_view() {
   ScreenView v = view_after(Message(), 0, 0);
   TEST_ASSERT_EQUAL(Screen::Status, v.screen);
   TEST_ASSERT_EQUAL_STRING("En attente de données", v.statusTitle);
+  TEST_ASSERT_EQUAL_STRING("Liaison USB active", v.statusDetail);
+}
+
+void test_waiting_view_shows_next_measure() {
+  Message m;
+  m.nextKnown = true;
+  m.nextInS = 840;
+  ScreenView v = view_after(m, 0, 60000);
+  TEST_ASSERT_EQUAL_STRING("En attente de données", v.statusTitle);
+  TEST_ASSERT_EQUAL_STRING("Mesure dans 13 min", v.statusDetail);
+  TEST_ASSERT_FALSE(v.mascotActive);
+
+  v = view_after(m, 0, 840000);
+  TEST_ASSERT_EQUAL_STRING("Mesure en cours", v.statusDetail);
 }
 
 // --- Vue des quotas (#12) ----------------------------------------------------
@@ -339,6 +353,7 @@ int main() {
   RUN_TEST(test_format_percent);
   RUN_TEST(test_disconnected_view);
   RUN_TEST(test_waiting_view);
+  RUN_TEST(test_waiting_view_shows_next_measure);
   RUN_TEST(test_valid_reception_shows_values_windows_and_unit);
   RUN_TEST(test_countdown_runs_without_new_message);
   RUN_TEST(test_new_reception_updates_display);

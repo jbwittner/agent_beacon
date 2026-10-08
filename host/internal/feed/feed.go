@@ -114,7 +114,11 @@ func (f *Feed) message(now time.Time) (string, protocol.State, []string) {
 func (f *Feed) logState(state protocol.State, now time.Time) {
 	switch state {
 	case protocol.NoData:
-		f.log.Printf("aucune mesure valide : battements seuls (Beacon « En attente de données »)")
+		if f.src.NextAt().IsZero() {
+			f.log.Printf("aucune mesure valide : battements seuls (Beacon « En attente de données »)")
+		} else {
+			f.log.Printf("aucune mesure valide : battements avec l'échéance de la mesure (Beacon « En attente de données — Mesure dans … »)")
+		}
 	case protocol.Fresh:
 		f.log.Printf("mesure à jour : quotas transmis")
 	case protocol.Stale:

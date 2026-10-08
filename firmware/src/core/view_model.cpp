@@ -12,6 +12,9 @@ constexpr const char *kDisconnected = "Déconnecté";
 constexpr const char *kNoInformation = "Aucune information reçue";
 constexpr const char *kWaiting = "En attente de données";
 constexpr const char *kLinkActive = "Liaison USB active";
+// Hôte encore sans mesure qui annonce la prochaine (backoff après un 429…).
+constexpr const char *kMeasureIn = "Mesure dans %s";
+constexpr const char *kMeasuring = "Mesure en cours";
 // Quotas illisibles côté PC (#14) : l'action attendue de l'utilisateur.
 constexpr const char *kTokenExpired = "En veille";
 constexpr const char *kOpenClaudeCode = "Ouvre Claude Code";
@@ -168,6 +171,19 @@ void build_refresh(const ProviderQuotas &q, bool stale, uint32_t nowMs, char *ou
   }
 }
 
+// Sous « En attente de données » : quand arrive la mesure, si l'hôte le dit.
+void build_waiting_detail(const PendingMeasure &pending, uint32_t nowMs, char *out, size_t size) {
+  if (!pending.known) {
+    copy(out, size, text::kLinkActive);
+  } else if (pending.next_in_s(nowMs) == 0) {
+    copy(out, size, text::kMeasuring);
+  } else {
+    char next[16];
+    format_duration(pending.next_in_s(nowMs), next, sizeof(next));
+    snprintf(out, size, text::kMeasureIn, next);
+  }
+}
+
 }  // namespace
 
 ScreenView build_view(const BeaconState &state, uint32_t nowMs) {
@@ -183,7 +199,7 @@ ScreenView build_view(const BeaconState &state, uint32_t nowMs) {
     case LinkStatus::WaitingData:
       view.screen = Screen::Status;
       copy(view.statusTitle, sizeof(view.statusTitle), text::kWaiting);
-      copy(view.statusDetail, sizeof(view.statusDetail), text::kLinkActive);
+      build_waiting_detail(state.pending(), nowMs, view.statusDetail, sizeof(view.statusDetail));
       break;
 
     case LinkStatus::Active: {

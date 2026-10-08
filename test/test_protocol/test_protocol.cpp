@@ -75,6 +75,20 @@ void test_heartbeat_is_valid_and_empty() {
   TEST_ASSERT_EQUAL_STRING("", m.diagnostic);
 }
 
+void test_heartbeat_with_next_measure() {
+  Message m;
+  TEST_ASSERT_EQUAL(ParseStatus::Ok, parse("{\"next_in_s\":840}", m));
+  TEST_ASSERT_FALSE(m.hasQuota);
+  TEST_ASSERT_TRUE(m.nextKnown);
+  TEST_ASSERT_EQUAL_UINT32(840, m.nextInS);
+  TEST_ASSERT_EQUAL_STRING("", m.diagnostic);
+
+  Message n;
+  TEST_ASSERT_EQUAL(ParseStatus::Ok, parse("{\"next_in_s\":-5}", n));
+  TEST_ASSERT_FALSE(n.nextKnown);
+  TEST_ASSERT_NOT_NULL(strstr(n.diagnostic, "next_in_s invalide"));
+}
+
 void test_complete_quota() {
   Message m;
   TEST_ASSERT_EQUAL(ParseStatus::Ok, parse(
@@ -231,6 +245,7 @@ int main() {
   RUN_TEST(test_invalid_json_is_rejected);
   RUN_TEST(test_non_object_is_rejected);
   RUN_TEST(test_heartbeat_is_valid_and_empty);
+  RUN_TEST(test_heartbeat_with_next_measure);
   RUN_TEST(test_complete_quota);
   RUN_TEST(test_missing_window_is_unknown_not_zero);
   RUN_TEST(test_invalid_values_become_unknown_with_diagnostic);

@@ -1,3 +1,4 @@
+| D30 | Rebranchement sans mesure | Le host repousse sa dernière mesure dès le `# pret` (déjà le cas) ; quand il n'en a aucune, son battement porte `next_in_s` à la racine et la carte affiche « En attente de données — Mesure dans 14 min ». La carte ne garde rien en flash. Protocole **inchangé (v4)** : un firmware plus ancien ignore la clé. | Rebrancher pendant un backoff (429) laissait « En attente de données » sans explication pendant jusqu'à 30 min. La carte ne connaît pas l'heure : seul le host sait dater une mesure. | `host/internal/protocol` `Message`, `core/beacon_state.h` `PendingMeasure` |
 # Décisions et points ouverts
 
 Choix faits pendant l'implémentation de

@@ -1,4 +1,4 @@
-# Protocole série — version 4
+— « Mesure dans … » si le dernier battement annonce `next_in_s` |# Protocole série — version 4
 
 Contrat entre l'ordinateur hôte et le Beacon. Il est partagé par le lot 1
 ([#12](https://forgejo.wittner.tech/jbwittner/agent_beacon/issues/12), réception
@@ -110,6 +110,21 @@ Tout objet JSON valide, même vide, prouve que la liaison est vivante. L'hôte
 envoie un message au moins toutes les **10 secondes** ; `{}` suffit quand il
 n'a rien de nouveau. Le Beacon tolère ainsi deux battements manqués avant de
 se déclarer déconnecté (30 s).
+
+Un hôte qui n'a **encore aucune mesure** mais en a prévu une (premier
+lancement, requêtes limitées par Anthropic) l'annonce dans son battement :
+
+```json
+{"next_in_s":840}
+```
+
+`next_in_s` à la racine a le même sens et les mêmes limites que dans `quota`
+(secondes avant la mesure, `0` : en cours, invalide → ignoré et signalé). Tant
+qu'aucun `quota` n'est reçu, l'écran affiche « En attente de données —
+Mesure dans 14 min ». Chaque battement remplace le précédent : `{}` efface
+l'échéance. Dans un message qui contient `quota`, il est ignoré (le `quota`
+porte le sien). Un firmware plus ancien l'ignore : « En attente de données »
+seul, sans rien inventer — le protocole reste en version 4.
 
 ## Beacon → hôte
 
