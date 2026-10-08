@@ -278,8 +278,8 @@ comptées. Le reste de la réponse (login, organisations…) n'est jamais lu.
 | Réponse | Instantané | Remarque |
 |---|---|---|
 | `entitlement` | `Month.Count.Limit` | crédits inclus dans le mois |
-| `entitlement − remaining + overage_count` | `Month.Count.Used` | crédits consommés, dépassement compris |
-| consommés / inclus | `Month.Used` | `2371 / 6000` → `0.395` ; dépasse 1 en dépassement |
+| `entitlement − quota_remaining + overage_count` | `Month.Count.Used` | crédits consommés, dépassement compris, arrondis vers le bas comme `credits_used` (`quota_remaining` garde les décimales : 3599.7 → 2 400, pas 2 401 ; `remaining` sans lui) |
+| consommés / inclus | `Month.Used` | `2400.3 / 6000` → `0.40005` ; dépasse 1 en dépassement |
 | `quota_reset_date_utc` | heure absolue du reset | sinon `quota_reset_date` (jour), à minuit UTC |
 
 - Sans `entitlement`/`remaining` mais avec `percent_remaining` : part

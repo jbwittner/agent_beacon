@@ -315,3 +315,16 @@ func TestTransientErrorIsNotABlock(t *testing.T) {
 		t.Errorf("503 : %v", err)
 	}
 }
+
+func TestFractionalRemainingCountsLikeGitHub(t *testing.T) {
+	// Réponse observée : credits_used 2400 pour quota_remaining 3599.7.
+	body := `{"quota_reset_date_utc":"2026-11-01T00:00:00.000Z","quota_snapshots":{"premium_interactions":` +
+		`{"entitlement":6000,"remaining":3599,"quota_remaining":3599.7,"credits_used":2400,"overage_count":0}}}`
+	snap, _, _ := ParseUser([]byte(body), t0)
+	if *snap.Month.Count != (quota.Count{Used: 2400, Limit: 6000}) {
+		t.Errorf("crédits %+v, attendu 2400 comme credits_used", *snap.Month.Count)
+	}
+	if want := (6000 - 3599.7) / 6000; snap.Month.Used != want {
+		t.Errorf("part %g, attendu %g", snap.Month.Used, want)
+	}
+}

@@ -140,7 +140,8 @@ type rawUser struct {
 type rawQuota struct {
 	Unlimited        bool     `json:"unlimited"`
 	Entitlement      *float64 `json:"entitlement"`
-	Remaining        *float64 `json:"remaining"`
+	Remaining        *float64 `json:"remaining"`       // arrondi à l'unité inférieure
+	QuotaRemaining   *float64 `json:"quota_remaining"` // le même, avec ses décimales
 	OverageCount     *float64 `json:"overage_count"`
 	PercentRemaining *float64 `json:"percent_remaining"`
 }
@@ -180,6 +181,13 @@ func premiumWindow(raw rawUser, warnings []string) (*quota.Window, []string) {
 		return nil, append(warnings, premiumKey+" illimité : rien à afficher")
 	}
 
+	// Les crédits se consomment par fractions : `quota_remaining` (3599.7)
+	// est plus précis que `remaining` (3599), qui ferait compter un crédit
+	// de trop.
+	if q.QuotaRemaining != nil {
+		q.Remaining = q.QuotaRemaining
+	}
+
 	var window *quota.Window
 	switch {
 	case q.Entitlement != nil && *q.Entitlement > 0 && q.Remaining != nil && *q.Remaining >= 0:
@@ -187,8 +195,10 @@ func premiumWindow(raw rawUser, warnings []string) (*quota.Window, []string) {
 		if q.OverageCount != nil && *q.OverageCount > 0 {
 			used += *q.OverageCount
 		}
-		count := &quota.Count{Used: int64(math.Round(max(used, 0))), Limit: int64(math.Round(*q.Entitlement))}
-		window = &quota.Window{Used: float64(count.Used) / float64(count.Limit), Count: count}
+		// Crédits entiers consommés, arrondis vers le bas comme le
+		// `credits_used` de GitHub (2400.3 → 2400).
+		count := &quota.Count{Used: int64(math.Floor(max(used, 0))), Limit: int64(math.Round(*q.Entitlement))}
+		window = &quota.Window{Used: max(used, 0) / *q.Entitlement, Count: count}
 	case q.PercentRemaining != nil && *q.PercentRemaining >= 0 && *q.PercentRemaining <= 100:
 		window = &quota.Window{Used: 1 - *q.PercentRemaining/100}
 		warnings = append(warnings, premiumKey+" sans entitlement/remaining : pourcentage seul")
