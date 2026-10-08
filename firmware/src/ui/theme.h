@@ -20,7 +20,10 @@ constexpr uint32_t kMuted = 0x888780;
 constexpr uint32_t kTestBadge = 0xD3D1C7;
 constexpr uint32_t kTestBadgeText = 0x111111;
 constexpr uint32_t kClaudeLogo = 0xD85A30;   // logo Claude (la mascotte de Claude Code)
-constexpr uint32_t kCopilotLogo = 0xC9B2F7;  // logo Copilot
+// Logo Copilot : couleurs de la mascotte de Copilot CLI.
+constexpr uint32_t kCopilotHead = 0xC875D1;     // tête et oreilles
+constexpr uint32_t kCopilotGoggles = 0x5AB6D7;  // lunettes
+constexpr uint32_t kCopilotEyes = 0x63CF91;     // yeux
 
 // --- Géométrie ---
 constexpr int kScreenSize = 480;

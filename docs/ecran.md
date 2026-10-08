@@ -106,9 +106,10 @@ le simulateur, le clic de la souris fait l'appui.
 
 Copilot n'a qu'une fenêtre, les crédits premium du mois : un seul anneau
 (violet sous 80 %, mêmes seuils que Claude), le pourcentage utilisé, et le
-compte des crédits consommés sur ceux inclus. Le logo violet, en pixel art
-comme celui de Claude, cligne des yeux et regarde de côté quand les données
-sont là.
+compte des crédits consommés sur ceux inclus. Le logo est la mascotte de
+Copilot CLI en pixel art (tête magenta, lunettes cyan, yeux verts) : quand
+les données sont là, elle regarde à gauche puis à droite toutes les 4 s et
+cligne des yeux toutes les 2,5 s.
 
 | | |
 |---|---|

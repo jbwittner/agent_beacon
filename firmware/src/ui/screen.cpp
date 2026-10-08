@@ -34,8 +34,8 @@ constexpr int kStatusGap = 16;
 // Logo Claude : un pixel du dessin = 4 × 8 px (64 × 40 au total).
 constexpr uint8_t kClaudePixelWidth = 4;
 constexpr uint8_t kClaudePixelHeight = 8;
-// Logo Copilot : pixels carrés de 4 px (64 × 40 au total, comme le logo Claude).
-constexpr uint8_t kCopilotPixelSize = 4;
+// Logo Copilot : pixels carrés de 3 px (66 × 54 au total).
+constexpr uint8_t kCopilotPixelSize = 3;
 
 // --- Construction --------------------------------------------------------------
 
