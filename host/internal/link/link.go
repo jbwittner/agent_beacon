@@ -8,6 +8,7 @@ import (
 	"bufio"
 	"context"
 	"errors"
+	"fmt"
 	"io"
 	"log"
 	"strings"
@@ -44,6 +45,7 @@ type Config struct {
 	Poll         time.Duration // fréquence de relecture de la source
 	ReadyTimeout time.Duration // attente de « # pret » après ouverture
 	RetryDelay   time.Duration // pause avant de rouvrir après échec ou coupure
+	WriteTimeout time.Duration // écriture d'une ligne au plus ; au-delà, la carte est tenue pour figée
 	Verbose      bool          // journalise aussi chaque ligne envoyée et chaque « # ok »
 	Log          *log.Logger
 	Now          func() time.Time
@@ -91,6 +93,7 @@ var Defaults = Config{
 	Poll:         time.Second,
 	ReadyTimeout: 4 * time.Second,
 	RetryDelay:   2 * time.Second,
+	WriteTimeout: 5 * time.Second,
 }
 
 func (c Config) withDefaults() Config {
@@ -105,6 +108,9 @@ func (c Config) withDefaults() Config {
 	}
 	if c.RetryDelay <= 0 {
 		c.RetryDelay = Defaults.RetryDelay
+	}
+	if c.WriteTimeout <= 0 {
+		c.WriteTimeout = Defaults.WriteTimeout
 	}
 	if c.Log == nil {
 		c.Log = log.Default()
@@ -137,7 +143,9 @@ func Run(ctx context.Context, cfg Config, open Opener, feed Feed) error {
 		cfg.Monitor.update(func(s *Status) { *s = Status{Connected: true, Port: ep.Name} })
 
 		err = (&session{cfg: cfg, ep: ep, feed: feed}).run(ctx)
-		ep.Port.Close()
+		if closeErr := closePort(ep.Port, cfg.WriteTimeout); closeErr != nil {
+			cfg.Log.Printf("%s : %v", ep.Name, closeErr)
+		}
 		cfg.Monitor.update(func(s *Status) { s.Connected = false })
 		if ctx.Err() != nil {
 			break
@@ -149,6 +157,34 @@ func Run(ctx context.Context, cfg Config, open Opener, feed Feed) error {
 		idle(ctx, cfg, feed)
 	}
 	return nil
+}
+
+// outputFlusher : port dont la file de sortie peut être vidée (port série).
+type outputFlusher interface {
+	ResetOutputBuffer() error
+}
+
+// closePort ferme le port sans retenir la liaison plus de `timeout`. Sous
+// macOS, fermer un port attend la fin de l'écriture en cours, qui ne vient
+// jamais quand la carte ne lit plus (carte figée, write abandonné) : la file
+// de sortie est d'abord vidée, ce qui laisse l'écriture finir et la
+// fermeture passer aussitôt. Si elle bloquait quand même, elle est
+// abandonnée : la liaison et l'arrêt du programme continuent.
+func closePort(port io.Closer, timeout time.Duration) error {
+	if f, ok := port.(outputFlusher); ok {
+		f.ResetOutputBuffer() // port débranché : erreur sans conséquence
+	}
+	done := make(chan struct{})
+	go func() {
+		port.Close()
+		close(done)
+	}()
+	select {
+	case <-done:
+		return nil
+	case <-time.After(timeout):
+		return fmt.Errorf("fermeture du port bloquée depuis %s, abandonnée", timeout)
+	}
 }
 
 type session struct {
@@ -175,7 +211,7 @@ func (s *session) run(ctx context.Context) error {
 	}
 
 	s.feed.Refresh(s.cfg.Now())
-	if err := s.send(); err != nil {
+	if err := s.send(ctx); err != nil {
 		return err
 	}
 
@@ -191,7 +227,7 @@ func (s *session) run(ctx context.Context) error {
 			if s.handle(line) {
 				// La carte a redémarré (bouton reset, rebranchement) : elle a
 				// tout oublié, on lui renvoie l'état courant sans attendre.
-				if err := s.send(); err != nil {
+				if err := s.send(ctx); err != nil {
 					return err
 				}
 			}
@@ -199,7 +235,7 @@ func (s *session) run(ctx context.Context) error {
 			now := s.cfg.Now()
 			changed := s.feed.Refresh(now)
 			if changed || now.Sub(s.lastSent) >= s.cfg.Heartbeat {
-				if err := s.send(); err != nil {
+				if err := s.send(ctx); err != nil {
 					return err
 				}
 			}
@@ -227,10 +263,10 @@ func (s *session) waitReady(ctx context.Context, lines <-chan string, readErr <-
 	}
 }
 
-func (s *session) send() error {
+func (s *session) send(ctx context.Context) error {
 	now := s.cfg.Now()
 	for _, line := range s.feed.Lines(now) {
-		if _, err := io.WriteString(s.ep.Port, line+"\n"); err != nil {
+		if err := s.write(ctx, line+"\n"); err != nil {
 			return err
 		}
 		s.cfg.Monitor.update(func(st *Status) { st.LastLine, st.LastSentAt = line, now })
@@ -240,6 +276,32 @@ func (s *session) send() error {
 	}
 	s.lastSent = now
 	return nil
+}
+
+// write écrit `data` sur le port en WriteTimeout au plus. L'écriture sur un
+// port série bloque sans délai : une carte figée encore branchée (tampon USB
+// plein) retiendrait la liaison pour toujours, arrêt du programme compris.
+// Au-delà du délai, la session s'arrête et le port est rouvert ; l'écriture
+// en cours est abandonnée à la fermeture du port.
+func (s *session) write(ctx context.Context, data string) error {
+	done := make(chan error, 1)
+	go func() {
+		n, err := io.WriteString(s.ep.Port, data)
+		if err == nil && n < len(data) {
+			err = io.ErrShortWrite
+		}
+		done <- err
+	}()
+	timeout := time.NewTimer(s.cfg.WriteTimeout)
+	defer timeout.Stop()
+	select {
+	case err := <-done:
+		return err
+	case <-timeout.C:
+		return fmt.Errorf("écriture bloquée depuis %s (carte figée ?)", s.cfg.WriteTimeout)
+	case <-ctx.Done():
+		return ctx.Err()
+	}
 }
 
 // handle journalise une ligne reçue ; rend vrai pour l'annonce « # pret ».

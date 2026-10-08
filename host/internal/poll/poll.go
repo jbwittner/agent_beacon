@@ -9,6 +9,7 @@ import (
 	"errors"
 	"fmt"
 	"math/rand/v2"
+	"net"
 	"slices"
 	"sync"
 	"time"
@@ -24,8 +25,10 @@ const (
 	// MaxBackoff borne l'attente après des 429 sans Retry-After.
 	MaxBackoff = 30 * time.Minute
 	// CredentialRecheck : tant que les identifiants sont expirés ou
-	// introuvables (mesure sans requête), ils sont relus à ce rythme pour
-	// reprendre vite après leur renouvellement.
+	// introuvables, ils sont relus à ce rythme pour reprendre vite après leur
+	// renouvellement. Même rythme quand le réseau est injoignable (réveil de
+	// l'ordinateur, Wi-Fi pas encore revenu) : aucune requête n'est arrivée
+	// chez le fournisseur, réessayer vite ne risque pas de 429.
 	CredentialRecheck = time.Minute
 	// schedulerTick : fréquence à laquelle Run compare l'heure à l'échéance.
 	schedulerTick = 5 * time.Second
@@ -101,10 +104,16 @@ func (s *Source) NextAt() time.Time {
 //   - après une requête : l'intervalle, ±10 % ;
 //   - après des 429 : Retry-After s'il est non nul, sinon un backoff doublé
 //     à chaque fois, de 2 × l'intervalle jusqu'à MaxBackoff, ±10 % ;
-//   - sans requête (identifiants expirés ou introuvables) : CredentialRecheck.
-//     Les identifiants sont relus, le fournisseur n'est pas appelé.
+//   - sans requête (identifiants expirés ou introuvables), ou requête restée
+//     sur le PC (réseau injoignable) : CredentialRecheck. Les identifiants
+//     sont relus, le fournisseur n'est pas appelé ;
+//   - mesure interrompue par l'arrêt (ctx annulé) : rien n'est changé,
+//     l'échéance gardée sur disque reste celle d'avant.
 func (s *Source) Poll(ctx context.Context) time.Duration {
 	snap, warnings, requested, err := s.Meter.Measure(ctx)
+	if ctx.Err() != nil {
+		return 0
+	}
 
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -122,7 +131,7 @@ func (s *Source) Poll(ctx context.Context) time.Duration {
 		s.backoff = s.nextBackoff(limited.RetryAfter)
 		wait = s.jitter(s.backoff)
 		s.err = fmt.Errorf("%w ; prochaine mesure dans %s", err, wait.Round(time.Second))
-	case !requested:
+	case !requested || unreached(err) || waitsForCredentials(err):
 		wait = CredentialRecheck
 	default:
 		s.backoff = 0
@@ -137,6 +146,24 @@ func (s *Source) Poll(ctx context.Context) time.Duration {
 	s.next = s.Now().Round(0).Add(wait)
 	s.saveState()
 	return wait
+}
+
+// unreached : la requête n'a pas quitté le PC (nom introuvable, réseau
+// injoignable, connexion refusée). Une erreur après la connexion (délai,
+// TLS, réponse coupée) a pu être comptée par le fournisseur : elle attend
+// l'intervalle.
+func unreached(err error) bool {
+	var op *net.OpError
+	return errors.As(err, &op) && op.Op == "dial"
+}
+
+// waitsForCredentials : identifiants expirés ou introuvables, constatés
+// après une requête (401 puis relecture). La mesure suivante les relit sans
+// requête : autant la faire vite. Un jeton refusé (AuthRefused) attend
+// l'intervalle, chaque essai étant une requête.
+func waitsForCredentials(err error) bool {
+	var unavailable *quota.UnavailableError
+	return errors.As(err, &unavailable) && unavailable.Status != quota.AuthRefused
 }
 
 // jitter : ±10 %, pour ne pas toujours interroger à la même seconde.

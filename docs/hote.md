@@ -146,9 +146,10 @@ L'endpoint renvoie des **429 persistants** quand on l'interroge trop souvent
 |---|---|
 | Intervalle | **10 min** par défaut (`-interval`, 1 min au moins), **±10 %** de jitter pour ne pas tomber toujours à la même seconde |
 | Après un 429 | `Retry-After` s'il est non nul (une valeur nulle est ignorée) ; sinon 20 min, puis 30 min (plafond), ±10 % ; retour à l'intervalle après un succès |
-| Jeton expiré ou introuvable | stockage relu chaque minute, **sans** requête chez Anthropic : reprise rapide après le renouvellement par Claude Code |
+| Jeton expiré ou introuvable | stockage relu chaque minute, **sans** requête chez Anthropic : reprise rapide après le renouvellement par Claude Code ; aussi quand un 401 l'a révélé |
+| Réseau injoignable | nom introuvable, connexion refusée (réveil de l'ordinateur, Wi-Fi pas encore revenu) : la requête n'a pas quitté le PC, nouvel essai dans **1 min** au lieu de l'intervalle |
 | Échéance | en heure murale, vérifiée toutes les 5 s : après une veille, la mesure due part dans les 5 s du réveil, et aucune requête ne part avant l'échéance |
-| Redémarrage | échéance, backoff et dernière mesure gardés dans `~/Library/Caches/agent-beacon/claude-state.json` (`copilot-state.json` pour Copilot ; `~/.cache/…` sous Linux) : une mise à jour ou un redémarrage ne fait pas de requête en plus, et le Beacon retrouve tout de suite la dernière valeur avec son âge ; une échéance plus lointaine que l'attente actuelle (intervalle raccourci, ancienne version) est ramenée à l'intervalle, ou au backoff en cours |
+| Redémarrage | une mesure interrompue par l'arrêt ne change rien à l'état ; échéance, backoff et dernière mesure gardés dans `~/Library/Caches/agent-beacon/claude-state.json` (`copilot-state.json` pour Copilot ; `~/.cache/…` sous Linux) : une mise à jour ou un redémarrage ne fait pas de requête en plus, et le Beacon retrouve tout de suite la dernière valeur avec son âge ; une échéance plus lointaine que l'attente actuelle (intervalle raccourci, ancienne version) est ramenée à l'intervalle, ou au backoff en cours |
 
 Le Beacon affiche l'échéance (minuteur en bas d'écran) : un ralentissement
 dû aux 429 se voit. L'âge d'une mesure est compté en heure murale, veille
@@ -219,7 +220,7 @@ Cycle de vie, à chaque mesure :
 | jeton expiré | « En veille — Ouvre Claude Code » | `quota` avec `status: token_expired` |
 | 401 persistant, 403 | « Accès Claude refusé — Reconnecte Claude Code » | `status: auth_refused` |
 | identifiants absents, illisibles, accès refusé | « Claude Code introuvable — Connecte-toi à Claude Code » | `status: no_credentials` |
-| réseau, délai (10 s), 5xx, réponse illisible | dernière mesure gardée, grisée avec son âge au-delà de 20 min ; nouvel essai à l'intervalle | dernière mesure avec `age_s` (fenêtres `null` au-delà de `-max-age`, 24 h) |
+| réseau, délai (10 s), 5xx, réponse illisible | dernière mesure gardée, grisée avec son âge au-delà de 20 min ; nouvel essai à l'intervalle (1 min si le réseau est injoignable) | dernière mesure avec `age_s` (fenêtres `null` au-delà de `-max-age`, 24 h) |
 | 429 | idem ; nouvel essai plus tard (voir Cadence), visible sur le minuteur | idem |
 
 Les états avec `status` remplacent les quotas tout de suite, même si la
@@ -308,7 +309,7 @@ pour Copilot ; `access` (jeton Copilot de courte durée) n'est jamais copié.
 | fichier illisible, sans `refresh` | idem | idem |
 | 401 | relecture du fichier puis **un seul** nouvel essai ; second 401 : « Accès Copilot refusé — Reconnecte OpenCode » | `status: auth_refused` |
 | 403, 404 (compte sans Copilot) | « Accès Copilot refusé — Reconnecte OpenCode » | `status: auth_refused` |
-| réseau, 5xx, 429 | dernière mesure gardée, grisée avec son âge | dernière mesure avec `age_s` |
+| réseau, 5xx, 429 | dernière mesure gardée, grisée avec son âge (réseau injoignable : nouvel essai dans 1 min) | dernière mesure avec `age_s` |
 
 Après un refus, le fichier est relu à la mesure suivante : une reconnexion
 dans OpenCode suffit. Mêmes règles de sécurité que pour Claude : jeton en
@@ -409,7 +410,9 @@ la file :
   dès que l'app revient devant (relevé suivant, ≤ 2 s) ; une attente encore en
   cours apparaît si tu passes à autre chose. App lue par `lsappinfo front`
   (macOS, sans autorisation), comparée aux ascendants du processus de la
-  session (`ps`, une fois par session). L'onglet n'est pas connu : un autre
+  session (`ps`, une fois par session), seulement quand une session attend,
+  finit son tour ou a une fin affichée : au travail ou au repos, rien n'est
+  lu. L'onglet n'est pas connu : un autre
   onglet du même terminal compte comme au premier plan. Sous tmux, et pour
   OpenCode (service sans terminal) : jamais au premier plan.
 - **Numéro** (`seq`) : chaque nouvelle notification prend un numéro plus grand
@@ -702,7 +705,13 @@ mesure part donc avec son âge (`age_s`) ; le Beacon la grise au-delà de
 2. **Attente de `# pret`** (4 s au plus) : ce qui serait envoyé pendant le
    redémarrage serait perdu. Si la carte ne redémarre pas, elle ne l'annonce
    pas : l'émission commence après le délai.
-3. **Émission** comme décrit plus haut.
+3. **Émission** comme décrit plus haut. Une ligne qui ne part pas en **5 s**
+   (carte figée encore branchée, tampon USB plein) arrête la session : la file
+   de sortie est vidée (sous macOS, fermer le port attendrait sinon la fin de
+   l'écriture, jamais), le port refermé puis rouvert comme après une coupure.
+   La ligne coupée par le vidage est ignorée par la carte, les suivantes
+   passent. Une fermeture encore bloquée après 5 s est abandonnée : ni la
+   liaison ni l'arrêt du programme n'en dépendent.
 4. **Coupure** (câble débranché, carte éteinte) : le port est refermé et
    rouvert toutes les 2 s, en détectant à nouveau la carte (son nom peut
    changer). Une même erreur n'est journalisée qu'une fois. Pendant l'attente,
@@ -836,10 +845,10 @@ dans `main.go`, sans toucher à `link`.
 | `quota` | lecture du JSON : valeurs intactes, toujours `test`, datation à la réception, fenêtre invalide → absente seule, rendu au format d'entrée |
 | `claude` | identifiants : lecture seule, ms ou s, champs absents, JSON corrompu, trousseau absent ou refusé, permissions, aucune erreur ne cite le secret ; requête : URL et en-têtes, 401/403/429/5xx/délai distincts, corps limité, certificat invalide et redirection refusés sans envoi du jeton ; réponse : pourcentages, fractions et fuseaux, zéro mesuré, fenêtre null/absente/invalide, reset invalide, clés en plus ignorées ; cycle du jeton : marge de 60 s (59/60/61 s), jeton relu expiré sans requête (relu chaque minute), 401 puis succès, second 401 sans troisième appel, 403, reprise après renouvellement |
 | `copilot` | identifiants d'OpenCode : `github-copilot.refresh` seul, absent / sans jeton / JSON corrompu, permissions, jeton jamais affiché ; requête : en-têtes, 401/403/404/429/403 limité/5xx, redirection refusée ; réponse Business réelle (2 371 / 6 000, reset minuit UTC), dépassement, quota absent / illimité / pourcentage seul, reset illisible ; mesure : jeton lu une fois, absent sans requête, 401 relu une fois puis refusé et relu à la mesure suivante, 403/404 refusés, 5xx passagère |
-| `poll` | erreur réseau sans rajeunir la mesure, mêmes valeurs sans émission anticipée, attente après 429, `Refresh` jamais bloqué par une requête, échéance planifiée (intervalle, ±10 %, backoff jusqu'à 30 min, `Retry-After` nul ignoré, identifiants relus chaque minute sans requête), état gardé au redémarrage (échéance, backoff, dernière mesure avec compteurs ; ancien fichier de Claude relu ; aucune requête avant l'échéance ; fichier illisible ignoré ; jamais de donnée de test) |
+| `poll` | erreur réseau sans rajeunir la mesure, mêmes valeurs sans émission anticipée, attente après 429, `Refresh` jamais bloqué par une requête, échéance planifiée (intervalle, ±10 %, backoff jusqu'à 30 min, `Retry-After` nul ignoré, identifiants relus chaque minute sans requête, ou après un 401 qui les a perdus ; réseau injoignable réessayé dans la minute), état gardé au redémarrage (mesure interrompue sans effet ; échéance, backoff, dernière mesure avec compteurs ; ancien fichier de Claude relu ; aucune requête avant l'échéance ; fichier illisible ignoré ; jamais de donnée de test) |
 | `protocol` | lignes identiques aux exemples de `protocole.md` (Claude, Copilot), lignes `status`, battement nommant son fournisseur, compteurs, `age_s` et `next_in_s` (arrondis, jamais négatifs, absents sans échéance), `null` pour l'inconnu, `0` mesuré ≠ absent, `reset_in_s` décroissant, péremption, reset passé/lointain, taille ≤ 1 535 octets avec 4 notifications apparues et 16 levées au pire, textes retirés d'une ligne trop longue |
 | `feed` | une ligne par fournisseur (Group), logs préfixés du fournisseur, envoi immédiat d'un nouvel instantané, du passage à « périmé », d'un blocage, de son changement de motif et de la reprise, d'une nouvelle échéance (sans log) ; erreur passagère sans blocage ; erreurs journalisées une fois |
-| `link` | attente de `# pret`, émission sans `# pret` après délai, battement, renvoi au redémarrage de la carte, reprise après débranchement, sortie standard, état exposé, source relue sans carte branchée |
+| `link` | attente de `# pret`, émission sans `# pret` après délai, battement, renvoi au redémarrage de la carte, reprise après débranchement, carte figée rouverte (file vidée avant fermeture), arrêt pendant une écriture bloquée, fermeture bloquée abandonnée, sortie standard, état exposé, source relue sans carte branchée |
 | `api` | dépôt en donnée de test dans le magasin du fournisseur, ligne rendue, avertissements, refus (400, 405, 404, 413), état, refus d'un `Host` non local |
 | `single` | seconde instance refusée avec le pid de la première, verrou repris après libération |
 | `scenario` | lecture d'un scénario : messages, commentaires, `@wait`, `@shot`, `@touch`, `@quit`, arrêt sur Ctrl-C |

@@ -228,6 +228,119 @@ func TestReconnectsAfterUnplug(t *testing.T) {
 	}
 }
 
+// frozenPort : carte figée encore branchée, qui ne lit plus rien, avec le
+// comportement de macOS : une écriture bloque jusqu'à ce que la file de
+// sortie soit vidée (ResetOutputBuffer), et la fermeture attend la fin des
+// écritures en cours.
+type frozenPort struct {
+	inUse   sync.RWMutex // écritures en cours (lecture), fermeture (écriture)
+	mu      sync.Mutex
+	release chan struct{} // fermé par ResetOutputBuffer
+	closed  chan struct{}
+	once    sync.Once
+}
+
+func newFrozenPort() *frozenPort {
+	return &frozenPort{release: make(chan struct{}), closed: make(chan struct{})}
+}
+
+func (p *frozenPort) Read([]byte) (int, error) {
+	<-p.closed
+	return 0, io.EOF
+}
+
+func (p *frozenPort) Write(b []byte) (int, error) {
+	p.inUse.RLock()
+	defer p.inUse.RUnlock()
+	p.mu.Lock()
+	release := p.release
+	p.mu.Unlock()
+	<-release
+	return len(b), nil
+}
+
+func (p *frozenPort) ResetOutputBuffer() error {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	close(p.release)
+	p.release = make(chan struct{})
+	return nil
+}
+
+func (p *frozenPort) Close() error {
+	p.inUse.Lock() // attend les écritures en cours
+	defer p.inUse.Unlock()
+	p.once.Do(func() { close(p.closed) })
+	return nil
+}
+
+// unflushablePort : frozenPort sans ResetOutputBuffer, dont la fermeture
+// bloque donc pour toujours.
+type unflushablePort struct{ p *frozenPort }
+
+func (u unflushablePort) Read(b []byte) (int, error)  { return u.p.Read(b) }
+func (u unflushablePort) Write(b []byte) (int, error) { return u.p.Write(b) }
+func (u unflushablePort) Close() error                { return u.p.Close() }
+
+func TestFrozenBoardIsReopened(t *testing.T) {
+	boards := make(chan *board, 1)
+	var opens atomic.Int32
+	open := func() (Endpoint, error) {
+		if opens.Add(1) == 1 {
+			return Endpoint{Port: newFrozenPort(), Name: "figée", Serial: true}, nil
+		}
+		host, dev := net.Pipe()
+		boards <- newBoard(dev)
+		return Endpoint{Port: host, Name: "pipe", Serial: true}, nil
+	}
+	logs := &safeLog{}
+	cfg := fast
+	cfg.ReadyTimeout = 20 * time.Millisecond
+	cfg.WriteTimeout = 50 * time.Millisecond
+	cfg.Log = log.New(logs, "", 0)
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan error, 1)
+	go func() { done <- Run(ctx, cfg, open, &fakeFeed{}) }()
+	defer func() {
+		cancel()
+		<-done
+	}()
+
+	select {
+	case b := <-boards:
+		b.say(t, "# pret (protocole 5)")
+		b.expect(t, "L2", time.Second) // L1 est restée dans la carte figée
+	case <-time.After(2 * time.Second):
+		t.Fatal("port de la carte figée jamais rouvert")
+	}
+	if !strings.Contains(logs.String(), "écriture bloquée") {
+		t.Errorf("blocage non journalisé : %q", logs.String())
+	}
+	if strings.Contains(logs.String(), "fermeture du port bloquée") {
+		t.Errorf("port vidé mais fermeture bloquée : %q", logs.String())
+	}
+}
+
+func TestStopsWhileWriteIsBlocked(t *testing.T) {
+	open := func() (Endpoint, error) {
+		return Endpoint{Port: newFrozenPort(), Name: "figée", Serial: true}, nil
+	}
+	cfg := fast
+	cfg.ReadyTimeout = 10 * time.Millisecond
+	cfg.WriteTimeout = time.Hour
+	cfg.Log = log.New(io.Discard, "", 0)
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan error, 1)
+	go func() { done <- Run(ctx, cfg, open, &fakeFeed{}) }()
+	time.Sleep(50 * time.Millisecond) // écriture en cours, bloquée
+	cancel()
+	select {
+	case <-done:
+	case <-time.After(time.Second):
+		t.Fatal("Run retenu par une écriture bloquée")
+	}
+}
+
 func TestOpenErrorsAreRetriedAndLoggedOnce(t *testing.T) {
 	var attempts atomic.Int32
 	open := func() (Endpoint, error) {
@@ -343,5 +456,39 @@ func TestSourceIsReadWithoutBoard(t *testing.T) {
 	<-done
 	if n := feed.refreshes.Load(); n < 5 {
 		t.Errorf("source relue %d fois sans carte", n)
+	}
+}
+
+// Port qui ne se vide pas : sa fermeture bloquée est abandonnée, la liaison
+// rouvre et l'arrêt reste possible.
+func TestStuckCloseIsAbandoned(t *testing.T) {
+	var opens atomic.Int32
+	open := func() (Endpoint, error) {
+		opens.Add(1)
+		return Endpoint{Port: unflushablePort{newFrozenPort()}, Name: "figée", Serial: true}, nil
+	}
+	logs := &safeLog{}
+	cfg := fast
+	cfg.ReadyTimeout = 10 * time.Millisecond
+	cfg.WriteTimeout = 30 * time.Millisecond
+	cfg.Log = log.New(logs, "", 0)
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan error, 1)
+	go func() { done <- Run(ctx, cfg, open, &fakeFeed{}) }()
+	deadline := time.Now().Add(2 * time.Second)
+	for opens.Load() < 2 && time.Now().Before(deadline) {
+		time.Sleep(10 * time.Millisecond)
+	}
+	if opens.Load() < 2 {
+		t.Fatalf("port jamais rouvert : %q", logs.String())
+	}
+	if !strings.Contains(logs.String(), "fermeture du port bloquée") {
+		t.Errorf("fermeture abandonnée non journalisée : %q", logs.String())
+	}
+	cancel()
+	select {
+	case <-done:
+	case <-time.After(time.Second):
+		t.Fatal("Run retenu par une fermeture bloquée")
 	}
 }

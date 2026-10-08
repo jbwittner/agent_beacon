@@ -3,6 +3,9 @@ package poll
 import (
 	"context"
 	"errors"
+	"fmt"
+	"net"
+	"net/url"
 	"os"
 	"path/filepath"
 	"slices"
@@ -99,6 +102,59 @@ func TestNetworkErrorKeepsLastSuccess(t *testing.T) {
 	}
 	if snap := src.Current(); snap == nil || !snap.AcquiredAt.Equal(t0) {
 		t.Errorf("dernière mesure perdue ou rajeunie : %+v", snap)
+	}
+}
+
+// Au réveil de l'ordinateur, la mesure due part avant le retour du réseau :
+// sans requête arrivée chez le fournisseur, on réessaie vite.
+func TestUnreachableNetworkRetriesSoon(t *testing.T) {
+	dns := &net.OpError{Op: "dial", Net: "tcp", Err: &net.DNSError{Err: "no such host", Name: "api.anthropic.com"}}
+	wrapped := fmt.Errorf("requête quotas Claude : %w", &url.Error{Op: "Get", URL: "https://api.anthropic.com", Err: dns})
+	src, _, _ := newSource(result{err: wrapped})
+	src.Interval = 10 * time.Minute
+	if wait := src.Poll(context.Background()); wait != CredentialRecheck {
+		t.Errorf("réseau injoignable : attente %s, attendu CredentialRecheck", wait)
+	}
+
+	// Une erreur après la connexion a pu être comptée : l'intervalle.
+	timeout := &net.OpError{Op: "read", Net: "tcp", Err: errors.New("i/o timeout")}
+	src, _, _ = newSource(result{err: fmt.Errorf("requête quotas Claude : %w", timeout)})
+	src.Interval = 10 * time.Minute
+	if wait := src.Poll(context.Background()); wait != 10*time.Minute {
+		t.Errorf("erreur après connexion : attente %s, attendu l'intervalle", wait)
+	}
+}
+
+// 401 puis relecture : jeton expiré ou absent. La mesure suivante relit sans
+// requête, elle peut partir dans la minute ; un refus attend l'intervalle.
+func TestCredentialsLostAfterRequestRecheckSoon(t *testing.T) {
+	for status, want := range map[quota.Status]time.Duration{
+		quota.TokenExpired:  CredentialRecheck,
+		quota.NoCredentials: CredentialRecheck,
+		quota.AuthRefused:   10 * time.Minute,
+	} {
+		src, _, _ := newSource(result{err: &quota.UnavailableError{Status: status, Err: errors.New("401")}})
+		src.Interval = 10 * time.Minute
+		if wait := src.Poll(context.Background()); wait != want {
+			t.Errorf("%s après requête : attente %s, attendu %s", status, wait, want)
+		}
+	}
+}
+
+// Arrêt du programme pendant une mesure : l'échéance enregistrée ne bouge
+// pas, le redémarrage mesure aussitôt si elle était due.
+func TestCanceledMeasureKeepsSchedule(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "state.json")
+	src, _, _ := newSource(result{err: context.Canceled})
+	src.StatePath = path
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	src.Poll(ctx)
+	if !src.NextAt().IsZero() {
+		t.Errorf("échéance déplacée par une mesure interrompue : %v", src.NextAt())
+	}
+	if _, err := os.Stat(path); !os.IsNotExist(err) {
+		t.Errorf("état écrit par une mesure interrompue : %v", err)
 	}
 }
 

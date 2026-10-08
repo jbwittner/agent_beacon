@@ -541,6 +541,35 @@ func TestFocusedTurnEndIsNotPushedAndLiftedOnFocus(t *testing.T) {
 	}
 }
 
+// L'app au premier plan n'est lue que si une session peut pousser ou lever
+// une notification : pas pour une session au travail ou au repos.
+func TestFrontAppReadOnlyWhenItMatters(t *testing.T) {
+	c, dir := newCounter(t)
+	reads := 0
+	c.focus.front = func() int { reads++; return 0 }
+	write(t, dir, "10.json", claudeSession(10, "idle", "", t0))
+	write(t, dir, "11.json", claudeSession(11, "busy", "", t0))
+	refresh(c, t0)
+	refresh(c, step(1))
+	if reads != 0 {
+		t.Errorf("%d lectures au travail et au repos, attendu 0", reads)
+	}
+	// Fin de tour : lue au relevé qui la voit, puis tant qu'elle est affichée.
+	write(t, dir, "11.json", claudeSession(11, "idle", "", step(2)))
+	refresh(c, step(2))
+	refresh(c, step(3))
+	if reads != 2 {
+		t.Errorf("%d lectures avec une fin affichée, attendu 2", reads)
+	}
+	// Attente : lue.
+	reads = 0
+	write(t, dir, "10.json", claudeSession(10, "waiting", "permission prompt", step(4)))
+	refresh(c, step(4))
+	if reads != 1 {
+		t.Errorf("%d lectures avec une attente, attendu 1", reads)
+	}
+}
+
 func TestFocusFollowsTheSessionApp(t *testing.T) {
 	parents := map[int]int{10: 20, 20: 30, 30: 1, 11: 40, 40: 1}
 	f := focus{front: func() int { return 30 }, parents: func() map[int]int { return parents }}

@@ -328,8 +328,19 @@ func (c *Counter) claudeCode() (busy int, observed []observation) {
 		observed = append(observed, o)
 		pids = append(pids, session.PID)
 	}
-	if len(observed) > 0 {
-		c.focus.refresh(pids)
+	// Le premier plan ne compte que pour une session qui attend, qui finit son
+	// tour ou dont la fin est affichée (suivie au repos) : au travail ou au
+	// repos sans rien d'affiché, elle n'a rien à pousser ni à lever. Sans
+	// telle session, l'app au premier plan n'est pas lue : pas de `lsappinfo`
+	// toutes les 2 s tant que Claude Code reste ouvert.
+	var needed []int
+	for i, o := range observed {
+		if o.state == waiting || o.state == idle && c.tracker.tracks[o.key] != nil {
+			needed = append(needed, pids[i])
+		}
+	}
+	if len(needed) > 0 {
+		c.focus.refresh(needed)
 		for i, pid := range pids {
 			observed[i].focused = c.focus.focused(pid)
 		}
