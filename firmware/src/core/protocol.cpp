@@ -79,7 +79,7 @@ bool parse_provider(const char *name, Provider &out) {
 }
 
 // Durée facultative (age_s, next_in_s ; `name` sert au diagnostic) : absente, elle reste inconnue ;
-// invalide (négative, pas un nombre, au-delà de 30 jours), elle est ignorée
+// invalide (négative, pas un nombre, au-delà de 32 jours), elle est ignorée
 // avec un avertissement. Jamais de valeur par défaut.
 void parse_seconds(JsonVariantConst json, const char *name, bool &known, uint32_t &value, Message &out) {
   if (json.isNull()) return;
@@ -369,7 +369,7 @@ ParseStatus parse_message(const char *json, size_t length, Message &out) {
 
   JsonObjectConst root = doc.as<JsonObjectConst>();
 
-  // Ancien format (avant #12) : refusé explicitement pour que l'hôte pas
+  // Ancien format (avant le protocole 2) : refusé explicitement pour que l'hôte pas
   // encore migré le voie dans ses logs plutôt que d'afficher des trous.
   if (root["q5h"].is<float>() || root["qweek"].is<float>() || !root["reset"].isNull()) {
     add_diagnostic(out, "ancien format q5h/qweek/reset ignore, voir docs/protocole.md");

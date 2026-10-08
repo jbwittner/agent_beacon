@@ -17,7 +17,7 @@ import (
 
 // claudeSession : fichier de session de Claude Code.
 func claudeSession(pid int, status, waitingFor string, updated time.Time) string {
-	return fmt.Sprintf(`{"pid":%d,"sessionId":"s%d","cwd":"/Users/jb/workspace/agent_beacon","kind":"interactive","name":"agent-beacon-%d","status":%q,"waitingFor":%q,"statusUpdatedAt":%d}`,
+	return fmt.Sprintf(`{"pid":%d,"sessionId":"s%d","cwd":"/Users/moi/workspace/agent_beacon","kind":"interactive","name":"agent-beacon-%d","status":%q,"waitingFor":%q,"statusUpdatedAt":%d}`,
 		pid, pid, pid, status, waitingFor, updated.UnixMilli())
 }
 
@@ -249,7 +249,7 @@ func TestNoticesAreLogged(t *testing.T) {
 
 // openCodeSession : réponse de GET /api/session/<id>, complète.
 func openCodeSessionJSON(provider, parent, title, outcome string, idle time.Time) string {
-	return fmt.Sprintf(`{"data":{"id":"x","parentID":%q,"title":%q,"outcome":%q,"model":{"id":"m","providerID":%q},"location":{"directory":"/Users/jb/workspace/site-vitrine"},"time":{"created":1,"updated":%d,"idle":%d}}}`,
+	return fmt.Sprintf(`{"data":{"id":"x","parentID":%q,"title":%q,"outcome":%q,"model":{"id":"m","providerID":%q},"location":{"directory":"/Users/moi/workspace/site-vitrine"},"time":{"created":1,"updated":%d,"idle":%d}}}`,
 		parent, title, outcome, provider, idle.UnixMilli(), idle.UnixMilli())
 }
 

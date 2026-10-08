@@ -1,6 +1,6 @@
-// beacon-host : programme du PC qui alimente le Beacon par USB (#13, #14, #5).
+// beacon-host : programme du PC qui alimente le Beacon par USB.
 //
-// Il mesure les quotas Claude (#14) et les crédits Copilot (#5) et les envoie
+// Il mesure les quotas Claude et les crédits Copilot et les envoie
 // au Beacon selon le protocole série v5 : une ligne par fournisseur, au moins
 // toutes les 10 s, recalculée à chaque fois, renvoyée dès que la carte
 // redémarre, et reprise automatiquement après un débranchement.

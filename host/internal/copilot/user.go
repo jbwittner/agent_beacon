@@ -22,7 +22,7 @@ const (
 	RequestTimeout = 10 * time.Second
 	// maxBodyBytes : la réponse fait quelques kilo-octets.
 	maxBodyBytes = 256 << 10
-	// DefaultInterval : une mesure toutes les 2 min (décision JB). Les crédits
+	// DefaultInterval : une mesure toutes les 2 min. Les crédits
 	// bougent à chaque requête premium ; l'endpoint de GitHub, contrairement
 	// à celui de Claude, supporte ce rythme.
 	DefaultInterval = 2 * time.Minute

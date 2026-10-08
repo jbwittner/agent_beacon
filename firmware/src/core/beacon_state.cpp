@@ -139,7 +139,7 @@ bool BeaconState::take_chime(NoticeKind &kind) {
   return true;
 }
 
-// #11 : après une perte de liaison, rien de ce qui a été reçu avant ne doit
+// Après une perte de liaison, rien de ce qui a été reçu avant ne doit
 // réapparaître comme actuel.
 void BeaconState::forget_everything() {
   for (ProviderQuotas &q : quotas_) q = ProviderQuotas();

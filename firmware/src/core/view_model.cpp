@@ -15,14 +15,14 @@ constexpr const char *kLinkActive = "Liaison USB active";
 // Hôte encore sans mesure qui annonce la prochaine (backoff après un 429…).
 constexpr const char *kMeasureIn = "Mesure dans %s";
 constexpr const char *kMeasuring = "Mesure en cours";
-// Quotas illisibles côté PC (#14) : l'action attendue de l'utilisateur.
+// Quotas illisibles côté PC : l'action attendue de l'utilisateur.
 constexpr const char *kTokenExpired = "En veille";
 constexpr const char *kOpenClaudeCode = "Ouvre Claude Code";
 constexpr const char *kAuthRefused = "Accès Claude refusé";
 constexpr const char *kReconnectClaudeCode = "Reconnecte Claude Code";
 constexpr const char *kNoCredentials = "Claude Code introuvable";
 constexpr const char *kLogInClaudeCode = "Connecte-toi à Claude Code";
-// Copilot : le jeton GitHub est celui qu'OpenCode a obtenu (#5).
+// Copilot : le jeton GitHub est celui qu'OpenCode a obtenu.
 constexpr const char *kCopilotRefused = "Accès Copilot refusé";
 constexpr const char *kReconnectOpenCode = "Reconnecte OpenCode";
 constexpr const char *kCopilotNotFound = "Copilot introuvable";
@@ -118,7 +118,7 @@ const char *provider_name(Provider provider) {
   return "?";
 }
 
-// Écran d'état quand l'hôte ne peut pas lire les quotas (#14). Rend false si
+// Écran d'état quand l'hôte ne peut pas lire les quotas. Rend false si
 // les quotas sont lisibles. Les textes disent quoi faire, propre à chaque
 // fournisseur : Claude Code pour Claude, OpenCode pour Copilot.
 bool unavailable_texts(Provider provider, SourceStatus status, const char *&title, const char *&detail) {

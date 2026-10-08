@@ -22,7 +22,7 @@ class BeaconScreen {
   void build(lv_obj_t *screen);
 
   // Appelé à chaque appui bref n'importe où sur l'écran (alternance des
-  // fournisseurs, #6).
+  // fournisseurs).
   void set_touch_handler(TouchHandler handler) { touchHandler_ = handler; }
 
   // Met l'écran en conformité avec `view`. Ne touche que ce qui a changé :

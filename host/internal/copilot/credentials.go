@@ -1,8 +1,8 @@
-// Package copilot récupère les crédits premium de GitHub Copilot (#5) : jeton
+// Package copilot récupère les crédits premium de GitHub Copilot : jeton
 // GitHub lu dans le stockage d'OpenCode, puis `GET /copilot_internal/user`
 // chez GitHub.
 //
-// Mêmes règles que pour Claude (#14) :
+// Mêmes règles que pour Claude :
 //   - le jeton est lu là où OpenCode le range, en lecture seule. Jamais
 //     d'écriture : OpenCode reste seul à le gérer ;
 //   - le jeton ne vit qu'en mémoire, ne part que vers api.github.com (TLS

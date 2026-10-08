@@ -186,7 +186,7 @@ func TestAgeAndNextRefresh(t *testing.T) {
 	}
 }
 
-// --- Copilot (#5) ----------------------------------------------------------------
+// --- Copilot ---------------------------------------------------------------------
 
 func copilotExample() *quota.Snapshot {
 	return &quota.Snapshot{

@@ -9,7 +9,7 @@ import (
 )
 
 // TokenMargin : un jeton qui expire dans moins de 60 s fait relire le
-// stockage de Claude Code avant l'appel (décision JB).
+// stockage de Claude Code avant l'appel.
 const TokenMargin = 60 * time.Second
 
 // ErrTokenExpired : le jeton relu est expiré. Claude Code le renouvellera à
@@ -40,7 +40,7 @@ type Meter struct {
 	hasCreds bool
 }
 
-// Measure applique le cycle de vie du jeton décidé par JB : relecture du
+// Measure applique le cycle de vie du jeton : relecture du
 // stockage si le jeton manque ou expire dans moins de TokenMargin, pas de
 // requête avec un jeton expiré, et après un 401 une seule relecture suivie
 // d'un seul nouvel essai.

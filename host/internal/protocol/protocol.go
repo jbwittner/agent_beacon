@@ -224,7 +224,7 @@ func window(key string, w *quota.Window, now time.Time, notes []string) (*wireWi
 }
 
 // UnavailableLine rend le message qui remplace les quotas de `provider` quand
-// la source ne peut pas les lire tant que l'utilisateur n'a pas agi (#14) :
+// la source ne peut pas les lire tant que l'utilisateur n'a pas agi :
 // le Beacon affiche un état dédié (« En veille » pour un jeton Claude
 // expiré). Les fenêtres sont à null : un firmware qui ignore `status` les
 // grise, sans rien inventer. `extra` : comme pour Message.

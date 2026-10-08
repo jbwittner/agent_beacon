@@ -62,7 +62,7 @@ func (s *Snapshot) Age(now time.Time) time.Duration {
 }
 
 // Status dit pourquoi les quotas ne peuvent pas être lus tant que
-// l'utilisateur n'a pas agi (#14). Vide : rien ne bloque la lecture.
+// l'utilisateur n'a pas agi. Vide : rien ne bloque la lecture.
 type Status string
 
 const (

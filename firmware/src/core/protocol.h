@@ -1,7 +1,7 @@
 #pragma once
 /* Protocole série hôte → Beacon : découpage en lignes et décodage JSON.
  *
- * Spécification complète (contrat partagé avec le lot 2, #13) :
+ * Spécification complète (contrat partagé avec beacon-host) :
  * docs/protocole.md. Ce module ne fait que traduire du texte en `Message` ;
  * il ne décide rien de l'affichage et ne garde aucun état entre deux lignes.
  */

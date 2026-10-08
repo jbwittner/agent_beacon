@@ -3,7 +3,7 @@
  * (tête magenta, lunettes cyan, yeux verts), qui regarde de côté et cligne
  * des yeux.
  *
- * Il identifie Copilot d'un coup d'œil (#5). Actif : en couleur et animé.
+ * Il identifie Copilot d'un coup d'œil. Actif : en couleur et animé.
  * Inactif : gris et immobile, regard droit (pas de données à jour).
  */
 #include <stdint.h>

@@ -17,18 +17,33 @@ Le code est découpé en couches. Chacune ne dépend que de celles du dessous ;
 la compilation de l'environnement `test` garantit que `core/` reste pur (pas
 de LVGL, pas d'Arduino).
 
+```mermaid
+flowchart TD
+  board["board/main.cpp<br/>carte : millis, Serial, buzzer"]
+  sim["sim/main_sim.cpp<br/>simulateur : SDL2, stdin, horloge virtuelle"]
+  drivers["board/drivers/<br/>pilotes Waveshare, inchangés"]
+  app["app/<br/>colle : octets reçus, état, écran"]
+  ui["ui/<br/>LVGL : placement, polices, couleurs"]
+  core["core/<br/>logique pure, testée<br/>ArduinoJson seulement"]
+  test["test/<br/>tests Unity"]
+  board --> drivers
+  board --> app
+  sim --> app
+  app --> ui
+  app --> core
+  ui -->|"lit les ScreenView"| core
+  test --> core
 ```
- board/main.cpp     sim/main_sim.cpp        plateformes : matériel, horloge, port série
-        │                  │
-        └──────┬───────────┘
-               ▼
-            app/            colle : relie les octets reçus, l'état et l'écran
-           │     │
-           ▼     ▼
-         ui/    core/       ui/ : LVGL (placement, polices, couleurs)
-           │     ▲          core/ : logique pure, testée
-           └─────┘          (ui/ lit les vues calculées par core/)
-```
+
+`app/platform.h` déclare les services que chaque plateforme fournit à
+l'application (`board/main.cpp` sur la carte, `sim/main_sim.cpp` dans le
+simulateur) :
+
+| Service | Carte | Simulateur |
+|---|---|---|
+| `platform_now_ms()` | `millis()` | horloge SDL, ou virtuelle en `--headless` |
+| `platform_send_line()` | `Serial.println` | sortie standard |
+| `platform_chime()` | file vers la tâche `Buzzer_Loop` | « [bip] … » sur la sortie d'erreur |
 
 ## Arborescence
 
@@ -36,63 +51,87 @@ de LVGL, pas d'Arduino).
 firmware/
 ├── include/lv_conf.h        configuration LVGL 8
 └── src/
-    ├── core/                logique pure (C++, ArduinoJson) — testée
+    ├── core/                logique pure (C++, ArduinoJson), testée
     │   ├── model.h            types : fournisseur, fenêtre, instantané
     │   ├── protocol.*         lignes série → Message (docs/protocole.md)
-    │   ├── beacon_state.*     liaison + derniers quotas, agents et notifications, temps en paramètre
+    │   ├── beacon_state.*     liaison, quotas, agents, notifications, message de l'hôte ; temps en paramètre
     │   ├── chime.*            son d'une notification (motif de bips par sorte)
-    │   └── view_model.*       état → ce que l'écran doit montrer (textes, gris)
+    │   └── view_model.*       état → ce que l'écran doit montrer (textes, gris, vue)
     ├── app/                 colle
-    │   ├── app.*              boucle : octets → état → rendu
+    │   ├── app.*              boucle : octets → état → rendu, appui, écran de démarrage
     │   └── platform.h         services à fournir par chaque plateforme
     ├── ui/                  LVGL
     │   ├── screen.*           objets de l'écran et rendu d'une ScreenView
     │   ├── claude_logo.*      logo Claude animé (la mascotte de Claude Code)
     │   ├── copilot_logo.*     logo Copilot animé
-    │   ├── theme.h            couleurs et géométrie
+    │   ├── theme.h            couleurs et géométrie des anneaux
     │   └── fonts/             polices avec accents (générées)
     ├── board/               carte Waveshare
-    │   ├── main.cpp           setup()/loop(), services de plateforme
+    │   ├── main.cpp           setup()/loop(), tâches du cœur 0, services de plateforme
     │   └── drivers/           pilotes de la démo Waveshare, inchangés
     └── sim/                 simulateur SDL2
-        └── main_sim.cpp       fenêtre ou mode --headless, services de plateforme
-scenarios/                   scénarios rejouables, simulateur ou carte (captures, parcours)
+        └── main_sim.cpp       fenêtre, --passif ou --headless ; services de plateforme
+scenarios/                   scénarios rejouables, simulateur ou carte (captures, parcours, démonstration)
 test/                        tests Unity de core/ (pio test -e test)
-tools/gen_fonts.sh           régénère ui/fonts/
+tools/
+├── gen_fonts.sh             régénère ui/fonts/
+└── version_flag.sh          BEACON_VERSION (git describe --tags) pour le build
 host/                        outils du PC en Go : docs/hote.md
-  cmd/beacon-host/             alimente le Beacon (protocole v5, quotas Claude et Copilot ou API de test, agents en cours et leurs notifications)
-  cmd/beacon-send/             rejoue un scénario sur la carte (./dev.sh send)
-  cmd/sim-port/                simulateur derrière un port série virtuel (./dev.sh sim-port)
-docs/                        protocole, écran, décisions, architecture, hôte
+├── cmd/beacon-host/           alimente le Beacon (quotas, agents, notifications)
+├── cmd/beacon-send/           rejoue un scénario sur la carte (./dev.sh send)
+├── cmd/sim-port/              simulateur derrière un port série virtuel (./dev.sh sim-port)
+├── internal/                  paquets de beacon-host
+└── bruno/                     collection Bruno de l'API de test
+docs/                        protocole, écran, décisions, architecture, hôte ; captures/
 ```
 
 ## Flux de données
 
+```mermaid
+flowchart LR
+  rx["port série<br/>ou stdin du simulateur"] -->|"app_feed() par octet"| asm["LineAssembler"]
+  asm -->|"ligne complète"| parse["parse_message()"]
+  parse -->|"Message"| state["BeaconState"]
+  state -->|"revision() change<br/>ou chaque seconde"| view["build_view()"]
+  view -->|"ScreenView"| render["BeaconScreen::render()"]
+  state -->|"take_chime()"| chime["chime_for()<br/>platform_chime()"]
+  touch["appui<br/>LV_EVENT_CLICKED"] -->|"on_touch()"| state
+```
+
 1. La plateforme lit le port série et passe chaque octet à `app_feed()`.
 2. `LineAssembler` reconstitue les lignes ; `parse_message()` en fait un
-   `Message` typé, sans rien décider.
-3. `BeaconState::on_message()` applique le message (instantané de quotas,
-   liaison vivante). `BeaconState::tick()` détecte la perte de liaison.
+   `Message` typé, sans rien décider. La carte répond `# ok`, ou
+   `# ligne ignoree : …` / `# partiellement ignore : …` avec le diagnostic.
+3. `BeaconState::on_message()` applique le message : instantané de quotas,
+   battement, agents en cours, notifications ajoutées ou levées, message de
+   l'hôte, liaison vivante. `BeaconState::tick()` détecte la perte de liaison.
+   Un `show` change tout de suite le fournisseur choisi (`gSelected` dans
+   `app/`), comme un appui.
 4. À chaque tour, `app_tick()` redessine si l'état a changé (`revision()`) ou
    au moins une fois par seconde pour les comptes à rebours.
 5. `build_view()` traduit l'état en `ScreenView` : vue à afficher, textes,
    valeurs grisées. **Toutes les décisions d'affichage sont là**, et donc
-   testées.
-6. Un appui sur l'écran (`LV_EVENT_CLICKED` sur l'écran, aucun objet n'est
-   cliquable) appelle `on_touch()` dans `app/` : si une notification est
-   affichée (`shown_notice`), celle-là seule est retirée de la file par son
-   numéro (`dismiss_notice`) et la suivante s'affiche ; sinon le fournisseur
-   choisi passe au suivant (`next_provider`). L'écran est redessiné tout de
-   suite. Tant que la file n'est pas vide, sa notification la plus
-   prioritaire passe avant tout le reste dans `build_view`
-   (`Screen::Notification`).
-   Un message de l'hôte (`message`) passe encore devant (`Screen::Message`) ;
-   l'appui le retire en premier (`shown_host_message`).
-7. Une notification qui entre en file sonne : `handle_line` prend
+   testées. L'ordre de priorité des vues : liaison perdue
+   (`Screen::Status`), puis message de l'hôte (`Screen::Message`), puis la
+   notification la plus prioritaire de la file (`Screen::Notification`),
+   puis le fournisseur choisi : quotas Claude (`Screen::Quotas`), crédits
+   Copilot (`Screen::Monthly`) ou état plein écran (`Screen::Status` :
+   attente de données, quotas illisibles côté PC). Le détail de chaque état
+   est dans [ecran.md](ecran.md).
+6. `BeaconScreen::render()` ne touche que les objets LVGL qui changent ;
+   avec `full_refresh`, toute invalidation redessine l'écran entier.
+7. Un appui sur l'écran (`LV_EVENT_CLICKED` sur l'objet écran, le seul
+   cliquable) appelle `on_touch()` dans `app/`, qui retire dans l'ordre :
+   l'écran de démarrage s'il est affiché ; sinon le message de l'hôte
+   (`shown_host_message`, `dismiss_host_message`) ; sinon la notification
+   affichée (`shown_notice`, puis `dismiss_notice` par son numéro), la
+   suivante apparaît ; sinon le fournisseur choisi passe au suivant
+   (`next_provider`). L'écran est redessiné tout de suite.
+8. Une notification qui entre en file sonne : `handle_line` prend
    `take_chime()` (la plus urgente de la ligne) et passe son motif
-   (`chime_for`) à `platform_chime()`. Sur la carte, une tâche du cœur 0
-   (`Buzzer_Loop`) joue les bips sur EXIO8, sans retenir le rendu ; le
-   simulateur écrit « [bip] … » sur sa sortie d'erreur.
+   (`chime_for`) à `platform_chime()`. Sur la carte, la tâche `Buzzer_Loop`
+   du cœur 0 joue les bips sur EXIO8 sans retenir le rendu ; le simulateur
+   écrit « [bip] … » sur sa sortie d'erreur.
 
 ## Règles à respecter
 
@@ -104,28 +143,78 @@ docs/                        protocole, écran, décisions, architecture, hôte
 - **Une donnée absente n'est pas zéro.** Chaque valeur porte son drapeau
   `known` / `resetKnown` ; pas de valeur sentinelle.
 - **LVGL sur une seule tâche.** Sur la carte, tout ce qui touche LVGL
-  s'exécute dans `loop()` (cœur 1). `Driver_Loop` (cœur 0) ne fait qu'interroger
-  IMU, RTC et batterie.
+  s'exécute dans `loop()` (cœur 1). Les tâches du cœur 0 ne touchent jamais
+  LVGL (voir [Fils d'exécution de la carte](#fils-dexécution-de-la-carte)).
 - **Pilotes Waveshare inchangés.** `board/drivers/` est la démo du fabricant ;
   on l'appelle, on ne la modifie pas.
 - **Français** pour les commentaires et les textes affichés. Les logs série
   restent en ASCII (sans accents) pour tous les terminaux.
 
+## Fils d'exécution de la carte
+
+```mermaid
+flowchart LR
+  subgraph c1["Cœur 1 : loop(), toutes les 5 ms"]
+    direction TB
+    serial["Serial.read()<br/>app_feed()"] --> tick["app_tick()"]
+    tick --> lvgl["Lvgl_Loop()<br/>rendu LVGL, lecture du tactile"]
+  end
+  subgraph c0["Cœur 0"]
+    direction TB
+    drv["Driver_Loop<br/>IMU, RTC, batterie, toutes les 100 ms"]
+    buz["Buzzer_Loop<br/>bips sur EXIO8"]
+  end
+  timer["esp_timer lvgl_tick<br/>lv_tick_inc() toutes les 2 ms"]
+  serial -.->|"platform_chime()<br/>file de 4 motifs"| buz
+  timer -.->|"horloge LVGL"| lvgl
+```
+
+- `loop()` (cœur 1) lit tout ce qui est arrivé sur le port série, fait
+  tourner l'application puis LVGL (`lv_timer_handler`, qui lit aussi le
+  tactile CST820). Tout appel LVGL doit rester sur cette tâche.
+- `Driver_Loop` (cœur 0), héritée de la démo, interroge IMU, RTC et batterie.
+- `Buzzer_Loop` (cœur 0) attend les motifs dans une file FreeRTOS (4 au plus,
+  les suivants sont ignorés) : la durée des bips ne dépend pas du rendu. Elle
+  est seule à écrire sur l'extension d'E/S après le démarrage ; `Wire`
+  sérialise les échanges I2C des deux cœurs.
+- Le tick LVGL vient d'un `esp_timer`, indépendant des tâches.
+
 ## Démarrage de la carte
 
 L'ordre de `setup()` compte :
 
-1. `Driver_Init()` : I2C, puis l'extension d'E/S TCA9554PWR. Les lignes de
+```mermaid
+flowchart TD
+  s0["Serial.setRxBufferSize(8192)<br/>puis Serial.begin(115200)"] --> s1
+  s1["Driver_Init()<br/>I2C, extension d'E/S TCA9554PWR, buzzer éteint,<br/>RTC, IMU, tâches Driver_Loop et Buzzer_Loop"] --> s2
+  s2["LCD_Init()<br/>dalle ST7701, tactile, rétroéclairage"] --> s3
+  s3["SD_Init()<br/>après l'écran"] --> s4
+  s4["Lvgl_Init()<br/>tampons, tactile, tick esp_timer"] --> s5
+  s5["app_init()<br/>construit l'écran, écran de démarrage"] --> s6
+  s6["announce_ready()<br/>ligne pret, avec l'empreinte du firmware"]
+```
+
+1. Tampon de réception USB porté à 8 Ko **avant** `Serial.begin` : l'hôte
+   envoie une ligne par fournisseur d'un coup (jusqu'à 1 535 octets chacune)
+   pendant que `loop()` dessine ; avec les 256 octets par défaut, les lignes
+   arrivaient tronquées.
+2. `Driver_Init()` : I2C, puis l'extension d'E/S TCA9554PWR. Les lignes de
    contrôle de l'écran, du tactile, de la carte SD et le buzzer passent par
-   elle : elle doit être prête avant eux.
-2. `LCD_Init()`, puis `SD_Init()` (la carte SD doit être initialisée après
+   elle : elle doit être prête avant eux. Lance aussi `Driver_Loop` et
+   `Buzzer_Loop` sur le cœur 0.
+3. `LCD_Init()`, puis `SD_Init()` (la carte SD doit être initialisée après
    l'écran, et réinitialisée si l'écran l'est).
-3. `Lvgl_Init()` : les deux tampons de la dalle RGB en PSRAM servent de
+4. `Lvgl_Init()` : les deux tampons de la dalle RGB en PSRAM servent de
    tampons LVGL, avec `full_refresh`.
-4. `app_init()` : construit l'écran (et retire le label de démo de `Lvgl_Init`),
-   puis montre l'écran de démarrage (`build_splash_view` : nom et
-   `BEACON_VERSION`, le `git describe --tags` du build, fourni par
-   `tools/version_flag.sh`) pendant `kSplashMs` (4 s) ou jusqu'au premier appui.
+5. `app_init()` : construit l'écran (et retire le label de démo de
+   `Lvgl_Init`), puis montre l'écran de démarrage (`build_splash_view` : nom
+   et `BEACON_VERSION`, le `git describe --tags` du build, fourni par
+   `tools/version_flag.sh`) pendant `kSplashMs` (4 s) ou jusqu'au premier
+   appui. Les lignes reçues pendant ce temps s'appliquent dessous. Le
+   simulateur `--headless` s'en passe (captures).
+6. `announce_ready()` envoie `# pret (protocole 5, firmware xxxxxxxx)` : les
+   8 premiers caractères du SHA-256 de l'ELF, à comparer avec
+   `./dev.sh version`.
 
 ## Recettes
 
@@ -184,7 +273,7 @@ Claude et Copilot sont gérés ; un troisième suit le même chemin :
 
 | Commande | Vérifie |
 |---|---|
-| `./dev.sh test` | protocole, état, vue : toutes les règles de #4, #11, #12, et de Copilot (#5, #6) |
+| `./dev.sh test` | protocole, état, vue : quotas, Copilot et alternance au toucher, liaison, données absentes ou périmées, agents, notifications |
 | `./dev.sh scenario scenarios/parcours.txt` | parcours complet dans le simulateur ; captures dans `.pio/captures/` |
 | `./dev.sh shots` | régénère les captures de `docs/captures/` |
 | `./dev.sh build` | la carte compile |
@@ -192,6 +281,11 @@ Claude et Copilot sont gérés ; un troisième suit le même chemin :
 | `./dev.sh host-test` | programme du PC : lecture des quotas, protocole, liaison, API ([hote.md](hote.md#tests)) |
 | `./dev.sh api-test` | collection Bruno contre un `beacon-host -test-api` lancé |
 | `./dev.sh sim-port` + `./dev.sh host -test-api` | chaîne complète PC → simulateur par un port série virtuel |
+| `./dev.sh all` | compile carte, simulateur et `beacon-host`, puis lance tous les tests |
+
+Après une modification de l'interface : `./dev.sh shots` et regarder les
+PNG ; d'une règle de `core/` : `./dev.sh test` ; de `host/` :
+`./dev.sh host-test`. Valider au simulateur avant la carte.
 
 Les scénarios (`scenarios/`) sont des fichiers texte : une ligne JSON par
 message, plus des commandes `@wait`, `@shot`, `@touch` et `@quit` (détail
@@ -201,14 +295,15 @@ dans l'en-tête de `sim/main_sim.cpp`). Ils servent aux deux cibles :
   une minute de scénario se rejoue en une fraction de seconde, de façon
   déterministe ; `@shot` produit une capture ;
 - **carte** (`./dev.sh send`) : temps réel ; `@shot` devient une pause pour
-  regarder l'écran, `@touch` est ignoré.
+  regarder l'écran, `@touch` est ignoré (d'où `show` dans les scénarios pour
+  changer de fournisseur).
 
 ### Tester sur la carte
 
 ```bash
 ./dev.sh send scenarios/demo.txt        # démonstration : quotas, Copilot, notifications et leurs bips (~1 min 15)
 ./dev.sh send scenarios/captures.txt    # visite de tous les états (~1 min)
-./dev.sh send scenarios/parcours.txt    # parcours #11/#12 : seuils, reset, perte de liaison (~3 min)
+./dev.sh send scenarios/parcours.txt    # seuils, reset, données absentes ou périmées, perte de liaison (~3 min)
 ./dev.sh send                           # interactif : taper des lignes JSON
 ```
 
@@ -219,9 +314,10 @@ simulateur, lui, annonce simplement `# pret (protocole 5)`.
 
 Le port est détecté par son identifiant USB (Espressif, VID `303A`) ;
 `-port` pour le forcer, `-shot-pause 4s` pour changer la pause sur chaque
-`@shot` (2 s par défaut). Le moniteur série (`./dev.sh monitor`), `send` et `beacon-host` ne
-peuvent pas ouvrir le port en même temps : chacun affiche lui-même les logs de
-la carte.
+`@shot` (2 s par défaut). Le moniteur série (`./dev.sh monitor`), `send` et
+`beacon-host` ne peuvent pas ouvrir le port en même temps : chacun affiche
+lui-même les logs de la carte. `upload`, `monitor`, `flash`, `send` et `host`
+mettent en pause le service `beacon-host` installé le temps de leur usage.
 
 Sans carte, `./dev.sh sim-port` donne un port virtuel relié au simulateur :
 `./dev.sh send -port /dev/ttys… scenarios/parcours.txt` y rejoue le scénario

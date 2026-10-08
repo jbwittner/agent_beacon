@@ -173,7 +173,7 @@ void test_legacy_format_is_reported() {
   TEST_ASSERT_NOT_NULL(strstr(m.diagnostic, "ancien format"));
 }
 
-// --- Quotas illisibles côté PC (#14) -----------------------------------------
+// --- Quotas illisibles côté PC ----------------------------------------------
 
 void test_status_absent_means_ok() {
   Message m;
@@ -237,7 +237,7 @@ void test_age_and_next_absent_or_invalid_stay_unknown() {
   TEST_ASSERT_NOT_NULL(strstr(n.diagnostic, "quota.next_in_s invalide"));
 }
 
-// --- Copilot (#5) ------------------------------------------------------------
+// --- Copilot -----------------------------------------------------------------
 
 void test_copilot_month_with_counts() {
   Message m;

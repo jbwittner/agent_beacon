@@ -47,7 +47,7 @@ type Meter interface {
 // sans jamais attendre le réseau.
 //
 // Une mesure en échec ne remplace pas la dernière mesure réussie et ne la
-// rajeunit pas (#7).
+// rajeunit pas.
 type Source struct {
 	Meter Meter
 	// Provider : fournisseur mesuré, pour la mesure relue sur disque.

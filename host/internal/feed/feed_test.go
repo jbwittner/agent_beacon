@@ -152,7 +152,7 @@ func TestTransientErrorDoesNotBlock(t *testing.T) {
 	f, _ := newFeed(src)
 	f.Refresh(t0)
 	if line := f.Line(t0); !strings.Contains(line, `"used":0.5`) || strings.Contains(line, "status") {
-		t.Errorf("erreur passagère : la dernière mesure doit rester (#7) : %s", line)
+		t.Errorf("erreur passagère : la dernière mesure doit rester : %s", line)
 	}
 }
 

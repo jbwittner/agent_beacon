@@ -15,7 +15,7 @@ import (
 
 var t0 = time.Date(2026, 10, 8, 12, 0, 0, 0, time.UTC)
 
-// Réponse inspirée de celle rapportée par JB (#14), avec des clés en plus.
+// Réponse inspirée d'une réponse réelle, avec des clés en plus.
 const usageBody = `{
 	"five_hour": {"utilization": 3.0, "resets_at": "2026-10-08T14:59:59.943648+00:00"},
 	"seven_day": {"utilization": 6.0, "resets_at": "2026-10-13T09:00:00+02:00"},
@@ -205,7 +205,7 @@ func TestParseUsageMissingWindows(t *testing.T) {
 	if snap.FiveHour != nil || snap.SevenDay != nil {
 		t.Errorf("fenêtres absentes attendues : %+v", snap)
 	}
-	// null : Anthropic ne la fournit pas ; clé absente : à signaler (#14).
+	// null : Anthropic ne la fournit pas ; clé absente : à signaler.
 	if len(warnings) != 1 || !strings.HasPrefix(warnings[0], "seven_day absente") {
 		t.Errorf("avertissements %v", warnings)
 	}

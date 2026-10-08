@@ -1,4 +1,4 @@
-/* Tests de l'état du Beacon : liaison (#11) et instantanés de quotas (#4).
+/* Tests de l'état du Beacon : liaison et instantanés de quotas.
  * Le temps est simulé : aucun test n'attend réellement.
  * Lancer : pio test -e test
  */
@@ -165,7 +165,7 @@ void test_link_loss_forgets_pending_measure() {
   TEST_ASSERT_FALSE(s.pending(Provider::Claude).known);
 }
 
-// --- Plusieurs fournisseurs (#5) ------------------------------------------------
+// --- Plusieurs fournisseurs -----------------------------------------------------
 
 static Message copilot_quota(float used) {
   Message m;

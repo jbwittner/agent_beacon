@@ -8,16 +8,16 @@
  * est sans effet.
  *
  * Règles appliquées (voir docs/decisions.md) :
- *  - un message quota remplace entièrement l'instantané du fournisseur (#4) ;
+ *  - un message quota remplace entièrement l'instantané du fournisseur ;
  *  - perte de liaison : les quotas sont effacés, rien n'est restauré à la
- *    reprise (#11) ;
- *  - à la reprise, « en attente de données » jusqu'au prochain quota (#11) ;
+ *    reprise ;
+ *  - à la reprise, « en attente de données » jusqu'au prochain quota ;
  *  - notifications d'agents : une file, alimentée par les événements de
  *    l'hôte (apparue, levée), vidée par un tap à la fois et à la perte de
  *    liaison.
  *
  * Chaque fournisseur (Claude, Copilot) a son instantané et sa mesure prévue :
- * l'écran montre celui que l'utilisateur a choisi (#6).
+ * l'écran montre celui que l'utilisateur a choisi.
  */
 #include <stdint.h>
 #include "core/model.h"

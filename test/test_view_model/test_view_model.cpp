@@ -1,5 +1,5 @@
 /* Tests de la vue : ce que l'écran affiche pour chaque état.
- * Ce sont les vérifications de l'issue #12, sans écran.
+ * Tout le comportement visible, vérifié sans écran.
  * Lancer : pio test -e test
  */
 #include <string.h>
@@ -63,7 +63,7 @@ void test_format_percent() {
   TEST_ASSERT_EQUAL_STRING("108 %", out);  // dépassement montré tel quel
 }
 
-// --- Vues de liaison (#11) ---------------------------------------------------
+// --- Vues de liaison --------------------------------------------------------
 
 void test_disconnected_view() {
   BeaconState s;
@@ -94,7 +94,7 @@ void test_waiting_view_shows_next_measure() {
   TEST_ASSERT_EQUAL_STRING("Mesure en cours", v.statusDetail);
 }
 
-// --- Vue des quotas (#12) ----------------------------------------------------
+// --- Vue des quotas ---------------------------------------------------------
 
 void test_valid_reception_shows_values_windows_and_unit() {
   ScreenView v = view_after(quota_message(), 0, 0);
@@ -170,7 +170,7 @@ void test_fixture_is_flagged() {
   TEST_ASSERT_TRUE(view_after(m, 0, 0).testBadge);
 }
 
-// --- Seuils de couleur (décision JB, #12) -----------------------------------
+// --- Seuils de couleur ----------------------------------------
 
 static Tone five_hour_tone(float used) {
   Message m = quota_message();
@@ -239,7 +239,7 @@ void test_back_to_normal_after_reset() {
   TEST_ASSERT_EQUAL(Tone::Normal, build_view(s, Provider::Claude, 61000).fiveHour.tone);
 }
 
-// --- Quotas illisibles côté PC (#14) -----------------------------------------
+// --- Quotas illisibles côté PC ----------------------------------------------
 
 static Message status_message(SourceStatus status) {
   Message m;
@@ -289,7 +289,7 @@ void test_status_replaces_quotas_then_quotas_come_back() {
   TEST_ASSERT_EQUAL_STRING("62 %", v.fiveHour.value);
 }
 
-// --- Copilot et alternance au toucher (#5, #6) ------------------------------------
+// --- Copilot et alternance au toucher -----------------------------------------
 
 static Message copilot_message() {
   Message m;

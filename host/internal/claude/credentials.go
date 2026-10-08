@@ -1,7 +1,7 @@
-// Package claude récupère les quotas réels de Claude (#14) : jeton OAuth lu
+// Package claude récupère les quotas réels de Claude : jeton OAuth lu
 // dans le stockage de Claude Code, puis `GET /api/oauth/usage` chez Anthropic.
 //
-// Règles décidées par JB (ticket #14) :
+// Règles :
 //   - le jeton est lu là où Claude Code le range, en lecture seule. Jamais
 //     d'écriture, jamais de refresh token : Claude Code reste seul à renouveler ;
 //   - le jeton ne vit qu'en mémoire, ne part que vers api.anthropic.com

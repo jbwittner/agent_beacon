@@ -1,7 +1,7 @@
 #pragma once
 /* Types de données échangés entre le protocole, l'état et la vue.
  *
- * Règle centrale (issue #12) : une donnée que la source n'a pas fournie est
+ * Règle centrale : une donnée que la source n'a pas fournie est
  * « inconnue », jamais zéro. Chaque valeur porte donc son propre drapeau
  * `known` au lieu d'utiliser une valeur sentinelle.
  */
@@ -14,7 +14,7 @@ namespace beacon {
 // dans protocol.cpp (nom JSON, fenêtres) et view_model.cpp (textes, vue).
 enum class Provider : uint8_t {
   Claude,   // fenêtres 5 h et 7 jours
-  Copilot,  // crédits premium du mois (#5)
+  Copilot,  // crédits premium du mois
 };
 constexpr size_t kProviderCount = 2;  // nombre de valeurs de Provider
 
@@ -31,7 +31,7 @@ struct QuotaWindow {
   uint32_t limit = 0;  // unités incluses dans la période, > 0
 };
 
-// Lecture des quotas par l'hôte (#14). Hors Ok, l'hôte ne peut pas lire les
+// Lecture des quotas par l'hôte. Hors Ok, l'hôte ne peut pas lire les
 // quotas tant que l'utilisateur n'a pas agi : un état dédié remplace la vue.
 enum class SourceStatus : uint8_t {
   Ok,             // quotas lus (ou champ `status` absent)

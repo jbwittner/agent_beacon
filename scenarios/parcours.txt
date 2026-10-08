@@ -1,4 +1,5 @@
-// Parcours de validation : chaque étape vérifie une règle de #4, #11 et #12.
+// Parcours de validation : chaque étape vérifie une règle d'affichage des
+// quotas, de données absentes ou périmées, ou de liaison.
 //   simulateur : ./dev.sh scenario scenarios/parcours.txt
 //                captures dans .pio/captures/ (hors dépôt)
 //   carte      : ./dev.sh send scenarios/parcours.txt
@@ -8,7 +9,7 @@
 @shot .pio/captures/p01-demarrage.bmp
 
 // Écran de titre, retiré avant de commencer.
-{"message":{"title":"Parcours de validation","text":"Seuils, reset, perte de liaison (#4, #11, #12)"}}
+{"message":{"title":"Parcours de validation","text":"Seuils, reset, perte de liaison"}}
 @wait 200
 @shot .pio/captures/p01-titre.bmp
 {"message":null}
@@ -40,7 +41,7 @@
 @wait 200
 @shot .pio/captures/p04-mise-a-jour.bmp
 
-// 5. Seuils (décision JB), chaque fenêtre indépendamment :
+// 5. Seuils, chaque fenêtre indépendamment :
 //    5 h pile à 80 % → anneau extérieur jaune ; 7 jours à 79 % → bleu.
 {"quota":{"provider":"claude","five_hour":{"used":0.80,"reset_in_s":7000},"seven_day":{"used":0.79,"reset_in_s":599000}}}
 @wait 200

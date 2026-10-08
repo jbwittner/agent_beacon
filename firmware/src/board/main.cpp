@@ -8,6 +8,7 @@
  *  - loop() (cœur 1) : port série, application et LVGL. Tout appel LVGL doit
  *    rester sur cette tâche.
  *  - Driver_Loop (cœur 0) : IMU, RTC et batterie, hérités de la démo.
+ *  - Buzzer_Loop (cœur 0) : joue les bips des notifications sur EXIO8.
  */
 #include <Arduino.h>
 #include <esp_app_desc.h>

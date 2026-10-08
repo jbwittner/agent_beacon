@@ -14,7 +14,7 @@ import (
 )
 
 const (
-	// UsageURL : endpoint choisi par JB (#14), celui qu'utilise /usage dans
+	// UsageURL : celui qu'utilise /usage dans
 	// Claude Code. Non documenté par Anthropic : son format peut changer.
 	UsageURL = "https://api.anthropic.com/api/oauth/usage"
 	// BetaHeader : valeur de l'en-tête anthropic-beta exigée par l'endpoint.
@@ -117,7 +117,7 @@ func retryAfter(value string, now time.Time) time.Duration {
 	return 0
 }
 
-// Fenêtres retenues pour #4. Les autres clés de la réponse (extra_usage,
+// Fenêtres affichées par le Beacon. Les autres clés de la réponse (extra_usage,
 // variantes par modèle…) sont ignorées : elles ne sont pas le quota global.
 type rawUsage struct {
 	FiveHour json.RawMessage `json:"five_hour"`

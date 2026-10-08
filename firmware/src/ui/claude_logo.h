@@ -2,7 +2,7 @@
 /* Logo Claude : la mascotte de Claude Code, le petit personnage pixel art du
  * terminal, 16 × 5 pixels, qui marche sur place et cligne des yeux.
  *
- * Il identifie Claude d'un coup d'œil (#4). Actif : orange et animé.
+ * Il identifie Claude d'un coup d'œil. Actif : orange et animé.
  * Inactif : gris et immobile, pattes au sol (pas de données à jour).
  */
 #include <stdint.h>

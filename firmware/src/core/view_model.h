@@ -14,9 +14,8 @@ namespace beacon {
 
 constexpr size_t kViewTextSize = 40;
 
-// Comment présenter une fenêtre. Les seuils de consommation sont une
-// décision de JB pour les premiers essais (#12) ; ils s'appliquent à chaque
-// fenêtre indépendamment, sur le pourcentage affiché.
+// Comment présenter une fenêtre. Les seuils de consommation s'appliquent à
+// chaque fenêtre indépendamment, sur le pourcentage affiché.
 enum class Tone : uint8_t {
   Normal,       // sous kWarningPercent : couleur propre à la fenêtre
   Warning,      // de kWarningPercent à kCriticalPercent exclu : cercle jaune
@@ -112,7 +111,7 @@ ScreenView build_view(const BeaconState &state, Provider selected, uint32_t nowM
 // l'écran des messages de l'hôte (Screen::Message).
 ScreenView build_splash_view(const char *version);
 
-// Fournisseur suivant, pour l'alternance au toucher (#6) : Claude → Copilot
+// Fournisseur suivant, pour l'alternance au toucher : Claude → Copilot
 // → Claude.
 Provider next_provider(Provider provider);
 

@@ -29,8 +29,9 @@ BeaconState gState;
 BeaconScreen gScreen;
 uint32_t gRenderedRevision = 0;
 uint32_t gLastRenderMs = 0;
-// Fournisseur affiché, choisi au toucher (#6). Claude au démarrage ; le
-// choix reste jusqu'au prochain appui, même après une perte de liaison.
+// Fournisseur affiché, choisi au toucher ou imposé par l'hôte (`show`).
+// Claude au démarrage ; le choix reste jusqu'au prochain appui ou `show`,
+// même après une perte de liaison.
 Provider gSelected = Provider::Claude;
 // Écran de démarrage affiché, depuis gSplashStartMs : jusqu'à kSplashMs ou
 // au premier appui. Les lignes reçues pendant ce temps s'appliquent dessous.
