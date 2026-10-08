@@ -38,6 +38,7 @@ type Feed struct {
 	blocked  quota.Status // non vide : la source attend une action de l'utilisateur
 	next     time.Time    // dernière échéance de mesure transmise
 	notes    string
+	measured time.Time // date de la dernière mesure journalisée
 }
 
 // New prépare le feed de `provider` ; `maxAge` est l'âge au-delà duquel une
@@ -73,8 +74,17 @@ func (f *Feed) Refresh(now time.Time) bool {
 	for _, w := range warnings {
 		f.log.Printf("%s : %s", f.name, w)
 	}
-	if changed {
-		f.log.Printf("%s : nouvel instantané, %s", f.name, Describe(f.src.Current()))
+	// Chaque mesure a sa ligne, même aux mêmes valeurs : une source réelle
+	// rajeunit alors seulement la date de mesure (AcquiredAt).
+	snap := f.src.Current()
+	switch {
+	case changed:
+		f.log.Printf("%s : nouvel instantané, %s%s", f.name, Describe(snap), describeNext(f.src.NextAt()))
+	case snap != nil && !snap.AcquiredAt.Equal(f.measured):
+		f.log.Printf("%s : mesure inchangée, %s%s", f.name, Describe(snap), describeNext(f.src.NextAt()))
+	}
+	if snap != nil {
+		f.measured = snap.AcquiredAt
 	}
 
 	_, state, _ := f.message(now)
@@ -144,6 +154,14 @@ func Describe(s *quota.Snapshot) string {
 		return text + ", mois " + describeWindow(s.Month)
 	}
 	return text + ", 5 h " + describeWindow(s.FiveHour) + ", 7 jours " + describeWindow(s.SevenDay)
+}
+
+// describeNext : heure de la prochaine mesure prévue, pour les logs.
+func describeNext(next time.Time) string {
+	if next.IsZero() {
+		return ""
+	}
+	return " ; prochaine à " + next.Local().Format("15:04:05")
 }
 
 func describeWindow(w *quota.Window) string {

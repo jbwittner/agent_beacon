@@ -197,3 +197,28 @@ func TestGroupSendsOneLinePerProvider(t *testing.T) {
 		t.Error("changement de Claude non signalé")
 	}
 }
+
+func TestEveryMeasureIsLogged(t *testing.T) {
+	snap := &quota.Snapshot{Provider: quota.Copilot, AcquiredAt: t0, Month: &quota.Window{Used: 0.4, Count: &quota.Count{Used: 2400, Limit: 6000}}}
+	src := &fakeSource{snap: snap, changed: true, next: t0.Add(2 * time.Minute)}
+	f, logs := newFeed(src)
+	f.Refresh(t0)
+	if !strings.Contains(logs.String(), "nouvel instantané") || !strings.Contains(logs.String(), "(2400/6000)") {
+		t.Errorf("première mesure :\n%s", logs.String())
+	}
+
+	// Mêmes valeurs, mesure plus récente : une ligne, sans émission anticipée.
+	logs.Reset()
+	src.snap = &quota.Snapshot{Provider: quota.Copilot, AcquiredAt: t0.Add(2 * time.Minute), Month: snap.Month}
+	f.Refresh(t0.Add(2 * time.Minute))
+	if lines := strings.Count(logs.String(), "mesure inchangée"); lines != 1 || !strings.Contains(logs.String(), "prochaine à ") {
+		t.Errorf("mesure inchangée :\n%s", logs.String())
+	}
+
+	// Pas de nouvelle mesure : rien.
+	logs.Reset()
+	f.Refresh(t0.Add(2*time.Minute + time.Second))
+	if logs.Len() != 0 {
+		t.Errorf("rien attendu :\n%s", logs.String())
+	}
+}

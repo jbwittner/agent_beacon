@@ -241,10 +241,11 @@ dernière mesure est récente. Voir [protocole.md](protocole.md) (`status`).
 beacon-host 2026/10/08 14:00:00 source : quotas Claude (https://api.anthropic.com/api/oauth/usage, jeton : trousseau macOS (« Claude Code-credentials »)) toutes les 10m0s
 beacon-host 2026/10/08 14:00:00 source : crédits Copilot (https://api.github.com/copilot_internal/user, jeton : fichier /Users/jb/.local/share/opencode/auth.json) toutes les 2m0s
 beacon-host 2026/10/08 14:00:00 mesure périmée après 24h0m0s ; émission toutes les 10s
-beacon-host 2026/10/08 14:00:01 Claude : nouvel instantané, mesuré le 2026-10-08 14:00:01, 5 h used=0.03 reset 2026-10-08 16:59, 7 jours used=0.06 reset 2026-10-13 09:00
+beacon-host 2026/10/08 14:00:01 Claude : nouvel instantané, mesuré le 2026-10-08 14:00:01, 5 h used=0.03 reset 2026-10-08 16:59, 7 jours used=0.06 reset 2026-10-13 09:00 ; prochaine à 14:10:23
 beacon-host 2026/10/08 14:00:01 Claude : mesure à jour, quotas transmis
-beacon-host 2026/10/08 14:00:01 Copilot : nouvel instantané, mesuré le 2026-10-08 14:00:01, mois used=0.3963333333333333 (2378/6000) reset 2026-11-01 01:00
+beacon-host 2026/10/08 14:00:01 Copilot : nouvel instantané, mesuré le 2026-10-08 14:00:01, mois used=0.40005 (2400/6000) reset 2026-11-01 01:00 ; prochaine à 14:02:07
 beacon-host 2026/10/08 14:00:01 Copilot : mesure à jour, quotas transmis
+beacon-host 2026/10/08 14:02:07 Copilot : mesure inchangée, mesuré le 2026-10-08 14:02:07, mois used=0.40005 (2400/6000) reset 2026-11-01 01:00 ; prochaine à 14:04:02
 beacon-host 2026/10/08 18:02:00 Claude : jeton Claude Code expiré : ouvrir Claude Code pour le renouveler
 beacon-host 2026/10/08 18:02:00 Claude : quotas illisibles (token_expired), état dédié transmis au Beacon
 beacon-host 2026/10/08 18:40:00 Claude : récupération rétablie
@@ -311,7 +312,10 @@ mémoire seulement (`copilot.Meter`), envoyé seulement à
 journalisé ni repris dans une erreur, aucune écriture dans le stockage
 d'OpenCode.
 
-Chaque erreur n'est journalisée qu'une fois tant qu'elle se répète.
+Chaque mesure réussie a sa ligne : « nouvel instantané » si les valeurs ont
+changé, « mesure inchangée » sinon (environ 900 lignes par jour : Copilot
+toutes les 2 min, Claude toutes les 10 min), avec l'heure de la suivante.
+Chaque erreur, elle, n'est journalisée qu'une fois tant qu'elle se répète.
 
 ## API de test
 
@@ -510,7 +514,8 @@ Détails :
   la mesure devient périmée, quand les quotas deviennent illisibles ou
   lisibles à nouveau, quand la prochaine mesure est replanifiée (le
   minuteur du Beacon suit), et quand la carte annonce son démarrage
-  (`# pret`). Une mesure réelle aux mêmes valeurs ne se journalise pas.
+  (`# pret`). Une mesure réelle aux mêmes valeurs part au battement suivant
+  (journalisée « mesure inchangée »).
 - **Une fenêtre inconnue part à `null`**, jamais omise : un message `quota`
   est un instantané complet, et omettre une fenêtre connue l'effacerait.
 - **`reset_in_s`** est arrondi vers le bas (le reset n'est jamais annoncé
