@@ -92,8 +92,15 @@ func (s *Source) loadState() {
 		s.warnings = append(s.warnings, fmt.Sprintf("état %s illisible, ignoré : %v", s.StatePath, err))
 		return
 	}
-	s.next = st.NextAt
 	s.backoff = time.Duration(st.BackoffS) * time.Second
+	// Une échéance prévue avec un intervalle plus long (option changée,
+	// ancienne version) ne retarde pas la mesure au-delà de l'attente
+	// actuelle : l'intervalle, ou le backoff en cours, jitter compris.
+	limit := s.Now().Round(0).Add(time.Duration(float64(max(s.interval(), s.backoff)) * 1.1))
+	s.next = st.NextAt
+	if s.next.After(limit) {
+		s.next = limit
+	}
 	if st.Snapshot != nil {
 		s.current, s.changed = st.Snapshot.snapshot(s.Provider), true
 	}

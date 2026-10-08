@@ -143,7 +143,7 @@ L'endpoint renvoie des **429 persistants** quand on l'interroge trop souvent
 | Après un 429 | `Retry-After` s'il est non nul (une valeur nulle est ignorée) ; sinon 20 min, puis 30 min (plafond), ±10 % ; retour à l'intervalle après un succès |
 | Jeton expiré ou introuvable | stockage relu chaque minute, **sans** requête chez Anthropic : reprise rapide après le renouvellement par Claude Code |
 | Échéance | en heure murale, vérifiée toutes les 5 s : après une veille, la mesure due part dans les 5 s du réveil, et aucune requête ne part avant l'échéance |
-| Redémarrage | échéance, backoff et dernière mesure gardés dans `~/Library/Caches/agent-beacon/claude-state.json` (`copilot-state.json` pour Copilot ; `~/.cache/…` sous Linux) : une mise à jour ou un redémarrage ne fait pas de requête en plus, et le Beacon retrouve tout de suite la dernière valeur avec son âge |
+| Redémarrage | échéance, backoff et dernière mesure gardés dans `~/Library/Caches/agent-beacon/claude-state.json` (`copilot-state.json` pour Copilot ; `~/.cache/…` sous Linux) : une mise à jour ou un redémarrage ne fait pas de requête en plus, et le Beacon retrouve tout de suite la dernière valeur avec son âge ; une échéance plus lointaine que l'attente actuelle (intervalle raccourci, ancienne version) est ramenée à l'intervalle, ou au backoff en cours |
 
 Le Beacon affiche l'échéance (minuteur en bas d'écran) : un ralentissement
 dû aux 429 se voit. L'âge d'une mesure est compté en heure murale, veille

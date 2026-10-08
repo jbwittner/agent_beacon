@@ -295,3 +295,25 @@ func TestUnreadableStateAndFixturesAreIgnored(t *testing.T) {
 		t.Error("une donnée de test ne doit jamais être gardée comme mesure réelle")
 	}
 }
+
+func TestShorterIntervalCapsSavedDeadline(t *testing.T) {
+	// Échéance gardée par une version qui mesurait toutes les 10 min ; la
+	// source mesure maintenant chaque minute (newSource).
+	path := filepath.Join(t.TempDir(), "copilot-state.json")
+	os.WriteFile(path, []byte(`{"next_at":"2026-10-08T12:09:00Z","backoff_s":0}`), 0o600)
+	src, _, c := newSource(result{used: 0.4})
+	src.StatePath = path
+	src.loadState()
+	if limit := c.now.Add(66 * time.Second); !src.NextAt().Equal(limit) {
+		t.Errorf("échéance %v, attendu au plus l'intervalle actuel jitter compris (%v)", src.NextAt(), limit)
+	}
+
+	// Un backoff en cours (429) reste respecté.
+	os.WriteFile(path, []byte(`{"next_at":"2026-10-08T12:20:00Z","backoff_s":1200}`), 0o600)
+	src, _, _ = newSource(result{used: 0.4})
+	src.StatePath = path
+	src.loadState()
+	if want := t0.Add(20 * time.Minute); !src.NextAt().Equal(want) {
+		t.Errorf("backoff : échéance %v, attendu %v", src.NextAt(), want)
+	}
+}
