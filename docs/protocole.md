@@ -1,10 +1,11 @@
-# Protocole série — version 4
+# Protocole série — version 5
 
 Contrat entre l'ordinateur hôte et le Beacon. Il est partagé par le lot 1
 ([#12](https://forgejo.wittner.tech/jbwittner/agent_beacon/issues/12), réception
 et affichage) et le lot 2 ([#13](https://forgejo.wittner.tech/jbwittner/agent_beacon/issues/13),
 émission côté hôte), puis étendu par le lot 3 ([#14](https://forgejo.wittner.tech/jbwittner/agent_beacon/issues/14),
-quotas réels). Toute évolution se fait ici d'abord, puis dans le code
+quotas réels) et par Copilot ([#5](https://forgejo.wittner.tech/jbwittner/agent_beacon/issues/5)).
+Toute évolution se fait ici d'abord, puis dans le code
 des deux côtés et leurs tests : Beacon (`firmware/src/core/protocol.cpp`,
 `test/test_protocol`) et hôte (`host/internal/protocol`, voir
 [hote.md](hote.md)).
@@ -40,15 +41,20 @@ récent que le firmware ne le casse pas.
 
 | Champ | Type | Obligatoire | Sens |
 |---|---|---|---|
-| `provider` | chaîne | oui | fournisseur ; seule valeur acceptée : `"claude"` |
+| `provider` | chaîne | oui | fournisseur : `"claude"` ou `"copilot"` (voir [Copilot](#copilot--month)) ; autre valeur : message ignoré |
 | `test` | booléen | non (`false`) | `true` pour toute donnée de fixture : l'écran affiche « données de test » |
 | `status` | chaîne | non (absent) | l'hôte **ne peut pas lire** les quotas : l'écran affiche un état dédié à la place des quotas (voir plus bas) |
 | `age_s` | nombre ≥ 0 | non (inconnu) | **âge de la mesure** au moment de l'émission. Au-delà de 20 min, le Beacon grise les valeurs et affiche leur âge |
 | `next_in_s` | nombre ≥ 0 | non (inconnu) | secondes avant la **prochaine mesure** prévue par l'hôte, au moment de l'émission : minuteur en bas d'écran. `0` : mesure en cours |
-| `five_hour` | objet ou `null` | non | fenêtre glissante de 5 heures |
-| `seven_day` | objet ou `null` | non | fenêtre de 7 jours (« hebdomadaire ») |
+| `five_hour` | objet ou `null` | non | Claude : fenêtre glissante de 5 heures |
+| `seven_day` | objet ou `null` | non | Claude : fenêtre de 7 jours (« hebdomadaire ») |
+| `month` | objet ou `null` | non | Copilot : crédits premium du mois |
 | `….used` | nombre ≥ 0 | non | **part utilisée** du quota : `0.62` = 62 % utilisés. Peut dépasser `1.0` |
 | `….reset_in_s` | nombre ≥ 0 | non | secondes restantes avant le reset de la fenêtre, **calculées au moment de l'émission** |
+| `….count`, `….limit` | entiers | non | consommation en unités : `count` consommées sur `limit` incluses (`limit` > 0). Les deux ou rien |
+
+Chaque fournisseur n'a que ses fenêtres : `five_hour` et `seven_day` pour
+Claude, `month` pour Copilot. Les autres sont ignorées.
 
 Règles :
 
@@ -67,34 +73,38 @@ Règles :
 4. **Reset dépassé.** Quand le compte à rebours atteint zéro sans nouveau
    message, la fenêtre est grisée (« reset atteint ») : la valeur reçue
    décrit une période terminée.
-5. `reset_in_s` sans `used` est ignoré. Au-delà de 30 jours, il est rejeté
-   comme invalide.
-. **Âge et minuteur sont relatifs**, comme `reset_in_s` : le Beacon les fait
+5. `reset_in_s`, `count` et `limit` sans `used` sont ignorés. Au-delà de
+   32 jours (un mois en compte jusqu'à 31), `reset_in_s` est rejeté comme
+   invalide. `count`/`limit` invalides (négatifs, non entiers, `limit` nul, un
+   seul des deux) sont ignorés et signalés : la part utilisée reste affichée.
+6. **Âge et minuteur sont relatifs**, comme `reset_in_s` : le Beacon les fait
    avancer à partir de la réception. Absents, il n'affiche ni âge ni minuteur ;
-   invalides (négatifs, mauvais type, au-delà de 30 jours), ils sont ignorés et
+   invalides (négatifs, mauvais type, au-delà de 32 jours), ils sont ignorés et
    signalés. Une mesure ancienne garde sa valeur, grisée et sans couleur de
    seuil, jusqu'au reset de sa fenêtre.
 
 ### Quotas illisibles : `status`
 
-Quand l'hôte ne peut pas lire les quotas tant que l'utilisateur n'a pas agi
-(#14), il envoie un message `quota` avec `status` et les deux fenêtres à
-`null` :
+Quand l'hôte ne peut pas lire les quotas d'un fournisseur tant que
+l'utilisateur n'a pas agi (#14), il envoie un message `quota` avec `status` et
+les fenêtres du fournisseur à `null` :
 
 ```json
 {"quota":{"provider":"claude","test":false,"status":"token_expired","five_hour":null,"seven_day":null}}
+{"quota":{"provider":"copilot","test":false,"status":"no_credentials","month":null}}
 ```
 
-| `status` | Cause côté PC | Écran |
-|---|---|---|
-| `token_expired` | jeton de Claude Code expiré ; Claude Code le renouvellera à sa prochaine utilisation | « En veille — Ouvre Claude Code » |
-| `auth_refused` | Anthropic refuse le jeton, même relu | « Accès Claude refusé — Reconnecte Claude Code » |
-| `no_credentials` | identifiants de Claude Code absents ou illisibles | « Claude Code introuvable — Connecte-toi à Claude Code » |
-| autre valeur | motif ajouté par un hôte plus récent | « Quotas indisponibles — Voir beacon-host sur le PC » |
+| `status` | Cause côté PC | Écran Claude | Écran Copilot |
+|---|---|---|---|
+| `token_expired` | jeton de Claude Code expiré ; Claude Code le renouvellera à sa prochaine utilisation | « En veille — Ouvre Claude Code » | (non émis) générique |
+| `auth_refused` | le fournisseur refuse le jeton, même relu (Anthropic : 401 ou 403 ; GitHub : 401, 403 ou 404 sans accès Copilot) | « Accès Claude refusé — Reconnecte Claude Code » | « Accès Copilot refusé — Reconnecte OpenCode » |
+| `no_credentials` | identifiants absents ou illisibles (Claude Code ; jeton Copilot d'OpenCode) | « Claude Code introuvable — Connecte-toi à Claude Code » | « Copilot introuvable — Connecte-toi dans OpenCode » |
+| autre valeur | motif ajouté par un hôte plus récent | « Quotas indisponibles — Voir beacon-host sur le PC » | idem |
 
-Comme tout message `quota`, il remplace l'instantané : les anciennes valeurs
-ne reviennent pas. Le prochain `quota` sans `status` réaffiche les quotas.
-Un `status` qui n'est pas une chaîne compte comme « autre valeur ».
+Comme tout message `quota`, il remplace l'instantané du fournisseur : les
+anciennes valeurs ne reviennent pas. Le prochain `quota` sans `status`
+réaffiche les quotas. Un `status` qui n'est pas une chaîne compte comme
+« autre valeur ».
 
 Une erreur passagère (réseau, serveur, limite de requêtes) n'est **pas** un
 `status` : l'hôte continue d'envoyer la dernière mesure avec son âge
@@ -104,27 +114,45 @@ Une erreur passagère (réseau, serveur, limite de requêtes) n'est **pas** un
 Un firmware en version 2 ignore `status` : il grise les deux fenêtres
 (« donnée absente »), sans rien inventer.
 
-### Battement : `{}`
+### Copilot : `month`
 
-Tout objet JSON valide, même vide, prouve que la liaison est vivante. L'hôte
-envoie un message au moins toutes les **10 secondes** ; `{}` suffit quand il
-n'a rien de nouveau. Le Beacon tolère ainsi deux battements manqués avant de
-se déclarer déconnecté (30 s).
-
-Un hôte qui n'a **encore aucune mesure** mais en a prévu une (premier
-lancement, requêtes limitées par Anthropic) l'annonce dans son battement :
+Copilot (#5) n'a qu'une fenêtre : les **crédits premium du mois** (requêtes
+premium de GitHub Copilot). En plus de la part utilisée, elle porte le compte
+des crédits :
 
 ```json
-{"next_in_s":840}
+{"quota":{"provider":"copilot","test":false,"age_s":0,"next_in_s":600,
+  "month":{"used":0.3952,"reset_in_s":2073600,"count":2371,"limit":6000}}}
+```
+
+L'écran montre « 40 % » sur un seul anneau, et « 2 371 / 6 000 » dessous.
+`used` peut dépasser `1.0` (dépassement autorisé par l'organisation) :
+`count` dépasse alors `limit`. Les mêmes seuils que Claude s'appliquent
+(jaune à 80 %, rouge à 95 %).
+
+### Battement
+
+Tout objet JSON valide, même vide, prouve que la liaison est vivante. L'hôte
+envoie un message au moins toutes les **10 secondes** par fournisseur ; un
+battement suffit quand il n'a pas encore de mesure. Le Beacon tolère ainsi
+deux battements manqués avant de se déclarer déconnecté (30 s).
+
+Le battement nomme son fournisseur (`provider` à la racine ; absent : Claude,
+comme `{}`) et, si l'hôte n'a **encore aucune mesure** mais en a prévu une
+(premier lancement, requêtes limitées), il l'annonce :
+
+```json
+{"provider":"copilot","next_in_s":840}
 ```
 
 `next_in_s` à la racine a le même sens et les mêmes limites que dans `quota`
 (secondes avant la mesure, `0` : en cours, invalide → ignoré et signalé). Tant
-qu'aucun `quota` n'est reçu, l'écran affiche « En attente de données —
-Mesure dans 14 min ». Chaque battement remplace le précédent : `{}` efface
-l'échéance. Dans un message qui contient `quota`, il est ignoré (le `quota`
-porte le sien). Un firmware plus ancien l'ignore : « En attente de données »
-seul, sans rien inventer — le protocole reste en version 4.
+qu'aucun `quota` de ce fournisseur n'est reçu, son écran affiche « En attente
+de données — Mesure dans 14 min ». Chaque battement remplace le précédent du
+même fournisseur : `{"provider":"copilot"}` efface l'échéance de Copilot, `{}`
+celle de Claude. Dans un message qui contient `quota`, il est ignoré (le
+`quota` porte le sien). Un `provider` inconnu à la racine : le battement garde
+la liaison, le reste est ignoré et signalé.
 
 ## Beacon → hôte
 
@@ -133,7 +161,7 @@ l'hôte peut afficher pour la mise au point mais ne doit pas interpréter.
 
 | Log | Cause |
 |---|---|
-| `# pret (protocole 4, firmware 46783bf4)` | démarrage terminé ; l'empreinte identifie le firmware flashé (`./dev.sh version`) |
+| `# pret (protocole 5, firmware 46783bf4)` | démarrage terminé ; l'empreinte identifie le firmware flashé (`./dev.sh version`) |
 | `# ok` | message compris entièrement |
 | `# partiellement ignore : …` | message valide dont une partie a été ignorée (le détail suit) |
 | `# ligne ignoree : …` | JSON illisible ou qui n'est pas un objet |
@@ -142,15 +170,29 @@ l'hôte peut afficher pour la mise au point mais ne doit pas interpréter.
 
 ## Liaison
 
+Le Beacon affiche un fournisseur à la fois ; un appui sur l'écran passe à
+l'autre (#6). Hors « Déconnecté », l'écran décrit le fournisseur affiché.
+
 | État | Condition | Écran |
 |---|---|---|
 | Déconnecté | rien reçu depuis le démarrage, ou depuis **30 s** | « Déconnecté — Aucune information reçue » |
-| En attente de données | messages reçus, mais aucun `quota` depuis la (re)connexion | « En attente de données » — « Mesure dans … » si le dernier battement annonce `next_in_s` |
-| Actif | au moins un `quota` reçu depuis la (re)connexion | quotas |
-| Quotas illisibles | dernier `quota` reçu avec un `status` | état dédié (voir `status`) |
+| En attente de données | messages reçus, mais aucun `quota` du fournisseur affiché depuis la (re)connexion | « En attente de données » — « Mesure dans … » si son dernier battement annonce `next_in_s` |
+| Actif | au moins un `quota` du fournisseur affiché depuis la (re)connexion | quotas |
+| Quotas illisibles | dernier `quota` du fournisseur affiché reçu avec un `status` | état dédié (voir `status`) |
 
-À la perte de liaison, le Beacon **oublie** les quotas. Rien n'est restauré à
-la reprise : il faut un nouveau message `quota` (#11).
+À la perte de liaison, le Beacon **oublie** les quotas de tous les
+fournisseurs. Rien n'est restauré à la reprise : il faut de nouveaux messages
+`quota` (#11).
+
+## Migration depuis la version 4
+
+Ajout du fournisseur `copilot` et de sa fenêtre `month`, des champs `count`
+et `limit` dans une fenêtre, et de `provider` à la racine d'un battement.
+`reset_in_s`, `age_s` et `next_in_s` sont acceptés jusqu'à 32 jours (30
+avant). Un hôte v4 reste compris tel quel (ses battements valent pour
+Claude). Un firmware v4 ignore les messages Copilot (`quota.provider absent
+ou inconnu`) et applique à Claude l'échéance d'un battement Copilot : le
+reflasher.
 
 ## Migration depuis la version 3
 
@@ -182,7 +224,7 @@ quand il reçoit les anciennes clés de quotas.
 L'hôte de référence est `beacon-host` ([hote.md](hote.md)) :
 
 ```bash
-./dev.sh host                      # vers la carte ; quotas réels de Claude
+./dev.sh host                      # vers la carte ; quotas réels de Claude et de Copilot
 ./dev.sh host -test-api            # vers la carte ; quotas d'essai par l'API de test (Bruno, curl)
 ./dev.sh host -test-api -port -    # lignes affichées sur la sortie standard
 ```
@@ -194,4 +236,5 @@ Le simulateur accepte exactement ces lignes sur son entrée standard :
 ```bash
 ./dev.sh sim
 {"quota":{"provider":"claude","test":true,"five_hour":{"used":0.4,"reset_in_s":3600}}}
+{"quota":{"provider":"copilot","test":true,"month":{"used":0.4,"reset_in_s":86400,"count":120,"limit":300}}}
 ```

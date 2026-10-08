@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"errors"
 	"log"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -32,14 +33,14 @@ func (s *fakeSource) NextAt() time.Time        { return s.next }
 
 func newFeed(src *fakeSource) (*Feed, *bytes.Buffer) {
 	var logs bytes.Buffer
-	return New(src, "API de test", 5*time.Minute, log.New(&logs, "", 0)), &logs
+	return New(src, quota.Claude, "API de test", 5*time.Minute, log.New(&logs, "", 0)), &logs
 }
 
 func TestNoDataThenSnapshot(t *testing.T) {
 	src := &fakeSource{}
 	f, logs := newFeed(src)
 	f.Refresh(t0)
-	if line := f.Line(t0); line != "{}" {
+	if line := f.Line(t0); line != `{"provider":"claude"}` {
 		t.Errorf("sans donnée : %s", line)
 	}
 	if !strings.Contains(logs.String(), "aucune mesure valide") {
@@ -169,5 +170,30 @@ func TestNewScheduleIsSentWithoutLogging(t *testing.T) {
 	}
 	if line := f.Line(t0); !strings.Contains(line, `"next_in_s":1200`) {
 		t.Errorf("échéance non transmise : %s", line)
+	}
+}
+
+func TestGroupSendsOneLinePerProvider(t *testing.T) {
+	claude := &fakeSource{}
+	copilot := &fakeSource{err: blocked(quota.NoCredentials)}
+	var logs bytes.Buffer
+	logger := log.New(&logs, "", 0)
+	group := Group{New(claude, quota.Claude, "Claude", time.Hour, logger), New(copilot, quota.Copilot, "Copilot", time.Hour, logger)}
+
+	group.Refresh(t0)
+	lines := group.Lines(t0)
+	want := []string{`{"provider":"claude"}`, `{"quota":{"provider":"copilot","test":false,"status":"no_credentials","month":null}}`}
+	if !slices.Equal(lines, want) {
+		t.Errorf("lignes %v\nattendu %v", lines, want)
+	}
+	if !strings.Contains(logs.String(), "Copilot : quotas illisibles (no_credentials)") {
+		t.Errorf("logs sans le fournisseur :\n%s", logs.String())
+	}
+
+	// Un changement chez l'un fait partir les deux lignes tout de suite.
+	claude.snap = &quota.Snapshot{Provider: quota.Claude, AcquiredAt: t0, FiveHour: &quota.Window{Used: 0.5}}
+	claude.changed = true
+	if !group.Refresh(t0) {
+		t.Error("changement de Claude non signalé")
 	}
 }

@@ -39,35 +39,49 @@ struct WindowView {
   char value[12] = {};             // « 62 % », ou « -- » si inconnue
   char caption[kViewTextSize] = {};  // fenêtre et sens : « 5 h · utilisé »
   char reset[kViewTextSize] = {};    // « reset dans 1 h 30 », « reset inconnu »…
+  char count[kViewTextSize] = {};    // « 2 371 / 6 000 » ; vide : pas de compteur
 };
 
 enum class Screen : uint8_t {
-  Status,  // message plein écran à la place des quotas (liaison)
-  Quotas,  // vue des quotas d'un fournisseur
+  Status,   // message plein écran à la place des quotas (liaison)
+  Quotas,   // Claude : deux anneaux, 5 h (extérieur) et 7 jours (intérieur)
+  Monthly,  // Copilot : un anneau, le mois, avec le compte des crédits
 };
 
 struct ScreenView {
   Screen screen = Screen::Status;
+  // Fournisseur dont l'identité est dessinée (logo, anneaux), même sur un
+  // écran d'état.
+  Provider provider = Provider::Claude;
+  bool innerRing = true;  // anneau intérieur : Claude seulement (7 jours)
+  // Nom à côté du logo ; vide quand l'écran ne concerne pas un fournisseur
+  // (déconnecté).
+  char providerName[16] = {};
 
   // Screen::Status
   char statusTitle[kViewTextSize] = {};
   char statusDetail[kViewTextSize] = {};
 
-  // Screen::Quotas
-  char providerName[16] = {};
+  // Screen::Quotas et Screen::Monthly
   bool testBadge = false;  // les données affichées sont des fixtures
   // Bas d'écran : minuteur de la prochaine mesure, et âge d'une mesure
   // ancienne. Vide : rien à afficher (pas d'information de l'hôte).
   char refresh[kViewTextSize] = {};
-  WindowView fiveHour;
-  WindowView sevenDay;
+  WindowView fiveHour;  // Screen::Quotas
+  WindowView sevenDay;  // Screen::Quotas
+  WindowView month;     // Screen::Monthly
 
-  // Mascotte : animée et en couleur seulement quand des données sont là.
-  bool mascotActive = false;
+  // Logo : animé et en couleur seulement quand des données sont là.
+  bool logoActive = false;
 };
 
-// Construit la vue complète. `nowMs` sert aux comptes à rebours.
-ScreenView build_view(const BeaconState &state, uint32_t nowMs);
+// Construit la vue du fournisseur choisi par l'utilisateur (`selected`,
+// alterné au toucher). `nowMs` sert aux comptes à rebours.
+ScreenView build_view(const BeaconState &state, Provider selected, uint32_t nowMs);
+
+// Fournisseur suivant, pour l'alternance au toucher (#6) : Claude → Copilot
+// → Claude.
+Provider next_provider(Provider provider);
 
 // « 3 j 4 h », « 1 h 05 », « 12 min », « < 1 min ». Arrondi à l'inférieur :
 // on n'annonce jamais un reset plus tard qu'en réalité.
@@ -75,5 +89,9 @@ void format_duration(uint32_t seconds, char *out, size_t size);
 
 // « 62 % » : arrondi au pour-cent le plus proche, sans plafond à 100.
 void format_percent(float used, char *out, size_t size);
+
+// « 2 371 / 6 000 » : unités consommées et incluses, milliers séparés par
+// une espace.
+void format_count(uint32_t count, uint32_t limit, char *out, size_t size);
 
 }  // namespace beacon

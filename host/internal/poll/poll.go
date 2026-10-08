@@ -1,4 +1,8 @@
-package claude
+// Package poll planifie les mesures d'une source de quotas réelle (Claude,
+// Copilot) : intervalle avec jitter, backoff après un 429, échéance en heure
+// murale, état gardé sur disque entre deux lancements. La mesure elle-même
+// (identifiants, requête, lecture de la réponse) est fournie par un Meter.
+package poll
 
 import (
 	"context"
@@ -13,46 +17,38 @@ import (
 )
 
 const (
-	// DefaultInterval : une mesure toutes les 10 min. L'endpoint renvoie des 429
-	// persistants quand on l'interroge chaque minute (problème connu chez
-	// Claude Code) ; ces pourcentages bougent lentement.
+	// DefaultInterval : une mesure toutes les 10 min. L'endpoint de Claude
+	// renvoie des 429 persistants quand on l'interroge chaque minute
+	// (problème connu chez Claude Code) ; ces pourcentages bougent lentement.
 	DefaultInterval = 10 * time.Minute
-	// TokenMargin : un jeton qui expire dans moins de 60 s fait relire le
-	// stockage de Claude Code avant l'appel (décision JB).
-	TokenMargin = 60 * time.Second
 	// MaxBackoff borne l'attente après des 429 sans Retry-After.
 	MaxBackoff = 30 * time.Minute
-	// CredentialRecheck : tant que le jeton est expiré ou introuvable, le
-	// stockage est relu à ce rythme (sans requête) pour reprendre vite après
-	// son renouvellement par Claude Code.
+	// CredentialRecheck : tant que les identifiants sont expirés ou
+	// introuvables (mesure sans requête), ils sont relus à ce rythme pour
+	// reprendre vite après leur renouvellement.
 	CredentialRecheck = time.Minute
 	// schedulerTick : fréquence à laquelle Run compare l'heure à l'échéance.
 	schedulerTick = 5 * time.Second
 )
 
-// ErrTokenExpired : le jeton relu est expiré. Claude Code le renouvellera à
-// sa prochaine utilisation ; aucune requête n'est faite avec un jeton expiré.
-var ErrTokenExpired = errors.New("jeton Claude Code expiré : ouvrir Claude Code pour le renouveler")
-
-// ErrAuthRefused : un 401 persiste après relecture des identifiants.
-var ErrAuthRefused = errors.New("jeton refusé par Anthropic (401) même après relecture des identifiants")
-
-// Fetcher rend le corps de la réponse de l'endpoint des quotas (Client).
-type Fetcher interface {
-	Fetch(ctx context.Context, token string) ([]byte, error)
+// Meter fait une mesure. `requested` dit si une requête est partie chez le
+// fournisseur (faux : identifiants absents ou expirés, relus seulement).
+// Une erreur qui demande une action de l'utilisateur est une
+// *quota.UnavailableError ; un 429, une *quota.RateLimitError.
+type Meter interface {
+	Measure(ctx context.Context) (snap *quota.Snapshot, warnings []string, requested bool, err error)
 }
 
-// Source mesure les quotas Claude à intervalle régulier, dans sa propre
-// goroutine (Run), et implémente feed.Source : la liaison USB lit le dernier
-// résultat sans jamais attendre le réseau.
+// Source mesure les quotas à intervalle régulier, dans sa propre goroutine
+// (Run), et implémente feed.Source : la liaison USB lit le dernier résultat
+// sans jamais attendre le réseau.
 //
 // Une mesure en échec ne remplace pas la dernière mesure réussie et ne la
-// rajeunit pas (#7). Une erreur qui demande une action de l'utilisateur
-// (jeton expiré, refusé, identifiants absents) est rendue sous forme de
-// *quota.UnavailableError.
+// rajeunit pas (#7).
 type Source struct {
-	Store    CredentialStore
-	Client   Fetcher
+	Meter Meter
+	// Provider : fournisseur mesuré, pour la mesure relue sur disque.
+	Provider string
 	Interval time.Duration
 	Now      func() time.Time
 	// StatePath : fichier où garder l'échéance, le backoff et la dernière
@@ -61,10 +57,7 @@ type Source struct {
 	// Jitter remplace le ±10 % (tests).
 	Jitter func(time.Duration) time.Duration
 
-	// Utilisés par la seule goroutine de mesure.
-	creds    Credentials // jeton en mémoire seulement
-	hasCreds bool
-	backoff  time.Duration
+	backoff time.Duration // utilisé par la seule goroutine de mesure
 
 	mu           sync.Mutex
 	current      *quota.Snapshot
@@ -108,10 +101,10 @@ func (s *Source) NextAt() time.Time {
 //   - après une requête : l'intervalle, ±10 % ;
 //   - après des 429 : Retry-After s'il est non nul, sinon un backoff doublé
 //     à chaque fois, de 2 × l'intervalle jusqu'à MaxBackoff, ±10 % ;
-//   - sans requête (jeton expiré ou introuvable) : CredentialRecheck. Le
-//     stockage est relu, Anthropic n'est pas appelé.
+//   - sans requête (identifiants expirés ou introuvables) : CredentialRecheck.
+//     Les identifiants sont relus, le fournisseur n'est pas appelé.
 func (s *Source) Poll(ctx context.Context) time.Duration {
-	snap, warnings, requested, err := s.measure(ctx)
+	snap, warnings, requested, err := s.Meter.Measure(ctx)
 
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -123,7 +116,7 @@ func (s *Source) Poll(ctx context.Context) time.Duration {
 	s.err = err
 
 	var wait time.Duration
-	var limited *RateLimitError
+	var limited *quota.RateLimitError
 	switch {
 	case errors.As(err, &limited):
 		s.backoff = s.nextBackoff(limited.RetryAfter)
@@ -154,9 +147,9 @@ func (s *Source) jitter(d time.Duration) time.Duration {
 	return time.Duration(float64(d) * (0.9 + 0.2*rand.Float64()))
 }
 
-// nextBackoff : Retry-After s'il est donné (une valeur nulle, fréquente sur cet
-// endpoint, ne veut rien dire et est ignorée), sinon le double de l'attente
-// précédente, jamais moins que l'intervalle ni plus que MaxBackoff.
+// nextBackoff : Retry-After s'il est donné (une valeur nulle, fréquente sur
+// l'endpoint de Claude, ne veut rien dire et est ignorée), sinon le double de
+// l'attente précédente, jamais moins que l'intervalle ni plus que MaxBackoff.
 func (s *Source) nextBackoff(retryAfter time.Duration) time.Duration {
 	if retryAfter > 0 {
 		return max(retryAfter, s.interval())
@@ -165,61 +158,6 @@ func (s *Source) nextBackoff(retryAfter time.Duration) time.Duration {
 		return min(2*s.interval(), MaxBackoff)
 	}
 	return min(2*s.backoff, MaxBackoff)
-}
-
-// measure applique le cycle de vie du jeton décidé par JB : relecture du
-// stockage si le jeton manque ou expire dans moins de TokenMargin, pas de
-// requête avec un jeton expiré, et après un 401 une seule relecture suivie
-// d'un seul nouvel essai.
-func (s *Source) measure(ctx context.Context) (snap *quota.Snapshot, warnings []string, requested bool, err error) {
-	now := s.Now()
-	if !s.hasCreds || !s.creds.ExpiresAt.IsZero() && s.creds.ExpiresAt.Sub(now) < TokenMargin {
-		w, err := s.reload(ctx, now)
-		warnings = append(warnings, w...)
-		if err != nil {
-			return nil, warnings, false, err
-		}
-	}
-
-	requested = true
-	body, err := s.Client.Fetch(ctx, s.creds.AccessToken)
-	if errors.Is(err, ErrUnauthorized) {
-		w, reloadErr := s.reload(ctx, s.Now())
-		warnings = append(warnings, w...)
-		if reloadErr != nil {
-			return nil, warnings, requested, reloadErr
-		}
-		body, err = s.Client.Fetch(ctx, s.creds.AccessToken)
-		if errors.Is(err, ErrUnauthorized) {
-			return nil, warnings, requested, &quota.UnavailableError{Status: quota.AuthRefused, Err: ErrAuthRefused}
-		}
-	}
-	if errors.Is(err, ErrForbidden) {
-		return nil, warnings, requested, &quota.UnavailableError{Status: quota.AuthRefused, Err: err}
-	}
-	if err != nil {
-		return nil, warnings, requested, err
-	}
-
-	// Daté de la réponse réussie, pas de la retransmission. Heure murale :
-	// l'âge doit compter le temps passé en veille.
-	snap, w, err := ParseUsage(body, s.Now().Round(0))
-	return snap, append(warnings, w...), requested, err
-}
-
-// reload relit le stockage de Claude Code. Un jeton relu déjà expiré rend
-// ErrTokenExpired.
-func (s *Source) reload(ctx context.Context, now time.Time) ([]string, error) {
-	creds, warnings, err := s.Store.Read(ctx)
-	if err != nil {
-		s.creds, s.hasCreds = Credentials{}, false
-		return warnings, &quota.UnavailableError{Status: quota.NoCredentials, Err: err}
-	}
-	s.creds, s.hasCreds = creds, true
-	if creds.Expired(now) {
-		return warnings, &quota.UnavailableError{Status: quota.TokenExpired, Err: ErrTokenExpired}
-	}
-	return warnings, nil
 }
 
 // Refresh implémente feed.Source : rend vrai une fois après chaque nouvelle
@@ -246,14 +184,16 @@ func sameValues(a, b *quota.Snapshot) bool {
 	if a == nil || b == nil {
 		return a == b
 	}
-	return a.Test == b.Test && sameWindow(a.FiveHour, b.FiveHour) && sameWindow(a.SevenDay, b.SevenDay)
+	return a.Test == b.Test && sameWindow(a.FiveHour, b.FiveHour) &&
+		sameWindow(a.SevenDay, b.SevenDay) && sameWindow(a.Month, b.Month)
 }
 
 func sameWindow(a, b *quota.Window) bool {
 	if a == nil || b == nil {
 		return a == b
 	}
-	return a.Used == b.Used && a.ResetsAt.Equal(b.ResetsAt)
+	sameCount := a.Count == nil && b.Count == nil || a.Count != nil && b.Count != nil && *a.Count == *b.Count
+	return a.Used == b.Used && a.ResetsAt.Equal(b.ResetsAt) && sameCount
 }
 
 func (s *Source) interval() time.Duration {

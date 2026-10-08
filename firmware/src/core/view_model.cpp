@@ -22,11 +22,17 @@ constexpr const char *kAuthRefused = "Accès Claude refusé";
 constexpr const char *kReconnectClaudeCode = "Reconnecte Claude Code";
 constexpr const char *kNoCredentials = "Claude Code introuvable";
 constexpr const char *kLogInClaudeCode = "Connecte-toi à Claude Code";
+// Copilot : le jeton GitHub est celui qu'OpenCode a obtenu (#5).
+constexpr const char *kCopilotRefused = "Accès Copilot refusé";
+constexpr const char *kReconnectOpenCode = "Reconnecte OpenCode";
+constexpr const char *kCopilotNotFound = "Copilot introuvable";
+constexpr const char *kConnectOpenCode = "Connecte-toi dans OpenCode";
 constexpr const char *kUnavailable = "Quotas indisponibles";
 constexpr const char *kSeeHost = "Voir beacon-host sur le PC";
 constexpr const char *kUnknownValue = "--";
 constexpr const char *kFiveHourCaption = "5 h · utilisé";
 constexpr const char *kSevenDayCaption = "7 jours · utilisé";
+constexpr const char *kMonthCaption = "crédits du mois · utilisé";
 constexpr const char *kWindowMissing = "donnée absente";
 constexpr const char *kResetUnknown = "reset inconnu";
 constexpr const char *kResetPassed = "reset atteint";
@@ -65,30 +71,62 @@ void format_percent(float used, char *out, size_t size) {
 
 namespace {
 
+// « 6 000 », « 12 345 678 » : milliers séparés par une espace.
+void format_thousands(uint32_t n, char *out, size_t size) {
+  if (n >= 1000000) {
+    snprintf(out, size, "%u %03u %03u", (unsigned)(n / 1000000), (unsigned)(n / 1000 % 1000),
+             (unsigned)(n % 1000));
+  } else if (n >= 1000) {
+    snprintf(out, size, "%u %03u", (unsigned)(n / 1000), (unsigned)(n % 1000));
+  } else {
+    snprintf(out, size, "%u", (unsigned)n);
+  }
+}
+
+}  // namespace
+
+void format_count(uint32_t count, uint32_t limit, char *out, size_t size) {
+  char used[16];
+  char total[16];
+  format_thousands(count, used, sizeof(used));
+  format_thousands(limit, total, sizeof(total));
+  snprintf(out, size, "%s / %s", used, total);
+}
+
+Provider next_provider(Provider provider) {
+  return (Provider)(((size_t)provider + 1) % kProviderCount);
+}
+
+namespace {
+
 const char *provider_name(Provider provider) {
   switch (provider) {
     case Provider::Claude: return "Claude";
+    case Provider::Copilot: return "Copilot";
   }
   return "?";
 }
 
 // Écran d'état quand l'hôte ne peut pas lire les quotas (#14). Rend false si
-// les quotas sont lisibles.
-bool unavailable_texts(SourceStatus status, const char *&title, const char *&detail) {
+// les quotas sont lisibles. Les textes disent quoi faire, propre à chaque
+// fournisseur : Claude Code pour Claude, OpenCode pour Copilot.
+bool unavailable_texts(Provider provider, SourceStatus status, const char *&title, const char *&detail) {
+  const bool claude = provider == Provider::Claude;
   switch (status) {
     case SourceStatus::Ok:
       return false;
     case SourceStatus::TokenExpired:
+      if (!claude) break;  // le jeton GitHub n'expire pas : motif inattendu
       title = text::kTokenExpired;
       detail = text::kOpenClaudeCode;
       return true;
     case SourceStatus::AuthRefused:
-      title = text::kAuthRefused;
-      detail = text::kReconnectClaudeCode;
+      title = claude ? text::kAuthRefused : text::kCopilotRefused;
+      detail = claude ? text::kReconnectClaudeCode : text::kReconnectOpenCode;
       return true;
     case SourceStatus::NoCredentials:
-      title = text::kNoCredentials;
-      detail = text::kLogInClaudeCode;
+      title = claude ? text::kNoCredentials : text::kCopilotNotFound;
+      detail = claude ? text::kLogInClaudeCode : text::kConnectOpenCode;
       return true;
     case SourceStatus::Unavailable:
       break;
@@ -143,6 +181,7 @@ WindowView build_window(const WindowState &window, const char *caption, bool sta
   } else {
     copy(view.reset, sizeof(view.reset), text::kResetUnknown);
   }
+  if (report.countKnown) format_count(report.count, report.limit, view.count, sizeof(view.count));
   return view;
 }
 
@@ -186,48 +225,56 @@ void build_waiting_detail(const PendingMeasure &pending, uint32_t nowMs, char *o
 
 }  // namespace
 
-ScreenView build_view(const BeaconState &state, uint32_t nowMs) {
+ScreenView build_view(const BeaconState &state, Provider selected, uint32_t nowMs) {
   ScreenView view;
+  view.provider = selected;
+  view.innerRing = selected == Provider::Claude;
 
-  switch (state.link()) {
-    case LinkStatus::Disconnected:
-      view.screen = Screen::Status;
-      copy(view.statusTitle, sizeof(view.statusTitle), text::kDisconnected);
-      copy(view.statusDetail, sizeof(view.statusDetail), text::kNoInformation);
-      break;
+  if (state.link() == LinkStatus::Disconnected) {
+    // Rien ne concerne un fournisseur en particulier : logo seul, gris.
+    view.screen = Screen::Status;
+    copy(view.statusTitle, sizeof(view.statusTitle), text::kDisconnected);
+    copy(view.statusDetail, sizeof(view.statusDetail), text::kNoInformation);
+    return view;
+  }
 
-    case LinkStatus::WaitingData:
-      view.screen = Screen::Status;
-      copy(view.statusTitle, sizeof(view.statusTitle), text::kWaiting);
-      build_waiting_detail(state.pending(), nowMs, view.statusDetail, sizeof(view.statusDetail));
-      break;
+  // Liaison vivante : tout ce qui suit concerne le fournisseur choisi, même
+  // si l'autre a déjà ses quotas.
+  copy(view.providerName, sizeof(view.providerName), provider_name(selected));
+  const ProviderQuotas &q = state.quotas(selected);
+  if (!q.received) {
+    view.screen = Screen::Status;
+    copy(view.statusTitle, sizeof(view.statusTitle), text::kWaiting);
+    build_waiting_detail(state.pending(selected), nowMs, view.statusDetail, sizeof(view.statusDetail));
+    return view;
+  }
 
-    case LinkStatus::Active: {
-      // Un seul fournisseur pour l'instant ; l'alternance au toucher (#6)
-      // choisira ici lequel afficher.
-      const Provider provider = Provider::Claude;
-      const ProviderQuotas &q = state.quotas(provider);
-      const char *title = nullptr;
-      const char *detail = nullptr;
-      if (unavailable_texts(q.status, title, detail)) {
-        // Liaison vivante mais quotas illisibles : l'état remplace les quotas,
-        // sans valeur ni mascotte animée.
-        view.screen = Screen::Status;
-        copy(view.statusTitle, sizeof(view.statusTitle), title);
-        copy(view.statusDetail, sizeof(view.statusDetail), detail);
-        break;
-      }
+  const char *title = nullptr;
+  const char *detail = nullptr;
+  if (unavailable_texts(selected, q.status, title, detail)) {
+    // Quotas illisibles : l'état remplace les quotas, sans valeur ni logo
+    // animé.
+    view.screen = Screen::Status;
+    copy(view.statusTitle, sizeof(view.statusTitle), title);
+    copy(view.statusDetail, sizeof(view.statusDetail), detail);
+    return view;
+  }
+
+  view.logoActive = true;
+  view.testBadge = q.isTest;
+  const bool stale = q.ageKnown && q.age_s(nowMs) > kStaleAfterS;
+  switch (selected) {
+    case Provider::Claude:
       view.screen = Screen::Quotas;
-      view.mascotActive = true;
-      copy(view.providerName, sizeof(view.providerName), provider_name(provider));
-      view.testBadge = q.isTest;
-      const bool stale = q.ageKnown && q.age_s(nowMs) > kStaleAfterS;
       view.fiveHour = build_window(q.fiveHour, text::kFiveHourCaption, stale, nowMs);
       view.sevenDay = build_window(q.sevenDay, text::kSevenDayCaption, stale, nowMs);
-      build_refresh(q, stale, nowMs, view.refresh, sizeof(view.refresh));
       break;
-    }
+    case Provider::Copilot:
+      view.screen = Screen::Monthly;
+      view.month = build_window(q.month, text::kMonthCaption, stale, nowMs);
+      break;
   }
+  build_refresh(q, stale, nowMs, view.refresh, sizeof(view.refresh));
   return view;
 }
 

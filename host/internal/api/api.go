@@ -1,8 +1,8 @@
 // Package api expose l'API de test de beacon-host : déposer un instantané
 // d'essai qui part vers le Beacon, et lire l'état de la liaison.
 //
-//	PUT /v1/quota    instantané d'essai (format : docs/hote.md) ; toujours envoyé avec test: true
-//	GET /v1/status   état de la liaison et de l'instantané courant
+//	PUT /v1/quota    instantané d'essai d'un fournisseur (format : docs/hote.md) ; toujours envoyé avec test: true
+//	GET /v1/status   état de la liaison et de l'instantané courant de chaque fournisseur
 //
 // Elle n'écoute que sur la boucle locale : seuls les programmes de cet
 // ordinateur peuvent l'appeler.
@@ -30,7 +30,7 @@ const DefaultAddr = "127.0.0.1:7341"
 // maxBodyBytes : un instantané tient en quelques centaines d'octets.
 const maxBodyBytes = 4096
 
-// Store garde l'instantané déposé par l'API. Il implémente feed.Source :
+// Store garde l'instantané d'un fournisseur déposé par l'API. Il implémente feed.Source :
 // l'API écrit, la liaison lit, depuis deux goroutines.
 type Store struct {
 	mu      sync.Mutex
@@ -64,9 +64,22 @@ func (s *Store) Current() *quota.Snapshot {
 	return s.current
 }
 
+// Stores : un magasin par fournisseur (quota.Providers), chacun relu par
+// son propre feed.
+type Stores map[string]*Store
+
+// NewStores prépare un magasin vide par fournisseur.
+func NewStores() Stores {
+	stores := Stores{}
+	for _, provider := range quota.Providers {
+		stores[provider] = &Store{}
+	}
+	return stores
+}
+
 // Server répond aux requêtes de l'API.
 type Server struct {
-	Store   *Store
+	Stores  Stores
 	Monitor *link.Monitor
 	MaxAge  time.Duration
 	Log     *log.Logger
@@ -105,11 +118,11 @@ func (s *Server) putQuota(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, err.Error())
 		return
 	}
-	s.Store.Put(snap)
+	s.Stores[snap.Provider].Put(snap)
 	for _, warning := range warnings {
 		s.Log.Printf("API : %s", warning)
 	}
-	line, state, _ := protocol.Message(snap, now, s.MaxAge, time.Time{})
+	line, state, _ := protocol.Message(snap.Provider, snap, now, s.MaxAge, time.Time{})
 	if warnings == nil {
 		warnings = []string{}
 	}
@@ -118,8 +131,8 @@ func (s *Server) putQuota(w http.ResponseWriter, r *http.Request) {
 
 // StatusResponse : réponse à GET /v1/status.
 type StatusResponse struct {
-	Link  link.Status `json:"link"`
-	Quota QuotaStatus `json:"quota"`
+	Link   link.Status            `json:"link"`
+	Quotas map[string]QuotaStatus `json:"quotas"` // par fournisseur
 }
 
 // QuotaStatus : instantané courant et ce qu'il donne à l'émission.
@@ -132,15 +145,16 @@ type QuotaStatus struct {
 
 func (s *Server) status(w http.ResponseWriter, _ *http.Request) {
 	now := s.Now()
-	snap := s.Store.Current()
-	line, state, _ := protocol.Message(snap, now, s.MaxAge, time.Time{})
-	out := StatusResponse{
-		Link:  s.Monitor.Status(),
-		Quota: QuotaStatus{State: stateCode(state), Snapshot: snap, NextLine: line},
-	}
-	if snap != nil {
-		age := int64(snap.Age(now) / time.Second)
-		out.Quota.AgeS = &age
+	out := StatusResponse{Link: s.Monitor.Status(), Quotas: map[string]QuotaStatus{}}
+	for provider, store := range s.Stores {
+		snap := store.Current()
+		line, state, _ := protocol.Message(provider, snap, now, s.MaxAge, time.Time{})
+		status := QuotaStatus{State: stateCode(state), Snapshot: snap, NextLine: line}
+		if snap != nil {
+			age := int64(snap.Age(now) / time.Second)
+			status.AgeS = &age
+		}
+		out.Quotas[provider] = status
 	}
 	writeJSON(w, http.StatusOK, out)
 }

@@ -236,6 +236,87 @@ void test_age_and_next_absent_or_invalid_stay_unknown() {
   TEST_ASSERT_NOT_NULL(strstr(n.diagnostic, "quota.next_in_s invalide"));
 }
 
+// --- Copilot (#5) ------------------------------------------------------------
+
+void test_copilot_month_with_counts() {
+  Message m;
+  TEST_ASSERT_EQUAL(ParseStatus::Ok, parse(
+      "{\"quota\":{\"provider\":\"copilot\",\"age_s\":0,\"next_in_s\":600,"
+      "\"month\":{\"used\":0.395,\"reset_in_s\":2073600,\"count\":2371,\"limit\":6000}}}", m));
+  TEST_ASSERT_TRUE(m.hasQuota);
+  TEST_ASSERT_EQUAL(Provider::Copilot, m.quota.provider);
+  TEST_ASSERT_TRUE(m.quota.month.known);
+  TEST_ASSERT_FLOAT_WITHIN(0.0001f, 0.395f, m.quota.month.used);
+  TEST_ASSERT_TRUE(m.quota.month.resetKnown);
+  TEST_ASSERT_EQUAL_UINT32(2073600, m.quota.month.resetInS);
+  TEST_ASSERT_TRUE(m.quota.month.countKnown);
+  TEST_ASSERT_EQUAL_UINT32(2371, m.quota.month.count);
+  TEST_ASSERT_EQUAL_UINT32(6000, m.quota.month.limit);
+  TEST_ASSERT_FALSE(m.quota.fiveHour.known);  // fenêtres de Claude : jamais lues ici
+  TEST_ASSERT_EQUAL_STRING("", m.diagnostic);
+}
+
+void test_windows_belong_to_their_provider() {
+  Message m;
+  parse("{\"quota\":{\"provider\":\"claude\",\"month\":{\"used\":0.5}}}", m);
+  TEST_ASSERT_FALSE(m.quota.month.known);
+  Message n;
+  parse("{\"quota\":{\"provider\":\"copilot\",\"five_hour\":{\"used\":0.5}}}", n);
+  TEST_ASSERT_FALSE(n.quota.fiveHour.known);
+  TEST_ASSERT_FALSE(n.quota.month.known);
+}
+
+void test_monthly_reset_up_to_32_days() {
+  Message m;
+  parse("{\"quota\":{\"provider\":\"copilot\",\"month\":{\"used\":0.1,\"reset_in_s\":2678400}}}", m);
+  TEST_ASSERT_TRUE(m.quota.month.resetKnown);  // 31 jours
+  Message n;
+  parse("{\"quota\":{\"provider\":\"copilot\",\"month\":{\"used\":0.1,\"reset_in_s\":2851200}}}", n);
+  TEST_ASSERT_FALSE(n.quota.month.resetKnown);  // 33 jours
+  TEST_ASSERT_NOT_NULL(strstr(n.diagnostic, "month.reset_in_s invalide"));
+}
+
+void test_invalid_counts_are_dropped_value_kept() {
+  const char *cases[] = {
+      "{\"quota\":{\"provider\":\"copilot\",\"month\":{\"used\":0.4,\"count\":10}}}",
+      "{\"quota\":{\"provider\":\"copilot\",\"month\":{\"used\":0.4,\"count\":10,\"limit\":0}}}",
+      "{\"quota\":{\"provider\":\"copilot\",\"month\":{\"used\":0.4,\"count\":-1,\"limit\":10}}}",
+      "{\"quota\":{\"provider\":\"copilot\",\"month\":{\"used\":0.4,\"count\":1.5,\"limit\":10}}}",
+      "{\"quota\":{\"provider\":\"copilot\",\"month\":{\"used\":0.4,\"count\":\"10\",\"limit\":10}}}",
+  };
+  for (const char *json : cases) {
+    Message m;
+    parse(json, m);
+    TEST_ASSERT_TRUE_MESSAGE(m.quota.month.known, json);
+    TEST_ASSERT_FALSE_MESSAGE(m.quota.month.countKnown, json);
+    TEST_ASSERT_NOT_NULL_MESSAGE(strstr(m.diagnostic, "month.count/limit invalides"), json);
+  }
+  // Sans valeur, les compteurs n'ont pas de sens : ignorés sans bruit.
+  Message n;
+  parse("{\"quota\":{\"provider\":\"copilot\",\"month\":{\"count\":10,\"limit\":20}}}", n);
+  TEST_ASSERT_FALSE(n.quota.month.known);
+  TEST_ASSERT_FALSE(n.quota.month.countKnown);
+}
+
+void test_heartbeat_names_its_provider() {
+  Message m;
+  parse("{\"provider\":\"copilot\",\"next_in_s\":300}", m);
+  TEST_ASSERT_TRUE(m.pendingValid);
+  TEST_ASSERT_EQUAL(Provider::Copilot, m.pendingProvider);
+  TEST_ASSERT_TRUE(m.nextKnown);
+  TEST_ASSERT_EQUAL_UINT32(300, m.nextInS);
+
+  Message n;  // sans provider : Claude, comme avant le protocole 5
+  parse("{\"next_in_s\":300}", n);
+  TEST_ASSERT_EQUAL(Provider::Claude, n.pendingProvider);
+
+  Message o;
+  TEST_ASSERT_EQUAL(ParseStatus::Ok, parse("{\"provider\":\"mistral\",\"next_in_s\":300}", o));
+  TEST_ASSERT_FALSE(o.pendingValid);
+  TEST_ASSERT_FALSE(o.nextKnown);
+  TEST_ASSERT_NOT_NULL(strstr(o.diagnostic, "provider inconnu"));
+}
+
 int main() {
   UNITY_BEGIN();
   RUN_TEST(test_line_is_returned_at_newline);
@@ -260,5 +341,10 @@ int main() {
   RUN_TEST(test_unknown_status_is_generic_unavailable);
   RUN_TEST(test_age_and_next_refresh);
   RUN_TEST(test_age_and_next_absent_or_invalid_stay_unknown);
+  RUN_TEST(test_copilot_month_with_counts);
+  RUN_TEST(test_windows_belong_to_their_provider);
+  RUN_TEST(test_monthly_reset_up_to_32_days);
+  RUN_TEST(test_invalid_counts_are_dropped_value_kept);
+  RUN_TEST(test_heartbeat_names_its_provider);
   return UNITY_END();
 }

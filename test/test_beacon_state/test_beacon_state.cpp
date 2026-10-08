@@ -141,9 +141,9 @@ void test_pending_measure_counts_down_and_follows_heartbeats() {
   BeaconState s;
   s.on_message(heartbeat_next(840), 1000);
   TEST_ASSERT_EQUAL(LinkStatus::WaitingData, s.link());
-  TEST_ASSERT_TRUE(s.pending().known);
-  TEST_ASSERT_EQUAL_UINT32(780, s.pending().next_in_s(61000));
-  TEST_ASSERT_EQUAL_UINT32(0, s.pending().next_in_s(900000));
+  TEST_ASSERT_TRUE(s.pending(Provider::Claude).known);
+  TEST_ASSERT_EQUAL_UINT32(780, s.pending(Provider::Claude).next_in_s(61000));
+  TEST_ASSERT_EQUAL_UINT32(0, s.pending(Provider::Claude).next_in_s(900000));
 
   // Battement recalculé par l'hôte, même échéance : écran inchangé.
   const uint32_t r = s.revision();
@@ -152,7 +152,7 @@ void test_pending_measure_counts_down_and_follows_heartbeats() {
 
   // Hôte qui ne dit plus rien (`{}`) : l'échéance est oubliée.
   s.on_message(heartbeat(), 21000);
-  TEST_ASSERT_FALSE(s.pending().known);
+  TEST_ASSERT_FALSE(s.pending(Provider::Claude).known);
   TEST_ASSERT_NOT_EQUAL(r, s.revision());
 }
 
@@ -160,7 +160,52 @@ void test_link_loss_forgets_pending_measure() {
   BeaconState s;
   s.on_message(heartbeat_next(840), 0);
   s.tick(kLinkTimeoutMs + 1);
-  TEST_ASSERT_FALSE(s.pending().known);
+  TEST_ASSERT_FALSE(s.pending(Provider::Claude).known);
+}
+
+// --- Plusieurs fournisseurs (#5) ------------------------------------------------
+
+static Message copilot_quota(float used) {
+  Message m;
+  m.hasQuota = true;
+  m.quota.provider = Provider::Copilot;
+  m.quota.month = {true, used, true, 86400, true, 10, 100};
+  return m;
+}
+
+void test_each_provider_keeps_its_own_snapshot() {
+  BeaconState s;
+  s.on_message(quota(0.5f, 600), 0);
+  s.on_message(copilot_quota(0.4f), 10);
+  TEST_ASSERT_TRUE(s.quotas(Provider::Claude).received);
+  TEST_ASSERT_TRUE(s.quotas(Provider::Claude).fiveHour.report.known);  // pas écrasé par Copilot
+  TEST_ASSERT_TRUE(s.quotas(Provider::Copilot).received);
+  TEST_ASSERT_EQUAL_UINT32(10, s.quotas(Provider::Copilot).month.report.count);
+
+  s.tick(10 + kLinkTimeoutMs + 1);  // perte de liaison : tout est oublié
+  TEST_ASSERT_FALSE(s.quotas(Provider::Claude).received);
+  TEST_ASSERT_FALSE(s.quotas(Provider::Copilot).received);
+}
+
+void test_pending_measure_is_per_provider() {
+  BeaconState s;
+  Message copilot = heartbeat_next(300);
+  copilot.pendingProvider = Provider::Copilot;
+  s.on_message(heartbeat_next(840), 0);
+  s.on_message(copilot, 0);
+  TEST_ASSERT_EQUAL_UINT32(840, s.pending(Provider::Claude).next_in_s(0));
+  TEST_ASSERT_EQUAL_UINT32(300, s.pending(Provider::Copilot).next_in_s(0));
+
+  // `{}` ne parle que de Claude : l'échéance de Copilot reste.
+  s.on_message(heartbeat(), 1000);
+  TEST_ASSERT_FALSE(s.pending(Provider::Claude).known);
+  TEST_ASSERT_TRUE(s.pending(Provider::Copilot).known);
+
+  // Fournisseur inconnu : le battement garde la liaison, sans rien changer.
+  Message unknown = heartbeat();
+  unknown.pendingValid = false;
+  s.on_message(unknown, 2000);
+  TEST_ASSERT_TRUE(s.pending(Provider::Copilot).known);
 }
 
 // --- Révision ----------------------------------------------------------------
@@ -190,6 +235,8 @@ int main() {
   RUN_TEST(test_test_flag_follows_latest_snapshot);
   RUN_TEST(test_pending_measure_counts_down_and_follows_heartbeats);
   RUN_TEST(test_link_loss_forgets_pending_measure);
+  RUN_TEST(test_each_provider_keeps_its_own_snapshot);
+  RUN_TEST(test_pending_measure_is_per_provider);
   RUN_TEST(test_revision_changes_only_on_visible_change);
   return UNITY_END();
 }

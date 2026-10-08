@@ -15,12 +15,15 @@ type rawSnapshot struct {
 	AcquiredAt *string         `json:"acquired_at"`
 	FiveHour   json.RawMessage `json:"five_hour"`
 	SevenDay   json.RawMessage `json:"seven_day"`
+	Month      json.RawMessage `json:"month"`
 }
 
 type rawWindow struct {
 	Used     json.RawMessage `json:"used"`
 	ResetsAt json.RawMessage `json:"resets_at"`
 	ResetInS json.RawMessage `json:"reset_in_s"`
+	Count    json.RawMessage `json:"count"`
+	Limit    json.RawMessage `json:"limit"`
 }
 
 // ParseTest lit un instantané d'essai reçu par l'API de test (format :
@@ -44,8 +47,8 @@ func ParseTest(data []byte, receivedAt time.Time) (snap *Snapshot, warnings []st
 	if raw.Provider == nil {
 		return nil, nil, errors.New("champ provider manquant")
 	}
-	if *raw.Provider != Provider {
-		return nil, nil, fmt.Errorf("fournisseur %q non pris en charge (seul %q l'est)", *raw.Provider, Provider)
+	if *raw.Provider != Claude && *raw.Provider != Copilot {
+		return nil, nil, fmt.Errorf("fournisseur %q non pris en charge (%q ou %q)", *raw.Provider, Claude, Copilot)
 	}
 	snap = &Snapshot{Provider: *raw.Provider, Test: true, AcquiredAt: receivedAt}
 
@@ -60,8 +63,19 @@ func ParseTest(data []byte, receivedAt time.Time) (snap *Snapshot, warnings []st
 		warnings = append(warnings, "test: false ignoré : l'API de test n'envoie que des données de test")
 	}
 
-	snap.FiveHour, warnings = parseWindow("five_hour", raw.FiveHour, snap.AcquiredAt, warnings)
-	snap.SevenDay, warnings = parseWindow("seven_day", raw.SevenDay, snap.AcquiredAt, warnings)
+	// Chaque fournisseur a ses fenêtres ; celles d'un autre sont signalées.
+	if *raw.Provider == Claude {
+		snap.FiveHour, warnings = parseWindow("five_hour", raw.FiveHour, snap.AcquiredAt, warnings)
+		snap.SevenDay, warnings = parseWindow("seven_day", raw.SevenDay, snap.AcquiredAt, warnings)
+		if !isAbsent(raw.Month) {
+			warnings = append(warnings, "month ignorée : fenêtre de Copilot")
+		}
+	} else {
+		snap.Month, warnings = parseWindow("month", raw.Month, snap.AcquiredAt, warnings)
+		if !isAbsent(raw.FiveHour) || !isAbsent(raw.SevenDay) {
+			warnings = append(warnings, "five_hour et seven_day ignorées : fenêtres de Claude")
+		}
+	}
 	return snap, warnings, nil
 }
 
@@ -82,6 +96,7 @@ func parseWindow(key string, data json.RawMessage, acquiredAt time.Time, warning
 		return nil, append(warnings, key+".used invalide (nombre >= 0 attendu) : donnée absente")
 	}
 
+	w.Count, warnings = parseCount(key, raw.Count, raw.Limit, warnings)
 	switch {
 	case !isAbsent(raw.ResetsAt):
 		var text string
@@ -106,6 +121,19 @@ func parseWindow(key string, data json.RawMessage, acquiredAt time.Time, warning
 	return &w, warnings
 }
 
+// parseCount : `count` et `limit` vont ensemble, entiers, avec une limite
+// non nulle. Invalides, ils sont ignorés sans faire perdre la valeur.
+func parseCount(key string, count, limit json.RawMessage, warnings []string) (*Count, []string) {
+	if isAbsent(count) && isAbsent(limit) {
+		return nil, warnings
+	}
+	var c Count
+	if json.Unmarshal(count, &c.Used) != nil || json.Unmarshal(limit, &c.Limit) != nil || c.Used < 0 || c.Limit <= 0 {
+		return nil, append(warnings, key+".count/limit invalides (entiers, limit > 0 attendus) : compteur ignoré")
+	}
+	return &c, warnings
+}
+
 // isAbsent : clé absente ou valeur null.
 func isAbsent(data json.RawMessage) bool {
 	return len(data) == 0 || string(data) == "null"
@@ -117,6 +145,8 @@ func (s *Snapshot) MarshalJSON() ([]byte, error) {
 	type window struct {
 		Used     float64 `json:"used"`
 		ResetsAt *string `json:"resets_at,omitempty"`
+		Count    *int64  `json:"count,omitempty"`
+		Limit    *int64  `json:"limit,omitempty"`
 	}
 	conv := func(w *Window) *window {
 		if w == nil {
@@ -127,13 +157,27 @@ func (s *Snapshot) MarshalJSON() ([]byte, error) {
 			text := w.ResetsAt.Format(time.RFC3339)
 			out.ResetsAt = &text
 		}
+		if w.Count != nil {
+			out.Count, out.Limit = &w.Count.Used, &w.Count.Limit
+		}
 		return out
 	}
+	type header struct {
+		Provider   string `json:"provider"`
+		Test       bool   `json:"test"`
+		AcquiredAt string `json:"acquired_at"`
+	}
+	h := header{s.Provider, s.Test, s.AcquiredAt.Format(time.RFC3339)}
+	// Les fenêtres du fournisseur seulement, à null quand elles manquent.
+	if s.Provider == Copilot {
+		return json.Marshal(struct {
+			header
+			Month *window `json:"month"`
+		}{h, conv(s.Month)})
+	}
 	return json.Marshal(struct {
-		Provider   string  `json:"provider"`
-		Test       bool    `json:"test"`
-		AcquiredAt string  `json:"acquired_at"`
-		FiveHour   *window `json:"five_hour"`
-		SevenDay   *window `json:"seven_day"`
-	}{s.Provider, s.Test, s.AcquiredAt.Format(time.RFC3339), conv(s.FiveHour), conv(s.SevenDay)})
+		header
+		FiveHour *window `json:"five_hour"`
+		SevenDay *window `json:"seven_day"`
+	}{h, conv(s.FiveHour), conv(s.SevenDay)})
 }

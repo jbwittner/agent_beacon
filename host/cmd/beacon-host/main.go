@@ -1,16 +1,16 @@
-// beacon-host : programme du PC qui alimente le Beacon par USB (#13, #14).
+// beacon-host : programme du PC qui alimente le Beacon par USB (#13, #14, #5).
 //
-// Il mesure les quotas Claude (#14) et les envoie au Beacon selon le protocole
-// série v3 :
-// un message au moins toutes les 10 s, recalculé à chaque fois, renvoyé dès
-// que la carte redémarre, et repris automatiquement après un débranchement.
+// Il mesure les quotas Claude (#14) et les crédits Copilot (#5) et les envoie
+// au Beacon selon le protocole série v5 : une ligne par fournisseur, au moins
+// toutes les 10 s, recalculée à chaque fois, renvoyée dès que la carte
+// redémarre, et reprise automatiquement après un débranchement.
 // Documentation : docs/hote.md.
 //
-// Les quotas réels sont lus chez Anthropic avec le jeton de Claude Code (lu
-// en lecture seule). L'API de test, ouverte à la demande, les remplace par des
-// quotas d'essai :
+// Les quotas réels sont lus chez Anthropic avec le jeton de Claude Code, et
+// chez GitHub avec le jeton Copilot d'OpenCode (lus en lecture seule). L'API
+// de test, ouverte à la demande, les remplace par des quotas d'essai :
 //
-//	beacon-host                          quotas réels, une mesure toutes les 10 min
+//	beacon-host                          quotas réels : Claude toutes les 10 min, Copilot toutes les 2 min
 //	beacon-host -test-api                quotas d'essai par l'API de test sur 127.0.0.1:7341
 //	beacon-host -port -                  lignes sur la sortie standard, sans carte
 package main
@@ -32,8 +32,11 @@ import (
 
 	"forgejo.wittner.tech/jbwittner/agent_beacon/host/internal/api"
 	"forgejo.wittner.tech/jbwittner/agent_beacon/host/internal/claude"
+	"forgejo.wittner.tech/jbwittner/agent_beacon/host/internal/copilot"
 	"forgejo.wittner.tech/jbwittner/agent_beacon/host/internal/feed"
 	"forgejo.wittner.tech/jbwittner/agent_beacon/host/internal/link"
+	"forgejo.wittner.tech/jbwittner/agent_beacon/host/internal/poll"
+	"forgejo.wittner.tech/jbwittner/agent_beacon/host/internal/quota"
 	"forgejo.wittner.tech/jbwittner/agent_beacon/host/internal/serialport"
 	"forgejo.wittner.tech/jbwittner/agent_beacon/host/internal/single"
 )
@@ -44,7 +47,7 @@ import (
 // pourcentages bougeant lentement.
 const DefaultMaxAge = 24 * time.Hour
 
-// minInterval : l'endpoint des quotas renvoie des 429 persistants quand on
+// minInterval : l'endpoint des quotas Claude renvoie des 429 persistants quand on
 // l'interroge trop souvent ; en dessous d'une minute, c'est assuré.
 const minInterval = time.Minute
 
@@ -64,7 +67,8 @@ func run(args []string) error {
 	testAPI := flags.Bool("test-api", false, "ouvre l'API de test (quotas d'essai, état de la liaison) à la place des quotas réels ; fermée par défaut")
 	testAPIAddr := flags.String("test-api-addr", api.DefaultAddr, "adresse d'écoute de l'API de test (boucle locale uniquement)")
 	portPath := flags.String("port", "", "port série du Beacon (détecté si absent), ou - pour la sortie standard")
-	interval := flags.Duration("interval", claude.DefaultInterval, "intervalle entre deux mesures des quotas Claude")
+	interval := flags.Duration("interval", poll.DefaultInterval, "intervalle entre deux mesures des quotas Claude")
+	copilotInterval := flags.Duration("copilot-interval", copilot.DefaultInterval, "intervalle entre deux mesures des crédits Copilot")
 	maxAge := flags.Duration("max-age", DefaultMaxAge, "âge au-delà duquel une mesure n'est plus envoyée (fenêtres absentes)")
 	heartbeat := flags.Duration("heartbeat", link.Defaults.Heartbeat, "intervalle maximal entre deux émissions (le Beacon coupe après 30 s)")
 	verbose := flags.Bool("v", false, "journalise chaque ligne envoyée et reçue")
@@ -84,11 +88,13 @@ func run(args []string) error {
 	if *maxAge <= 0 {
 		return fmt.Errorf("-max-age %s : doit être positif", *maxAge)
 	}
-	if *interval < minInterval {
-		return fmt.Errorf("-interval %s : au moins %s", *interval, minInterval)
-	}
-	if !*testAPI && *maxAge <= *interval {
-		return fmt.Errorf("-max-age %s : doit dépasser -interval %s, sinon chaque mesure serait envoyée comme périmée", *maxAge, *interval)
+	for name, value := range map[string]time.Duration{"-interval": *interval, "-copilot-interval": *copilotInterval} {
+		if value < minInterval {
+			return fmt.Errorf("%s %s : au moins %s", name, value, minInterval)
+		}
+		if !*testAPI && *maxAge <= value {
+			return fmt.Errorf("-max-age %s : doit dépasser %s %s, sinon chaque mesure serait envoyée comme périmée", *maxAge, name, value)
+		}
 	}
 
 	if *check {
@@ -116,38 +122,63 @@ func run(args []string) error {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 
-	// Une seule source à la fois : quotas réels, ou quotas d'essai de l'API
-	// de test. Ne jamais mélanger les deux garde l'essai distinct du réel.
+	// Une seule source par fournisseur : quotas réels, ou quotas d'essai de
+	// l'API de test. Ne jamais mélanger les deux garde l'essai distinct du réel.
 	monitor := &link.Monitor{}
-	var quotas feed.Source
-	var name, source string
+	var feeds feed.Group
 	if *testAPI {
-		store := &api.Store{}
-		server := &api.Server{Store: store, Monitor: monitor, MaxAge: *maxAge, Log: logger, Now: time.Now}
+		stores := api.NewStores()
+		server := &api.Server{Stores: stores, Monitor: monitor, MaxAge: *maxAge, Log: logger, Now: time.Now}
 		if err := serve(ctx, *testAPIAddr, server.Handler(), logger); err != nil {
 			return err
 		}
-		quotas, name, source = store, "API de test", "API de test http://"+*testAPIAddr
+		feeds = feed.Group{
+			feed.New(stores[quota.Claude], quota.Claude, "Claude (API de test)", *maxAge, logger),
+			feed.New(stores[quota.Copilot], quota.Copilot, "Copilot (API de test)", *maxAge, logger),
+		}
+		logger.Printf("source : API de test http://%s", *testAPIAddr)
 	} else {
-		credentials, err := claude.DefaultStore()
+		claudeStore, err := claude.DefaultStore()
 		if err != nil {
 			return err
 		}
-		statePath, err := claude.DefaultStatePath()
+		copilotStore, err := copilot.DefaultStore()
 		if err != nil {
 			return err
 		}
-		measured := &claude.Source{Store: credentials, Client: claude.NewClient(nil), Interval: *interval, Now: time.Now, StatePath: statePath}
-		go measured.Run(ctx)
-		quotas, name = measured, "Claude"
-		source = fmt.Sprintf("quotas Claude (%s, jeton : %s) toutes les %s", claude.UsageURL, credentials.Describe(), *interval)
+		claudeSource, err := measured(quota.Claude, &claude.Meter{Store: claudeStore, Client: claude.NewClient(nil), Now: time.Now}, *interval)
+		if err != nil {
+			return err
+		}
+		copilotSource, err := measured(quota.Copilot, &copilot.Meter{Store: copilotStore, Client: copilot.NewClient(nil), Now: time.Now}, *copilotInterval)
+		if err != nil {
+			return err
+		}
+		go claudeSource.Run(ctx)
+		go copilotSource.Run(ctx)
+		feeds = feed.Group{
+			feed.New(claudeSource, quota.Claude, "Claude", *maxAge, logger),
+			feed.New(copilotSource, quota.Copilot, "Copilot", *maxAge, logger),
+		}
+		logger.Printf("source : quotas Claude (%s, jeton : %s) toutes les %s", claude.UsageURL, claudeStore.Describe(), *interval)
+		logger.Printf("source : crédits Copilot (%s, jeton : %s) toutes les %s", copilot.UserURL, copilotStore.Describe(), *copilotInterval)
 	}
-	logger.Printf("source : %s ; mesure périmée après %s ; émission toutes les %s", source, *maxAge, *heartbeat)
+	logger.Printf("mesure périmée après %s ; émission toutes les %s", *maxAge, *heartbeat)
 
 	err = link.Run(ctx, link.Config{Heartbeat: *heartbeat, Verbose: *verbose, Log: logger, Monitor: monitor},
-		opener(*portPath, logger), feed.New(quotas, name, *maxAge, logger))
+		opener(*portPath, logger), feeds)
 	logger.Print("arrêt")
 	return err
+}
+
+// measured prépare la planification des mesures réelles d'un fournisseur,
+// avec son état gardé dans le dossier de cache.
+func measured(provider string, meter poll.Meter, interval time.Duration) (*poll.Source, error) {
+	statePath, err := poll.DefaultStatePath(provider)
+	if err != nil {
+		return nil, err
+	}
+	return &poll.Source{Meter: meter, Provider: provider, Interval: interval, Now: time.Now, StatePath: statePath}, nil
 }
 
 // serve ouvre l'API de test sur la boucle locale, jusqu'à l'annulation de ctx.
@@ -226,10 +257,10 @@ func (s *stdout) Close() error {
 func usage(w io.Writer, flags *flag.FlagSet) {
 	fmt.Fprint(w, `Usage : beacon-host [options]
 
-Alimente le Beacon par USB (protocole série v4). Tourne jusqu'à Ctrl-C ;
+Alimente le Beacon par USB (protocole série v5). Tourne jusqu'à Ctrl-C ;
 reprend seul après un débranchement. Mesure les quotas Claude avec le jeton
-de Claude Code (lu, jamais modifié) ; -test-api les remplace par des quotas
-d'essai.
+de Claude Code et les crédits Copilot avec le jeton d'OpenCode (lus, jamais
+modifiés) ; -test-api les remplace par des quotas d'essai.
 
 Options :
 `)

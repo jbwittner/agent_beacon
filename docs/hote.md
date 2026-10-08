@@ -12,15 +12,23 @@ Beacon par USB. Il implémente deux lots de
   **mesurer les quotas réels de Claude**, chez Anthropic, avec le jeton de
   Claude Code.
 
+Il mesure aussi les **crédits premium de GitHub Copilot**
+([#5](https://forgejo.wittner.tech/jbwittner/agent_beacon/issues/5)), chez
+GitHub, avec le jeton Copilot d'OpenCode. Chaque fournisseur a sa source, sa
+planification et sa ligne : le Beacon les reçoit tous, et l'utilisateur passe
+de l'un à l'autre en touchant l'écran.
+
 Pour les essais, une **API de test** locale, fermée par défaut, remplace les
 quotas réels par des quotas d'essai.
 
 ```
                        ┌───────────────────── beacon-host ─────────────────────┐
  Anthropic ◀───GET──── │ source Claude ──┐                                     │
- (jeton Claude Code)   │ (10 min, ±10 %) ├─▶ instantané ─▶ protocole v4 ──────▶│──USB──▶ Beacon
- Bruno, curl ──PUT───▶ │ API de test ────┘   heures        recalculé,          │
- (-test-api seulement) │ (127.0.0.1)         absolues      toutes les 10 s     │
+ (jeton Claude Code)   │ (10 min, ±10 %) │                                     │
+ GitHub ◀──────GET──── │ source Copilot ─┼─▶ instantanés ─▶ protocole v5 ─────▶│──USB──▶ Beacon
+ (jeton d'OpenCode)    │ (2 min, ±10 %)  │   heures         une ligne par      │
+ Bruno, curl ──PUT───▶ │ API de test ────┘   absolues       fournisseur,       │
+ (-test-api seulement) │ (127.0.0.1)                        toutes les 10 s    │
                        └───────────────────────────────────────────────────────┘
 ```
 
@@ -29,7 +37,7 @@ quotas réels par des quotas d'essai.
 Prérequis : Go 1.27 ou plus (voir le [README](../README.md#prérequis)).
 
 ```bash
-./dev.sh host                 # quotas réels de Claude, une mesure toutes les 10 min
+./dev.sh host                 # quotas réels : Claude toutes les 10 min, Copilot toutes les 2 min
 ./dev.sh host -test-api       # quotas d'essai par l'API de test sur http://127.0.0.1:7341
 ```
 
@@ -92,6 +100,7 @@ le Beacon affiche « En attente de données ».
 | `-test-api` | fermée | ouvre l'API de test, **à la place** des quotas réels |
 | `-test-api-addr <hôte:port>` | `127.0.0.1:7341` | adresse de l'API ; boucle locale obligatoire |
 | `-interval <durée>` | `10m` | intervalle entre deux requêtes chez Anthropic (±10 %) ; au moins `1m` |
+| `-copilot-interval <durée>` | `2m` | intervalle entre deux requêtes chez GitHub (±10 %) ; au moins `1m` |
 | `-port <chemin>` | détecté | port série du Beacon ; `-` = sortie standard (voir plus bas) |
 | `-max-age <durée>` | `24h` | au-delà, la mesure n'est plus envoyée (fenêtres absentes) ; en deçà, elle part avec son âge ; doit dépasser `-interval` |
 | `-heartbeat <durée>` | `10s` | intervalle maximal entre deux émissions ; doit rester sous 30 s |
@@ -134,7 +143,7 @@ L'endpoint renvoie des **429 persistants** quand on l'interroge trop souvent
 | Après un 429 | `Retry-After` s'il est non nul (une valeur nulle est ignorée) ; sinon 20 min, puis 30 min (plafond), ±10 % ; retour à l'intervalle après un succès |
 | Jeton expiré ou introuvable | stockage relu chaque minute, **sans** requête chez Anthropic : reprise rapide après le renouvellement par Claude Code |
 | Échéance | en heure murale, vérifiée toutes les 5 s : après une veille, la mesure due part dans les 5 s du réveil, et aucune requête ne part avant l'échéance |
-| Redémarrage | échéance, backoff et dernière mesure gardés dans `~/Library/Caches/agent-beacon/claude-state.json` (`~/.cache/…` sous Linux) : une mise à jour ou un redémarrage ne fait pas de requête en plus, et le Beacon retrouve tout de suite la dernière valeur avec son âge |
+| Redémarrage | échéance, backoff et dernière mesure gardés dans `~/Library/Caches/agent-beacon/claude-state.json` (`copilot-state.json` pour Copilot ; `~/.cache/…` sous Linux) : une mise à jour ou un redémarrage ne fait pas de requête en plus, et le Beacon retrouve tout de suite la dernière valeur avec son âge |
 
 Le Beacon affiche l'échéance (minuteur en bas d'écran) : un ralentissement
 dû aux 429 se voit. L'âge d'une mesure est compté en heure murale, veille
@@ -213,7 +222,7 @@ dernière mesure est récente. Voir [protocole.md](protocole.md) (`status`).
 
 ### Sécurité
 
-- Le jeton ne vit qu'en mémoire (`claude.Source`) : jamais copié sur disque,
+- Le jeton ne vit qu'en mémoire (`claude.Meter`) : jamais copié sur disque,
   jamais journalisé, jamais envoyé au Beacon, jamais rendu par l'API de test.
 - Il ne part que dans l'en-tête `Authorization`, vers
   `https://api.anthropic.com` : TLS vérifié (transport par défaut de Go),
@@ -229,13 +238,78 @@ dernière mesure est récente. Voir [protocole.md](protocole.md) (`status`).
 ### Logs
 
 ```
-beacon-host 2026/10/08 14:00:00 source : quotas Claude (https://api.anthropic.com/api/oauth/usage, jeton : trousseau macOS (« Claude Code-credentials »)) toutes les 10m0s ; mesure périmée après 24h0m0s ; émission toutes les 10s
+beacon-host 2026/10/08 14:00:00 source : quotas Claude (https://api.anthropic.com/api/oauth/usage, jeton : trousseau macOS (« Claude Code-credentials »)) toutes les 10m0s
+beacon-host 2026/10/08 14:00:00 source : crédits Copilot (https://api.github.com/copilot_internal/user, jeton : fichier /Users/jb/.local/share/opencode/auth.json) toutes les 2m0s
+beacon-host 2026/10/08 14:00:00 mesure périmée après 24h0m0s ; émission toutes les 10s
 beacon-host 2026/10/08 14:00:01 Claude : nouvel instantané, mesuré le 2026-10-08 14:00:01, 5 h used=0.03 reset 2026-10-08 16:59, 7 jours used=0.06 reset 2026-10-13 09:00
-beacon-host 2026/10/08 14:00:01 mesure à jour : quotas transmis
+beacon-host 2026/10/08 14:00:01 Claude : mesure à jour, quotas transmis
+beacon-host 2026/10/08 14:00:01 Copilot : nouvel instantané, mesuré le 2026-10-08 14:00:01, mois used=0.3963333333333333 (2378/6000) reset 2026-11-01 01:00
+beacon-host 2026/10/08 14:00:01 Copilot : mesure à jour, quotas transmis
 beacon-host 2026/10/08 18:02:00 Claude : jeton Claude Code expiré : ouvrir Claude Code pour le renouveler
-beacon-host 2026/10/08 18:02:00 quotas illisibles (token_expired) : état dédié transmis au Beacon
+beacon-host 2026/10/08 18:02:00 Claude : quotas illisibles (token_expired), état dédié transmis au Beacon
 beacon-host 2026/10/08 18:40:00 Claude : récupération rétablie
 ```
+
+## Crédits Copilot
+
+Source (#5) : l'endpoint qu'interrogent les extensions Copilot pour afficher
+les quotas.
+
+```
+GET https://api.github.com/copilot_internal/user
+Authorization: token <jeton GitHub de Copilot, lu dans OpenCode>
+User-Agent: beacon-host (agent_beacon)
+```
+
+Il **n'est pas documenté** par GitHub : son format peut changer. GitHub
+accepte le User-Agent propre à `beacon-host` : pas besoin de se faire passer
+pour une extension Copilot. Même planification que Claude (voir
+[Cadence](#cadence)), mais toutes les **2 min** (`-copilot-interval`, décision
+JB) : les crédits bougent à chaque requête premium, et l'endpoint de GitHub
+supporte ce rythme. Jitter et backoff sur 429 identiques — GitHub signale
+aussi ses limites par un 403 avec `Retry-After` ou `X-RateLimit-Remaining: 0`.
+
+### Ce qui est retenu de la réponse de GitHub
+
+Seul `quota_snapshots.premium_interactions` est lu : en offre Business,
+complétions et chat sont illimités, seules les requêtes premium sont
+comptées. Le reste de la réponse (login, organisations…) n'est jamais lu.
+
+| Réponse | Instantané | Remarque |
+|---|---|---|
+| `entitlement` | `Month.Count.Limit` | crédits inclus dans le mois |
+| `entitlement − remaining + overage_count` | `Month.Count.Used` | crédits consommés, dépassement compris |
+| consommés / inclus | `Month.Used` | `2371 / 6000` → `0.395` ; dépasse 1 en dépassement |
+| `quota_reset_date_utc` | heure absolue du reset | sinon `quota_reset_date` (jour), à minuit UTC |
+
+- Sans `entitlement`/`remaining` mais avec `percent_remaining` : part
+  utilisée = 1 − pourcentage / 100, sans compteur ; signalé.
+- `premium_interactions` absent, illimité ou sans valeur : fenêtre absente
+  (grisée), signalée. Jamais 0 %.
+- Date de reset absente ou illisible : reset inconnu, signalé.
+
+### Jeton Copilot d'OpenCode
+
+Lu dans le fichier d'identifiants d'OpenCode, **en lecture seule** :
+`$XDG_DATA_HOME/opencode/auth.json`, sinon `~/.local/share/opencode/auth.json`
+(macOS compris) ; permissions attendues `0600`, signalées sinon. Champ lu :
+`github-copilot.refresh`, le jeton OAuth GitHub (durable) qu'OpenCode a obtenu
+pour Copilot ; `access` (jeton Copilot de courte durée) n'est jamais copié.
+
+| Cas | Beacon (écran Copilot) | Ligne envoyée |
+|---|---|---|
+| fichier absent, sans `github-copilot` | « Copilot introuvable — Connecte-toi dans OpenCode » | `status: no_credentials` (fichier relu chaque minute, sans requête) |
+| fichier illisible, sans `refresh` | idem | idem |
+| 401 | relecture du fichier puis **un seul** nouvel essai ; second 401 : « Accès Copilot refusé — Reconnecte OpenCode » | `status: auth_refused` |
+| 403, 404 (compte sans Copilot) | « Accès Copilot refusé — Reconnecte OpenCode » | `status: auth_refused` |
+| réseau, 5xx, 429 | dernière mesure gardée, grisée avec son âge | dernière mesure avec `age_s` |
+
+Après un refus, le fichier est relu à la mesure suivante : une reconnexion
+dans OpenCode suffit. Mêmes règles de sécurité que pour Claude : jeton en
+mémoire seulement (`copilot.Meter`), envoyé seulement à
+`https://api.github.com` (TLS vérifié, redirections refusées), jamais
+journalisé ni repris dans une erreur, aucune écriture dans le stockage
+d'OpenCode.
 
 Chaque erreur n'est journalisée qu'une fois tant qu'elle se répète.
 
@@ -247,8 +321,8 @@ sources ne sont jamais mélangées.
 
 | Requête | Effet |
 |---|---|
-| `PUT /v1/quota` | dépose un instantané d'essai ; il part vers le Beacon dans la seconde |
-| `GET /v1/status` | état de la liaison et de l'instantané courant |
+| `PUT /v1/quota` | dépose un instantané d'essai d'un fournisseur ; il part vers le Beacon dans la seconde |
+| `GET /v1/status` | état de la liaison et de l'instantané courant de chaque fournisseur |
 
 ```bash
 curl -X PUT http://127.0.0.1:7341/v1/quota \
@@ -275,7 +349,7 @@ pour le parcours réel.
 
 ### `PUT /v1/quota`
 
-Le corps est un instantané complet des quotas Claude :
+Le corps est un instantané complet des quotas d'un fournisseur, Claude :
 
 ```json
 {
@@ -286,14 +360,25 @@ Le corps est un instantané complet des quotas Claude :
 }
 ```
 
+ou Copilot :
+
+```json
+{
+  "provider": "copilot",
+  "month": {"used": 0.3952, "reset_in_s": 2073600, "count": 2371, "limit": 6000}
+}
+```
+
 | Champ | Type | Obligatoire | Sens |
 |---|---|---|---|
-| `provider` | chaîne | oui | seule valeur acceptée : `"claude"` |
+| `provider` | chaîne | oui | `"claude"` ou `"copilot"` ; chacun a son instantané |
 | `acquired_at` | date RFC 3339 | non (réception) | **moment de la mesure** ; une date ancienne permet d'essayer la péremption |
 | `five_hour`, `seven_day` | objet ou `null` | non | fenêtres 5 heures et 7 jours ; absente ou `null` = inconnue |
+| `month` | objet ou `null` | non | Copilot : crédits du mois ; absente ou `null` = inconnue |
 | `….used` | nombre ≥ 0 | oui dans une fenêtre | part utilisée : `0.62` = 62 %, peut dépasser 1 |
 | `….resets_at` | date RFC 3339 | non | heure **absolue** du reset |
 | `….reset_in_s` | nombre ≥ 0 | non | ou : secondes entre `acquired_at` et le reset |
+| `….count`, `….limit` | entiers | non | crédits consommés et inclus (`limit` > 0), les deux ensemble |
 | `test` | | | ignoré : toujours vrai |
 
 Les clés inconnues sont ignorées.
@@ -313,8 +398,9 @@ Réponse `200` :
   `-max-age` ;
 - `warnings` : ce qui a été ignoré (voir plus bas).
 
-Chaque `PUT` **remplace** l'instantané précédent. S'il en arrive plusieurs
-dans la même seconde, seul le dernier part : c'est l'état courant qui compte.
+Chaque `PUT` **remplace** l'instantané précédent du même fournisseur. S'il
+en arrive plusieurs dans la même seconde, seul le dernier part : c'est l'état
+courant qui compte.
 
 Erreurs : `400` (`{"error": "…"}`) si l'instantané est inutilisable, `413` si
 le corps dépasse 4 Ko, `405` pour une autre méthode, `403` si le `Host` n'est
@@ -328,6 +414,8 @@ pas local. Une requête refusée ne change rien : l'instantané précédent rest
 | fenêtre qui n'est pas un objet, sans `used`, `used` négatif ou non numérique | **cette fenêtre** est envoyée absente (`null`), l'autre est gardée ; avertissement |
 | `resets_at` / `reset_in_s` illisible ou négatif | valeur gardée, reset envoyé inconnu ; avertissement |
 | `resets_at` et `reset_in_s` tous deux présents | `resets_at` l'emporte ; avertissement |
+| `count`/`limit` invalides ou seuls | valeur gardée, compteur ignoré ; avertissement |
+| fenêtre d'un autre fournisseur (`month` pour Claude…) | ignorée ; avertissement |
 | `test: false` | ignoré ; avertissement |
 
 Rien n'est inventé : une valeur invalide n'est jamais remplacée par 0 ni par
@@ -341,17 +429,24 @@ une valeur par défaut. Les avertissements sont rendus dans la réponse et
   "link": {
     "connected": true,
     "port": "/dev/cu.usbmodem1101",
-    "board": "# pret (protocole 4, firmware 46783bf4)",
+    "board": "# pret (protocole 5, firmware 46783bf4)",
     "last_line": "{\"quota\":{…}}",
     "last_sent_at": "2026-10-08T14:00:10+02:00",
     "acks": 12,
     "last_log": "# partiellement ignore : …"
   },
-  "quota": {
-    "state": "fresh",
-    "age_s": 10,
-    "snapshot": {"provider": "claude", "test": true, "acquired_at": "…", "five_hour": {…}, "seven_day": null},
-    "next_line": "{\"quota\":{…}}"
+  "quotas": {
+    "claude": {
+      "state": "fresh",
+      "age_s": 10,
+      "snapshot": {"provider": "claude", "test": true, "acquired_at": "…", "five_hour": {…}, "seven_day": null},
+      "next_line": "{\"quota\":{…}}"
+    },
+    "copilot": {
+      "state": "none",
+      "snapshot": null,
+      "next_line": "{\"provider\":\"copilot\"}"
+    }
   }
 }
 ```
@@ -363,9 +458,9 @@ une valeur par défaut. Les avertissements sont rendus dans la réponse et
 | `link.last_line`, `link.last_sent_at` | dernière ligne envoyée |
 | `link.acks` | `# ok` reçus depuis l'ouverture du port : la carte a compris les messages |
 | `link.last_log` | dernier autre log de la carte |
-| `quota.state` | `none` (rien déposé : battements seuls), `fresh`, `stale` |
-| `quota.snapshot` | instantané courant, heures absolues |
-| `quota.next_line` | ligne qui partirait maintenant |
+| `quotas.<fournisseur>.state` | `none` (rien déposé : battements seuls), `fresh`, `stale` |
+| `quotas.<fournisseur>.snapshot` | instantané courant, heures absolues |
+| `quotas.<fournisseur>.next_line` | ligne qui partirait maintenant |
 
 ### Collection Bruno
 
@@ -382,6 +477,7 @@ requête par cas, avec ses assertions.
 | Mesure périmée | `acquired_at` ancien : fenêtres envoyées absentes |
 | Fenêtre invalide | `used` négatif : cette fenêtre seule devient absente |
 | Requête refusée | fournisseur inconnu : `400` |
+| Copilot | crédits du mois avec leur compte |
 
 - Dans l'application Bruno : ouvrir le dossier `host/bruno`, choisir
   l'environnement `local`, lancer `beacon-host -test-api`, puis envoyer les
@@ -392,12 +488,14 @@ requête par cas, avec ses assertions.
 
 ## Ce qui est émis
 
-Toutes les lignes suivent le [protocole v4](protocole.md).
+Toutes les lignes suivent le [protocole v5](protocole.md). À chaque émission
+part une ligne par fournisseur, Claude puis Copilot ; le tableau montre celles
+de Claude, Copilot suit les mêmes règles avec sa fenêtre `month`.
 
 | Situation | Ligne envoyée | Écran du Beacon |
 |---|---|---|
-| aucune mesure, rien de prévu (rien déposé dans l'API de test) | `{}` (battement) | « En attente de données » |
-| aucune mesure, une prévue (premier lancement, backoff après un 429, dernière mesure perdue) | `{"next_in_s":840}` (battement avec l'échéance) | « En attente de données — Mesure dans 14 min » |
+| aucune mesure, rien de prévu (rien déposé dans l'API de test) | `{"provider":"claude"}` (battement) | « En attente de données » |
+| aucune mesure, une prévue (premier lancement, backoff après un 429, dernière mesure perdue) | `{"provider":"claude","next_in_s":840}` (battement avec l'échéance) | « En attente de données — Mesure dans 14 min » |
 | mesure plus récente que `-max-age` (24 h) | `{"quota":{…}}` avec les valeurs, `reset_in_s`, `age_s` et `next_in_s` recalculés | quotas et minuteur ; au-delà de 20 min, valeurs grisées avec leur âge |
 | mesure plus vieille que `-max-age` | `{"quota":{"provider":"claude","test":…,"five_hour":null,"seven_day":null}}` | deux fenêtres grisées « donnée absente » |
 | quotas illisibles (jeton expiré, refusé, identifiants absents) | `{"quota":{"provider":"claude","test":false,"status":"…","five_hour":null,"seven_day":null}}` | état dédié (« En veille »…) |
@@ -417,7 +515,7 @@ Détails :
   est un instantané complet, et omettre une fenêtre connue l'effacerait.
 - **`reset_in_s`** est arrondi vers le bas (le reset n'est jamais annoncé
   plus tard que prévu) ; un reset passé part à `0` (le Beacon grise la
-  fenêtre, « reset atteint ») ; un reset à plus de 30 jours, que le Beacon
+  fenêtre, « reset atteint ») ; un reset à plus de 32 jours, que le Beacon
   rejetterait, part inconnu.
 - **Les valeurs `used` ne sont pas transformées** : `0.62` reçu, `0.62` envoyé.
 - **`age_s` et `next_in_s`** sont arrondis vers le bas, jamais négatifs ;
@@ -459,7 +557,7 @@ Les logs de `beacon-host` vont sur la sortie d'erreur, horodatés :
 beacon-host 2026/10/08 14:00:00 API de test ouverte : http://127.0.0.1:7341 (PUT /v1/quota, GET /v1/status)
 beacon-host 2026/10/08 14:00:00 source : API de test http://127.0.0.1:7341 ; mesure périmée après 5m0s ; émission toutes les 10s
 beacon-host 2026/10/08 14:00:00 liaison ouverte : /dev/cu.usbmodem1101
-beacon-host 2026/10/08 14:00:01 < # pret (protocole 4, firmware 46783bf4)
+beacon-host 2026/10/08 14:00:01 < # pret (protocole 5, firmware 46783bf4)
 beacon-host 2026/10/08 14:00:01 aucune mesure valide : battements seuls (Beacon « En attente de données »)
 beacon-host 2026/10/08 14:00:05 API de test : nouvel instantané, mesuré le 2026-10-08 14:00:05, données de test, 5 h used=0.62 reset 2026-10-08 15:30, 7 jours used=0.35 reset 2026-10-11 22:00
 beacon-host 2026/10/08 14:00:05 mesure à jour : quotas transmis
@@ -504,13 +602,15 @@ pipe se ferme.
 ```
 host/
 ├── go.mod                      module Go (go.bug.st/serial pour le port série)
-├── cmd/beacon-host/main.go     options, choix de la source (Claude ou API de test), choix du port, lancement
-├── internal/quota/             instantané (heures absolues), lecture et validation du JSON d'essai
-├── internal/claude/            quotas réels : jeton de Claude Code (lecture seule), requête, réponse → instantané, mesure en fond
-├── internal/protocol/          instantané → ligne du protocole v4 (péremption, reset_in_s, status)
-├── internal/feed/              relie source et protocole ; journalise les changements une fois
+├── cmd/beacon-host/main.go     options, choix des sources (Claude et Copilot, ou API de test), choix du port, lancement
+├── internal/quota/             instantané (heures absolues, compteurs), lecture et validation du JSON d'essai
+├── internal/poll/              planification des mesures réelles : intervalle, jitter, backoff 429, état gardé sur disque
+├── internal/claude/            quotas Claude : jeton de Claude Code (lecture seule), requête, réponse → instantané (Meter)
+├── internal/copilot/           crédits Copilot : jeton d'OpenCode (lecture seule), requête, réponse → instantané (Meter)
+├── internal/protocol/          instantané → ligne du protocole v5 (péremption, reset_in_s, status, battement)
+├── internal/feed/              relie source et protocole par fournisseur ; Group les émet ensemble ; journalise les changements une fois
 ├── internal/link/              liaison : attente de « # pret », émission, reprise, état (Monitor)
-├── internal/api/               API de test : magasin de l'instantané, routes, contrôle du Host
+├── internal/api/               API de test : un magasin par fournisseur, routes, contrôle du Host
 ├── internal/serialport/        détection (VID 303A) et ouverture du port
 ├── internal/single/            une seule instance par utilisateur (verrou flock)
 ├── internal/scenario/          lecture des scénarios (scenarios/*.txt) pour beacon-send
@@ -525,15 +625,16 @@ Règles :
 - **Le temps est un paramètre** (`now`) dans `quota`, `protocol`, `feed` et
   `api` : les tests fixent l'heure.
 - **`link` ne connaît pas le contenu** des lignes : il les demande à un
-  `Feed`. Il se teste avec une fausse carte (`net.Pipe`).
-- **Une donnée absente n'est pas zéro** : pointeur `nil` pour une fenêtre
-  inconnue, `ResetsAt` nul pour un reset inconnu.
+  `Feed` (une ligne par fournisseur). Il se teste avec une fausse carte
+  (`net.Pipe`).
+- **Une donnée absente n'est pas zéro** : pointeur `nil` pour une fenêtre ou
+  un compteur inconnus, `ResetsAt` nul pour un reset inconnu.
 - **L'API ne touche pas la liaison** : elle dépose dans un `api.Store`, que
   la liaison relit chaque seconde (deux goroutines, un mutex).
-- **La mesure réelle ne touche pas la liaison** non plus : `claude.Source.Run`
+- **La mesure réelle ne touche pas la liaison** non plus : `poll.Source.Run`
   mesure dans sa goroutine, la liaison lit le dernier résultat (un mutex).
   `Poll` fait une mesure et rend l'attente suivante : les tests le pilotent
-  avec une horloge fixée, un faux stockage et un faux client.
+  avec une horloge fixée et un faux `Meter`.
 
 ### Ajouter une source de quotas
 
@@ -543,15 +644,20 @@ Règles :
 type Source interface {
 	Refresh(now time.Time) (changed bool, warnings []string, err error)
 	Current() *quota.Snapshot
+	NextAt() time.Time
 }
 ```
 
-Deux implémentations : `api.Store` (essais) et `claude.Source` (réel). Une
-source doit dater chaque mesure (`AcquiredAt`) du moment de la récupération
-réussie, donner des heures de reset absolues, ne jamais rajeunir une mesure
-sur un échec, et rendre un `*quota.UnavailableError` quand l'utilisateur doit
-agir (le feed envoie alors un `status`). Elle se branche dans `main.go`, sans
-toucher à `link` ni à `protocol`.
+Deux implémentations : `api.Store` (essais) et `poll.Source` (réel), qui
+planifie les mesures d'un `poll.Meter` : `claude.Meter`, `copilot.Meter`. Un
+Meter doit dater chaque mesure (`AcquiredAt`) du moment de la récupération
+réussie, donner des heures de reset absolues, rendre un
+`*quota.RateLimitError` sur un 429 et un `*quota.UnavailableError` quand
+l'utilisateur doit agir (le feed envoie alors un `status`). Un nouveau
+fournisseur demande aussi sa valeur dans `quota.Providers`, ses fenêtres dans
+`protocol.Message` et côté firmware (voir
+[architecture.md](architecture.md#ajouter-un-fournisseur)) ; il se branche
+dans `main.go`, sans toucher à `link`.
 
 ## Tests
 
@@ -564,11 +670,13 @@ toucher à `link` ni à `protocol`.
 | Paquet | Vérifie |
 |---|---|
 | `quota` | lecture du JSON : valeurs intactes, toujours `test`, datation à la réception, fenêtre invalide → absente seule, rendu au format d'entrée |
-| `claude` | identifiants : lecture seule, ms ou s, champs absents, JSON corrompu, trousseau absent ou refusé, permissions, aucune erreur ne cite le secret ; requête : URL et en-têtes, 401/403/429/5xx/délai distincts, corps limité, certificat invalide et redirection refusés sans envoi du jeton ; réponse : pourcentages, fractions et fuseaux, zéro mesuré, fenêtre null/absente/invalide, reset invalide, clés en plus ignorées ; cycle du jeton : marge de 60 s (59/60/61 s), jeton relu expiré sans requête, 401 puis succès, second 401 sans troisième appel, 403, reprise après renouvellement ; erreur réseau sans rajeunir la mesure, attente après 429, `Refresh` jamais bloqué par une requête, échéance planifiée (intervalle, ±10 %, backoff jusqu'à 30 min, `Retry-After` nul ignoré, relecture du jeton chaque minute sans requête), état gardé au redémarrage (échéance, backoff, dernière mesure ; aucune requête avant l'échéance ; fichier illisible ignoré ; jamais de donnée de test) |
-| `protocol` | ligne identique à l'exemple de `protocole.md`, ligne `status`, `age_s` et `next_in_s` (arrondis, jamais négatifs, absents sans échéance), `null` pour l'inconnu, `0` mesuré ≠ absent, `reset_in_s` décroissant, péremption, reset passé/lointain, taille ≤ 511 octets |
-| `feed` | envoi immédiat d'un nouvel instantané, du passage à « périmé », d'un blocage, de son changement de motif et de la reprise, d'une nouvelle échéance (sans log) ; erreur passagère sans blocage ; erreurs journalisées une fois |
+| `claude` | identifiants : lecture seule, ms ou s, champs absents, JSON corrompu, trousseau absent ou refusé, permissions, aucune erreur ne cite le secret ; requête : URL et en-têtes, 401/403/429/5xx/délai distincts, corps limité, certificat invalide et redirection refusés sans envoi du jeton ; réponse : pourcentages, fractions et fuseaux, zéro mesuré, fenêtre null/absente/invalide, reset invalide, clés en plus ignorées ; cycle du jeton : marge de 60 s (59/60/61 s), jeton relu expiré sans requête (relu chaque minute), 401 puis succès, second 401 sans troisième appel, 403, reprise après renouvellement |
+| `copilot` | identifiants d'OpenCode : `github-copilot.refresh` seul, absent / sans jeton / JSON corrompu, permissions, jeton jamais affiché ; requête : en-têtes, 401/403/404/429/403 limité/5xx, redirection refusée ; réponse Business réelle (2 371 / 6 000, reset minuit UTC), dépassement, quota absent / illimité / pourcentage seul, reset illisible ; mesure : jeton lu une fois, absent sans requête, 401 relu une fois puis refusé et relu à la mesure suivante, 403/404 refusés, 5xx passagère |
+| `poll` | erreur réseau sans rajeunir la mesure, mêmes valeurs sans émission anticipée, attente après 429, `Refresh` jamais bloqué par une requête, échéance planifiée (intervalle, ±10 %, backoff jusqu'à 30 min, `Retry-After` nul ignoré, identifiants relus chaque minute sans requête), état gardé au redémarrage (échéance, backoff, dernière mesure avec compteurs ; ancien fichier de Claude relu ; aucune requête avant l'échéance ; fichier illisible ignoré ; jamais de donnée de test) |
+| `protocol` | lignes identiques aux exemples de `protocole.md` (Claude, Copilot), lignes `status`, battement nommant son fournisseur, compteurs, `age_s` et `next_in_s` (arrondis, jamais négatifs, absents sans échéance), `null` pour l'inconnu, `0` mesuré ≠ absent, `reset_in_s` décroissant, péremption, reset passé/lointain, taille ≤ 511 octets |
+| `feed` | une ligne par fournisseur (Group), logs préfixés du fournisseur, envoi immédiat d'un nouvel instantané, du passage à « périmé », d'un blocage, de son changement de motif et de la reprise, d'une nouvelle échéance (sans log) ; erreur passagère sans blocage ; erreurs journalisées une fois |
 | `link` | attente de `# pret`, émission sans `# pret` après délai, battement, renvoi au redémarrage de la carte, reprise après débranchement, sortie standard, état exposé, source relue sans carte branchée |
-| `api` | dépôt en donnée de test, ligne rendue, avertissements, refus (400, 405, 404, 413), état, refus d'un `Host` non local |
+| `api` | dépôt en donnée de test dans le magasin du fournisseur, ligne rendue, avertissements, refus (400, 405, 404, 413), état, refus d'un `Host` non local |
 | `single` | seconde instance refusée avec le pid de la première, verrou repris après libération |
 | `scenario` | lecture d'un scénario : messages, commentaires, `@wait`, `@shot`, `@touch`, `@quit`, arrêt sur Ctrl-C |
 | `simport` | pont : hôte → simulateur, logs `#` seuls vers l'hôte, commandes de la console, fin du simulateur |
@@ -592,6 +700,6 @@ Bruno (voir plus haut), ou la vraie carte.
 |---|---|
 | Accès et provenance Claude démontrés sur une source réelle, sans secret dans les preuves ni vers le Beacon | à faire sur la machine de JB (`./dev.sh host`) : log « nouvel instantané » sans bandeau « données de test », valeurs comparées à `/usage` dans Claude Code. Le jeton n'apparaît dans aucun log, aucune erreur, aucune ligne (tests `claude`) |
 | Fenêtres, valeur, unités et resets identifiés sans inventer de champ | `five_hour` / `seven_day`, `utilization` en %, `resets_at` RFC 3339 (réponse rapportée par JB) ; clé absente signalée dans les logs |
-| Le résultat réel alimente l'émission USB du lot 2 | `claude.Source` branchée sur `feed` / `link`, `Test` faux |
+| Le résultat réel alimente l'émission USB du lot 2 | `claude.Meter` planifié par `poll.Source`, branché sur `feed` / `link`, `Test` faux |
 | Intervalle configurable, un essai par minute | `-interval` ; un essai par minute déclenche des 429 persistants (problème connu de l'endpoint) : **10 min** par défaut, avec jitter et backoff jusqu'à 30 min (décision de JB du 2026-10-08) |
 | Parcours réel Claude → PC → USB → Beacon | à faire sur la carte avant de clore #4 |

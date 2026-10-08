@@ -90,3 +90,32 @@
 {"next_in_s":840}
 @wait 200
 @shot docs/captures/15-attente-mesure.bmp
+
+// --- Copilot (#5) et alternance au toucher (#6) ---
+// Claude a ses quotas ; l'hôte n'a encore rien mesuré pour Copilot et annonce
+// sa mesure. Un appui sur l'écran passe à Copilot : en attente, avec son logo.
+{"quota":{"provider":"claude","test":false,"age_s":12,"next_in_s":420,"five_hour":{"used":0.62,"reset_in_s":5400},"seven_day":{"used":0.35,"reset_in_s":302400}}}
+{"provider":"copilot","next_in_s":300}
+@touch 240 240
+@wait 200
+@shot docs/captures/16-copilot-attente.bmp
+
+// Crédits premium du mois : un seul anneau, le pourcentage utilisé et le
+// compte des crédits (2 371 sur 6 000).
+{"quota":{"provider":"copilot","test":false,"age_s":30,"next_in_s":540,"month":{"used":0.3952,"reset_in_s":2037600,"count":2371,"limit":6000}}}
+@wait 200
+@shot docs/captures/17-copilot.bmp
+
+// Mêmes seuils que Claude : jaune à partir de 80 %, rouge à partir de 95 %.
+{"quota":{"provider":"copilot","test":false,"age_s":30,"next_in_s":540,"month":{"used":0.87,"reset_in_s":604800,"count":5220,"limit":6000}}}
+@wait 200
+@shot docs/captures/18-copilot-seuil.bmp
+
+// Jeton GitHub d'OpenCode absent sur le PC.
+{"quota":{"provider":"copilot","test":false,"status":"no_credentials","month":null}}
+@wait 200
+@shot docs/captures/19-copilot-introuvable.bmp
+
+// Nouvel appui : retour à Claude, dont les quotas n'ont pas bougé.
+@touch 240 240
+@wait 200

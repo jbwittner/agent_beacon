@@ -19,6 +19,11 @@ constexpr int kFiveHourResetY = 6;
 constexpr int kSevenDayValueY = 50;
 constexpr int kSevenDayCaptionY = 82;
 constexpr int kSevenDayResetY = 108;
+// Copilot : un seul anneau, le disque libre est plus grand.
+constexpr int kMonthValueY = -52;
+constexpr int kMonthCaptionY = -10;
+constexpr int kMonthCountY = 32;
+constexpr int kMonthResetY = 72;
 constexpr int kRefreshY = 140;    // minuteur de la prochaine mesure, âge
 constexpr int kTestBadgeY = 146;          // seul en bas d'écran
 constexpr int kTestBadgeBelowRefreshY = 170;  // sous le minuteur : le disque y fait ~185 px de large
@@ -26,9 +31,11 @@ constexpr int kStatusY = 20;           // centre du bloc titre + détail
 constexpr int kStatusTextWidth = 300;  // le titre passe à la ligne au-delà
 constexpr int kStatusGap = 16;
 
-// Mascotte de l'en-tête : un pixel du dessin = 4 × 8 px (64 × 40 au total).
-constexpr uint8_t kMascotPixelWidth = 4;
-constexpr uint8_t kMascotPixelHeight = 8;
+// Logo Claude : un pixel du dessin = 4 × 8 px (64 × 40 au total).
+constexpr uint8_t kClaudePixelWidth = 4;
+constexpr uint8_t kClaudePixelHeight = 8;
+// Logo Copilot : pixels carrés de 4 px (64 × 40 au total, comme le logo Claude).
+constexpr uint8_t kCopilotPixelSize = 4;
 
 // --- Construction --------------------------------------------------------------
 
@@ -109,15 +116,21 @@ void BeaconScreen::build(lv_obj_t *screen) {
   lv_obj_set_style_bg_color(screen, lv_color_hex(theme::kBackground), 0);
   lv_obj_set_style_bg_opa(screen, LV_OPA_COVER, 0);
   lv_obj_clear_flag(screen, LV_OBJ_FLAG_SCROLLABLE);
+  // Aucun objet de l'écran n'est cliquable : un appui n'importe où arrive ici.
+  lv_obj_add_flag(screen, LV_OBJ_FLAG_CLICKABLE);
+  lv_obj_add_event_cb(screen, on_clicked, LV_EVENT_CLICKED, this);
 
-  // Les arcs sont communs aux deux vues : grisés et vides hors des quotas.
+  // Les arcs sont communs à toutes les vues : grisés et vides hors des
+  // quotas. L'arc extérieur sert aussi au mois de Copilot.
   fiveHour_.color = theme::kFiveHour;
   fiveHour_.arc = make_arc(screen, theme::kFiveHourArcSize, theme::kFiveHourArcWidth, theme::kFiveHour);
   sevenDay_.color = theme::kSevenDay;
   sevenDay_.arc = make_arc(screen, theme::kSevenDayArcSize, theme::kSevenDayArcWidth, theme::kSevenDay);
+  month_.color = theme::kMonth;
+  month_.arc = fiveHour_.arc;
 
-  // En-tête commun : mascotte, suivie du nom du fournisseur en vue quotas.
-  // La rangée flex recentre la mascotte seule quand le nom est caché.
+  // En-tête commun : logo du fournisseur, suivi de son nom. La rangée flex
+  // recentre le logo seul quand le nom est caché, et ignore le logo caché.
   header_ = lv_obj_create(screen);
   lv_obj_remove_style_all(header_);
   lv_obj_set_size(header_, LV_SIZE_CONTENT, LV_SIZE_CONTENT);
@@ -127,13 +140,17 @@ void BeaconScreen::build(lv_obj_t *screen) {
   lv_obj_clear_flag(header_, LV_OBJ_FLAG_CLICKABLE | LV_OBJ_FLAG_SCROLLABLE);
   lv_obj_add_flag(header_, LV_OBJ_FLAG_OVERFLOW_VISIBLE);
   lv_obj_align(header_, LV_ALIGN_CENTER, 0, kHeaderY);
-  mascot_.create(header_, kMascotPixelWidth, kMascotPixelHeight);
+  claudeLogo_.create(header_, kClaudePixelWidth, kClaudePixelHeight);
+  copilotLogo_.create(header_, kCopilotPixelSize);
+  lv_obj_add_flag(copilotLogo_.obj(), LV_OBJ_FLAG_HIDDEN);
   providerName_ = lv_label_create(header_);
   lv_obj_set_style_text_font(providerName_, &beacon_font_28, 0);
   lv_obj_set_style_text_color(providerName_, lv_color_hex(theme::kText), 0);
   lv_label_set_text(providerName_, "");
 
   build_quota_view(screen);
+  build_month_view(screen);
+  build_footer(screen);
   build_status_view(screen);
 }
 
@@ -147,10 +164,23 @@ void BeaconScreen::build_quota_view(lv_obj_t *parent) {
   sevenDay_.value = make_label(quotaView_, &beacon_font_28, theme::kText, kSevenDayValueY);
   sevenDay_.caption = make_label(quotaView_, &beacon_font_20, theme::kSevenDay, kSevenDayCaptionY);
   sevenDay_.reset = make_label(quotaView_, &beacon_font_20, theme::kMuted, kSevenDayResetY);
+}
 
-  refresh_ = make_label(quotaView_, &beacon_font_20, theme::kMuted, kRefreshY);
+void BeaconScreen::build_month_view(lv_obj_t *parent) {
+  monthView_ = make_layer(parent);
 
-  testBadge_ = make_label(quotaView_, &beacon_font_20, theme::kTestBadgeText, kTestBadgeY);
+  month_.value = make_label(monthView_, &beacon_font_48, theme::kText, kMonthValueY);
+  month_.caption = make_label(monthView_, &beacon_font_20, theme::kMonth, kMonthCaptionY);
+  month_.count = make_label(monthView_, &beacon_font_28, theme::kText, kMonthCountY);
+  month_.reset = make_label(monthView_, &beacon_font_20, theme::kMuted, kMonthResetY);
+}
+
+void BeaconScreen::build_footer(lv_obj_t *parent) {
+  footer_ = make_layer(parent);
+
+  refresh_ = make_label(footer_, &beacon_font_20, theme::kMuted, kRefreshY);
+
+  testBadge_ = make_label(footer_, &beacon_font_20, theme::kTestBadgeText, kTestBadgeY);
   lv_label_set_text(testBadge_, "données de test");
   lv_obj_set_style_bg_color(testBadge_, lv_color_hex(theme::kTestBadge), 0);
   lv_obj_set_style_bg_opa(testBadge_, LV_OPA_COVER, 0);
@@ -181,31 +211,58 @@ void BeaconScreen::build_status_view(lv_obj_t *parent) {
 // --- Rendu -------------------------------------------------------------------------
 
 void BeaconScreen::render(const ScreenView &view) {
-  const bool quotas = view.screen == Screen::Quotas;
-  set_visible(quotaView_, quotas);
-  set_visible(statusView_, !quotas);
-  set_visible(providerName_, quotas);
-  mascot_.set_active(view.mascotActive);
+  const bool status = view.screen == Screen::Status;
+  set_visible(quotaView_, view.screen == Screen::Quotas);
+  set_visible(monthView_, view.screen == Screen::Monthly);
+  set_visible(footer_, !status);
+  set_visible(statusView_, status);
+  set_visible(sevenDay_.arc, view.innerRing);
+  render_identity(view);
 
-  if (quotas) {
-    set_text(providerName_, view.providerName);
-    render_window(fiveHour_, view.fiveHour);
-    render_window(sevenDay_, view.sevenDay);
-    set_visible(testBadge_, view.testBadge);
-    set_text(refresh_, view.refresh);
-    // Le bandeau descend sous la ligne du bas quand elle est affichée.
-    const bool belowRefresh = view.refresh[0] != '\0';
-    if (belowRefresh != testBadgeLowered_) {
-      lv_obj_align(testBadge_, LV_ALIGN_CENTER, 0, belowRefresh ? kTestBadgeBelowRefreshY : kTestBadgeY);
-      testBadgeLowered_ = belowRefresh;
-    }
-  } else {
-    set_text(statusTitle_, view.statusTitle);
-    set_text(statusDetail_, view.statusDetail);
-    // Arcs vides et gris : aucune valeur n'est affichée hors de la vue quotas.
-    render_window(fiveHour_, WindowView());
-    render_window(sevenDay_, WindowView());
+  switch (view.screen) {
+    case Screen::Quotas:
+      render_window(fiveHour_, view.fiveHour);
+      render_window(sevenDay_, view.sevenDay);
+      break;
+    case Screen::Monthly:
+      render_window(month_, view.month);
+      break;
+    case Screen::Status:
+      set_text(statusTitle_, view.statusTitle);
+      set_text(statusDetail_, view.statusDetail);
+      // Arcs vides et gris : aucune valeur n'est affichée hors des quotas.
+      render_window(fiveHour_, WindowView());
+      render_window(sevenDay_, WindowView());
+      break;
   }
+  if (!status) render_footer(view);
+}
+
+// En-tête : le logo du fournisseur affiché, animé seulement avec des données.
+void BeaconScreen::render_identity(const ScreenView &view) {
+  const bool claude = view.provider == Provider::Claude;
+  set_visible(claudeLogo_.obj(), claude);
+  set_visible(copilotLogo_.obj(), !claude);
+  claudeLogo_.set_active(claude && view.logoActive);
+  copilotLogo_.set_active(!claude && view.logoActive);
+  set_visible(providerName_, view.providerName[0] != '\0');
+  set_text(providerName_, view.providerName);
+}
+
+void BeaconScreen::render_footer(const ScreenView &view) {
+  set_visible(testBadge_, view.testBadge);
+  set_text(refresh_, view.refresh);
+  // Le bandeau descend sous la ligne du bas quand elle est affichée.
+  const bool belowRefresh = view.refresh[0] != '\0';
+  if (belowRefresh != testBadgeLowered_) {
+    lv_obj_align(testBadge_, LV_ALIGN_CENTER, 0, belowRefresh ? kTestBadgeBelowRefreshY : kTestBadgeY);
+    testBadgeLowered_ = belowRefresh;
+  }
+}
+
+void BeaconScreen::on_clicked(lv_event_t *event) {
+  BeaconScreen *self = static_cast<BeaconScreen *>(lv_event_get_user_data(event));
+  if (self->touchHandler_ != nullptr) self->touchHandler_();
 }
 
 // Couleur du cercle d'une fenêtre. Seul le cercle change avec les seuils :
@@ -233,6 +290,10 @@ void BeaconScreen::render_window(WindowWidgets &widgets, const WindowView &view)
   set_text_color(widgets.value, available ? theme::kText : theme::kUnavailable);
   set_text_color(widgets.caption, available ? widgets.color : theme::kUnavailable);
   set_text_color(widgets.reset, available ? theme::kMuted : theme::kUnavailable);
+  if (widgets.count != nullptr) {
+    set_text(widgets.count, view.count);
+    set_text_color(widgets.count, available ? theme::kText : theme::kUnavailable);
+  }
 }
 
 }  // namespace beacon

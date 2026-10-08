@@ -47,10 +47,15 @@ struct Message {
   QuotaReport quota;
 
   // `next_in_s` à la racine (battement d'un hôte encore sans mesure) :
-  // secondes avant la mesure qu'il a prévue. Ignoré dans un message quota,
-  // qui porte le sien.
+  // secondes avant la mesure qu'il a prévue pour `pendingProvider` (clé
+  // `provider` à la racine, Claude si absente). Ignoré dans un message
+  // quota, qui porte le sien.
   bool nextKnown = false;
   uint32_t nextInS = 0;
+  Provider pendingProvider = Provider::Claude;
+  // Faux si la racine nomme un fournisseur inconnu : le battement ne dit
+  // alors rien des mesures prévues.
+  bool pendingValid = true;
 
   // Explication lisible quand tout ou partie de la ligne a été ignorée
   // (champ invalide, ancien format…). Vide si tout a été compris.

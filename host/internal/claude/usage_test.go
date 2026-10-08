@@ -9,6 +9,8 @@ import (
 	"sync/atomic"
 	"testing"
 	"time"
+
+	"forgejo.wittner.tech/jbwittner/agent_beacon/host/internal/quota"
 )
 
 var t0 = time.Date(2026, 10, 8, 12, 0, 0, 0, time.UTC)
@@ -60,11 +62,11 @@ func TestFetchErrors(t *testing.T) {
 		{"401", 401, nil, func(err error) bool { return errors.Is(err, ErrUnauthorized) }},
 		{"403", 403, nil, func(err error) bool { return errors.Is(err, ErrForbidden) }},
 		{"429 Retry-After", 429, map[string]string{"Retry-After": "120"}, func(err error) bool {
-			var limited *RateLimitError
+			var limited *quota.RateLimitError
 			return errors.As(err, &limited) && limited.RetryAfter == 2*time.Minute
 		}},
 		{"429 sans Retry-After", 429, nil, func(err error) bool {
-			var limited *RateLimitError
+			var limited *quota.RateLimitError
 			return errors.As(err, &limited) && limited.RetryAfter == 0
 		}},
 		{"503", 503, nil, func(err error) bool {

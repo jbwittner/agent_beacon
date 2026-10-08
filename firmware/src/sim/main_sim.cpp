@@ -8,6 +8,8 @@
  *                         fait le doigt. Raccourcis (fenêtre au premier plan) :
  *                           espace  quotas au hasard (marqués données de test)
  *                           p       quotas partiels (fenêtre 7 jours absente)
+ *                           c       quotas Copilot au hasard (données de test)
+ *                         Clic (ou toucher) : alterne Claude / Copilot.
  *                           h       battement toutes les 10 s (oui/non)
  *                           q, Échap  quitter
  *
@@ -227,10 +229,22 @@ void send_random_quotas(bool withSevenDay) {
   send_to_beacon(line);
 }
 
+void send_random_copilot() {
+  char line[256];
+  const int limit = 300 * (1 + rand() % 20);
+  const int count = rand() % (limit + limit / 10);  // jusqu'à 110 %
+  snprintf(line, sizeof(line),
+           "{\"quota\":{\"provider\":\"copilot\",\"test\":true,"
+           "\"month\":{\"used\":%.4f,\"reset_in_s\":%d,\"count\":%d,\"limit\":%d}}}",
+           (double)count / limit, rand() % (31 * 86400), count, limit);
+  send_to_beacon(line);
+}
+
 void handle_key(SDL_Keycode key) {
   switch (key) {
     case SDLK_SPACE: send_random_quotas(true); break;
     case SDLK_p: send_random_quotas(false); break;
+    case SDLK_c: send_random_copilot(); break;
     case SDLK_h:
       gHeartbeat = !gHeartbeat;
       beacon::platform_send_line(gHeartbeat ? "# battement : oui"
@@ -332,13 +346,14 @@ int main(int argc, char **argv) {
   if (gHeadless) read_stdin(true);
 
   beacon::app_init();
-  beacon::platform_send_line("# pret (protocole 4)");
+  beacon::platform_send_line("# pret (protocole 5)");
   if (!gHeadless && !passive) {
     beacon::platform_send_line(
         "# simulateur : JSON ou @commande sur stdin ; espace quotas, p partiels, "
-        "h battement, q quitter");
+        "c Copilot, clic alterne, h battement, q quitter");
     srand(SDL_GetTicks());
     send_random_quotas(true);
+    send_random_copilot();
   }
 
   uint32_t lastTickMs = gNowMs;

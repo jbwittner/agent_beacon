@@ -4,7 +4,8 @@ Choix faits pendant l'implémentation de
 [#12](https://forgejo.wittner.tech/jbwittner/agent_beacon/issues/12),
 [#13](https://forgejo.wittner.tech/jbwittner/agent_beacon/issues/13) et
 [#14](https://forgejo.wittner.tech/jbwittner/agent_beacon/issues/14) (lots 1 à 3
-de [#4](https://forgejo.wittner.tech/jbwittner/agent_beacon/issues/4)). Les tickets
+de [#4](https://forgejo.wittner.tech/jbwittner/agent_beacon/issues/4)), puis de Copilot
+([#5](https://forgejo.wittner.tech/jbwittner/agent_beacon/issues/5), [#6](https://forgejo.wittner.tech/jbwittner/agent_beacon/issues/6)). Les tickets
 laissent plusieurs points « à affiner » : le code a dû trancher pour
 fonctionner, mais **ce ne sont pas des décisions produit**. Chaque choix est
 isolé dans le code pour pouvoir changer sans effet de bord ; la colonne « Où »
@@ -26,6 +27,8 @@ indique l'endroit.
 | Cadence (approuvé par JB le 2026-10-08, après des 429 persistants à une requête par minute, problème connu de l'endpoint) | **10 min** par défaut (`-interval`, 1 min au moins), ±10 % de jitter. Après un 429 : `Retry-After` s'il est non nul (0 est ignoré), sinon 20 puis 30 min (plafond). Jeton expiré ou introuvable : stockage relu chaque minute, sans requête. Échéance, backoff et dernière mesure gardés sur disque : un redémarrage ne fait pas de requête avant l'échéance. Requête bornée à 10 s. Pas de User-Agent `claude-code/…` pour obtenir une limite plus large : ce serait se faire passer pour Claude Code. | `host/internal/claude` `source.go` `Poll`, `state.go` |
 | Minuteur à l'écran (proposé par JB le 2026-10-08, libellé raccourci par JB) | En bas de la vue quotas : « Maj : 7 min », « Maj : en cours » ; pour une mesure ancienne « il y a 25 min · Maj : 4 min ». Rien si l'hôte ne donne pas l'information. | `core/view_model.cpp` `build_refresh`, `ui/screen.cpp` |
 | Windows (#14, approuvé par JB le 2026-10-08) | Lecture du fichier `%USERPROFILE%\.claude\.credentials.json`, sans recette Windows (le port série et les essais se font sur macOS et Linux). | `host/internal/claude` `DefaultStore` |
+| Copilot à l'écran (#5, #6, décision JB du 2026-10-08) | Même affichage que Claude, nommé « Copilot », avec son logo, **un seul anneau** (crédits premium du mois), le pourcentage **utilisé** (mêmes seuils 80 / 95 %) et le **compte des crédits** « 2 371 / 6 000 ». Passage de Claude à Copilot par un **appui sur l'écran** ; le choix reste jusqu'au prochain appui. | `core/view_model.cpp` `build_view`, `next_provider` ; `ui/screen.cpp`, `ui/copilot_logo.*` ; `app/app.cpp` `on_touch` |
+| Nommage des logos (demandé par JB le 2026-10-08) | `ui/claude_logo.*` (`ClaudeLogo`, ex-`Mascot`) et `ui/copilot_logo.*` (`CopilotLogo`) ; couleurs `theme::kClaudeLogo`, `kCopilotLogo` ; `ScreenView::logoActive`. | `ui/` |
 
 ## Choix à valider par le PO
 
@@ -61,15 +64,19 @@ indique l'endroit.
 | D28 | Mesure ancienne à l'écran | Au-delà de **20 min** (deux mesures prévues manquées), valeurs gardées mais grisées, arc compris, sans couleur de seuil ; âge affiché en bas. Jusqu'au reset de chaque fenêtre (« reset atteint » ensuite). | Une valeur de 20 min reste utile (ces pourcentages bougent lentement) ; la couleur de seuil d'une valeur ancienne pourrait alarmer à tort. | `core/view_model.h` `kStaleAfterS`, `Tone::Stale` |
 | D29 | Version du protocole v4 | `age_s` et `next_in_s` font passer le protocole en **v4**. Un firmware v3 les ignore et affiche la valeur comme actuelle : reflasher la carte. | Le sens de l'affichage change : la version le dit. | `docs/protocole.md`, `host/internal/link` |
 | D30 | Rebranchement sans mesure | Le host repousse sa dernière mesure dès le `# pret` (déjà le cas) ; quand il n'en a aucune, son battement porte `next_in_s` à la racine et la carte affiche « En attente de données — Mesure dans 14 min ». La carte ne garde rien en flash. Protocole **inchangé (v4)** : un firmware plus ancien ignore la clé. | Rebrancher pendant un backoff (429) laissait « En attente de données » sans explication pendant jusqu'à 30 min. La carte ne connaît pas l'heure : seul le host sait dater une mesure. | `host/internal/protocol` `Message`, `core/beacon_state.h` `PendingMeasure` |
+| D31 | Source des crédits Copilot (#5) | `GET https://api.github.com/copilot_internal/user` (endpoint non documenté des extensions Copilot), jeton `github-copilot.refresh` lu en lecture seule dans `~/.local/share/opencode/auth.json` (le seul chemin fourni par JB). User-Agent propre à `beacon-host` (accepté par GitHub, vérifié le 2026-10-08) : pas d'imitation de l'extension. Une mesure toutes les **2 min** (`-copilot-interval`, décision JB du 2026-10-08 ; ±10 %, backoff comme Claude) et état sur disque (`copilot-state.json`). | Mêmes règles de sécurité que le jeton de Claude Code. VS Code et `gh` rangent leurs jetons ailleurs : non pris en charge. | `host/internal/copilot`, `host/internal/poll` |
+| D32 | Valeur Copilot retenue | `quota_snapshots.premium_interactions` seul (complétions et chat illimités en Business). Crédits consommés = `entitlement − remaining + overage_count`, part = consommés / `entitlement` ; reset `quota_reset_date_utc`, sinon `quota_reset_date` à minuit UTC. Illimité ou absent : fenêtre absente. | `credits_used` vaut la même chose sur le compte de JB, mais le calcul tient aussi en dépassement. | `host/internal/copilot` `ParseUser` |
+| D33 | Protocole v5 | Fournisseur `copilot`, fenêtre `month`, `count`/`limit`, `provider` à la racine d'un battement (absent : Claude) ; durées jusqu'à **32 jours** (30 avant : un mois en compte 31). Une ligne par fournisseur à chaque émission. | Un firmware v4 ignore Copilot mais appliquerait à Claude l'échéance d'un battement Copilot : la version le dit. | `docs/protocole.md`, `core/protocol.cpp`, `host/internal/protocol` |
+| D34 | Écran d'un fournisseur sans données | « En attente de données » et les états `status` portent le **logo et le nom** du fournisseur affiché, avec ses textes (OpenCode pour Copilot) ; « Déconnecté » montre le logo du choix courant, gris, sans nom. Les quotas d'un fournisseur ne sont jamais montrés sur l'écran de l'autre. | Avec deux fournisseurs, un état sans nom serait ambigu. | `core/view_model.cpp` `build_view` |
+| D35 | Couleurs Copilot | Anneau et légende violets (`kMonth` `#A371F7`), logo violet clair (`kCopilotLogo` `#C9B2F7`). | Distincts du vert/bleu de Claude et du jaune/rouge des seuils. | `ui/theme.h` |
 
 ## Retiré pour l'instant
 
 - **Alertes de session** (`alert`, `clear`, `{"t":"ack"}`) : hors du périmètre
   actuel. Le firmware ignore ces clés. Elles reviendront avec les US d'alertes
   (#8, #9, #10).
-- **Autres outils et fournisseurs** : seul Claude est géré. L'ajout d'un
-  fournisseur (Copilot, #5) est prévu dans le modèle : voir
-  [architecture.md](architecture.md#ajouter-un-fournisseur).
+- **Autres outils et fournisseurs** : Claude et Copilot seulement. Ajouter un
+  fournisseur : voir [architecture.md](architecture.md#ajouter-un-fournisseur).
 
 ## Pas encore traité
 
@@ -82,8 +89,6 @@ indique l'endroit.
   d'afficher l'âge de la dernière valeur réussie.
 - **Service hors macOS** : service systemd utilisateur (Linux), Windows : non
   faits, `beacon-host` s'y lance à la main.
-- **Alternance Claude / Copilot au toucher (#6)** : la vue est construite pour
-  un fournisseur à la fois ; le choix se fera dans `build_view`.
 - **Recette réelle (#14)** : parcours Claude → PC → USB → Beacon à vérifier sur
   la carte, et schéma des identifiants (nom de l'élément du trousseau, unité
   de `expiresAt`) à confirmer sur la machine de JB.

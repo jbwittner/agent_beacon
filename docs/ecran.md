@@ -11,7 +11,7 @@ relancer la commande et vérifier les images avant de committer.
 
 | Élément | Sens |
 |---|---|
-| Mascotte orange + « Claude » | fournisseur affiché (#4) |
+| Logo orange (la mascotte de Claude Code) + « Claude » | fournisseur affiché (#4) ; un appui sur l'écran passe à Copilot (#6) |
 | Anneau extérieur | fenêtre **5 h** : longueur = part utilisée ; vert sous 80 % |
 | Anneau intérieur | fenêtre **7 jours** : longueur = part utilisée ; bleu sous 80 % |
 | Grand chiffre | part utilisée de la fenêtre 5 h |
@@ -45,8 +45,8 @@ signal ne repose pas sur la couleur seule.
 
 | | |
 |---|---|
-| <img src="captures/01-deconnecte.png" width="240" alt="Déconnecté"> | **Déconnecté.** Au démarrage, ou après 30 s sans message. Aucun quota affiché, mascotte grise et immobile. |
-| <img src="captures/02-attente-donnees.png" width="240" alt="En attente de données"> | **En attente de données.** L'hôte parle (battements), mais aucun quota n'a encore été reçu depuis la (re)connexion. |
+| <img src="captures/01-deconnecte.png" width="240" alt="Déconnecté"> | **Déconnecté.** Au démarrage, ou après 30 s sans message. Aucun quota affiché, logo gris et immobile (celui du fournisseur choisi), sans nom. |
+| <img src="captures/02-attente-donnees.png" width="240" alt="En attente de données"> | **En attente de données.** L'hôte parle (battements), mais aucun quota du fournisseur affiché n'a encore été reçu depuis la (re)connexion. |
 | <img src="captures/15-attente-mesure.png" width="240" alt="En attente, mesure prévue"> | **En attente, mesure prévue.** L'hôte n'a encore aucune mesure (premier lancement, requêtes limitées par Anthropic) mais annonce la prochaine dans son battement (`next_in_s`) : « Mesure dans 14 min », décompté par le Beacon, puis « Mesure en cours ». |
 
 ## Données absentes ou périmées (#12)
@@ -64,7 +64,7 @@ valeur. Elle n'est jamais présentée comme 0 %.
 
 La liaison est active, mais `beacon-host` ne peut pas lire les quotas tant que
 l'utilisateur n'a pas agi. Le message `quota` porte un `status` (voir
-[protocole.md](protocole.md)) : l'état remplace les quotas, mascotte grise.
+[protocole.md](protocole.md)) : l'état remplace les quotas, logo gris.
 Le prochain `quota` sans `status` réaffiche les quotas, sans action sur le
 Beacon.
 
@@ -96,3 +96,23 @@ ligne du bas n'apparaît pas.
 |---|---|
 | <img src="captures/08-depassement.png" width="240" alt="Dépassement"> | **Dépassement.** `used` > 1 : la valeur réelle est affichée (108 %), l'anneau est plein et rouge. |
 | <img src="captures/09-donnees-de-test.png" width="240" alt="Données de test"> | **Données de test.** Le message porte `"test": true` : un bandeau rappelle qu'il s'agit d'une fixture, pas d'une mesure Claude réelle. |
+
+## Copilot (#5) et alternance au toucher (#6)
+
+Le Beacon montre un fournisseur à la fois : Claude au démarrage, puis un
+**appui n'importe où sur l'écran** passe à Copilot, un autre revient à Claude.
+Le choix reste jusqu'au prochain appui, même après une perte de liaison. Dans
+le simulateur, le clic de la souris fait l'appui.
+
+Copilot n'a qu'une fenêtre, les crédits premium du mois : un seul anneau
+(violet sous 80 %, mêmes seuils que Claude), le pourcentage utilisé, et le
+compte des crédits consommés sur ceux inclus. Le logo violet, en pixel art
+comme celui de Claude, cligne des yeux et regarde de côté quand les données
+sont là.
+
+| | |
+|---|---|
+| <img src="captures/17-copilot.png" width="240" alt="Copilot"> | **Crédits du mois.** 40 % utilisés, 2 371 crédits sur 6 000, reset le 1er du mois (minuit UTC). Sans compteur fourni par l'hôte, la ligne des crédits n'apparaît pas. |
+| <img src="captures/18-copilot-seuil.png" width="240" alt="Copilot, seuil"> | **Seuil.** 87 % : anneau jaune ; rouge à partir de 95 %. En dépassement (autorisé par l'organisation), la valeur réelle est affichée (108 %, 324 / 300). |
+| <img src="captures/16-copilot-attente.png" width="240" alt="Copilot en attente"> | **En attente.** Claude a ses quotas, Copilot pas encore : l'écran de Copilot dit quand arrivera sa mesure. |
+| <img src="captures/19-copilot-introuvable.png" width="240" alt="Copilot introuvable"> | **Copilot introuvable.** Pas de jeton Copilot dans OpenCode sur le PC (`no_credentials`). Jeton refusé par GitHub, ou compte sans Copilot : « Accès Copilot refusé — Reconnecte OpenCode ». |

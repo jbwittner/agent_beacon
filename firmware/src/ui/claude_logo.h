@@ -1,23 +1,23 @@
 #pragma once
-/* Mascotte Claude Code : le petit personnage pixel art du terminal, 16 × 5
- * pixels, qui marche sur place et cligne des yeux.
+/* Logo Claude : la mascotte de Claude Code, le petit personnage pixel art du
+ * terminal, 16 × 5 pixels, qui marche sur place et cligne des yeux.
  *
- * Elle identifie Claude d'un coup d'œil (#4). Active : orange et animée.
- * Inactive : grise et immobile, pattes au sol (pas de données à jour).
+ * Il identifie Claude d'un coup d'œil (#4). Actif : orange et animé.
+ * Inactif : gris et immobile, pattes au sol (pas de données à jour).
  */
 #include <stdint.h>
 #include <lvgl.h>
 
 namespace beacon {
 
-class Mascot {
+class ClaudeLogo {
  public:
-  // Crée la mascotte dans `parent`. Un « pixel » du dessin mesure
+  // Crée le logo dans `parent`. Un « pixel » du dessin mesure
   // pixelWidth × pixelHeight px (les pixels du terminal sont deux fois plus
   // hauts que larges). À appeler une seule fois.
   void create(lv_obj_t *parent, uint8_t pixelWidth, uint8_t pixelHeight);
 
-  // Objet racine, pour le positionner.
+  // Objet racine, pour le positionner ou le cacher.
   lv_obj_t *obj() const { return root_; }
 
   void set_active(bool active);

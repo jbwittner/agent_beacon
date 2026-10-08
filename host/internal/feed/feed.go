@@ -1,6 +1,7 @@
-// Package feed relie la source des quotas au protocole : il décide de ce qui
-// part à chaque émission et journalise les changements (nouvel instantané,
-// mesure périmée, source en erreur) une seule fois chacun.
+// Package feed relie les sources des quotas au protocole : il décide de ce
+// qui part à chaque émission et journalise les changements (nouvel
+// instantané, mesure périmée, source en erreur) une seule fois chacun. Un
+// Feed par fournisseur ; Group les émet ensemble vers le Beacon.
 package feed
 
 import (
@@ -13,9 +14,9 @@ import (
 	"forgejo.wittner.tech/jbwittner/agent_beacon/host/internal/quota"
 )
 
-// Source : ce dont le feed a besoin d'une source de quotas. Le magasin de
-// l'API de test (api.Store) l'implémente ; la récupération réelle des quotas
-// Claude (#14) en fournira une autre.
+// Source : ce dont le feed a besoin d'une source de quotas. Les mesures
+// réelles (poll.Source) et le magasin de l'API de test (api.Store)
+// l'implémentent.
 type Source interface {
 	Refresh(now time.Time) (changed bool, warnings []string, err error)
 	Current() *quota.Snapshot
@@ -24,24 +25,25 @@ type Source interface {
 	NextAt() time.Time
 }
 
-// Feed implémente link.Feed.
+// Feed : les lignes d'un fournisseur.
 type Feed struct {
-	src     Source
-	name    string // pour les logs : « API de test »
-	maxAge  time.Duration
-	log     *log.Logger
-	state   protocol.State
-	started bool
-	lastErr string
-	blocked quota.Status // non vide : la source attend une action de l'utilisateur
-	next    time.Time    // dernière échéance de mesure transmise
-	notes   string
+	src      Source
+	provider string // quota.Claude, quota.Copilot
+	name     string // pour les logs : « Claude », « Copilot (API de test) »
+	maxAge   time.Duration
+	log      *log.Logger
+	state    protocol.State
+	started  bool
+	lastErr  string
+	blocked  quota.Status // non vide : la source attend une action de l'utilisateur
+	next     time.Time    // dernière échéance de mesure transmise
+	notes    string
 }
 
-// New prépare un feed ; `maxAge` est l'âge au-delà duquel une mesure n'est
-// plus présentée comme actuelle.
-func New(src Source, name string, maxAge time.Duration, logger *log.Logger) *Feed {
-	return &Feed{src: src, name: name, maxAge: maxAge, log: logger}
+// New prépare le feed de `provider` ; `maxAge` est l'âge au-delà duquel une
+// mesure n'est plus présentée comme actuelle.
+func New(src Source, provider, name string, maxAge time.Duration, logger *log.Logger) *Feed {
+	return &Feed{src: src, provider: provider, name: name, maxAge: maxAge, log: logger}
 }
 
 // Refresh relit la source. Vrai quand ce qui doit être affiché a changé :
@@ -106,26 +108,26 @@ func (f *Feed) Line(now time.Time) string {
 // sur toute mesure, même récente.
 func (f *Feed) message(now time.Time) (string, protocol.State, []string) {
 	if f.blocked != "" {
-		return protocol.UnavailableLine(f.blocked), protocol.Unavailable, nil
+		return protocol.UnavailableLine(f.provider, f.blocked), protocol.Unavailable, nil
 	}
-	return protocol.Message(f.src.Current(), now, f.maxAge, f.src.NextAt())
+	return protocol.Message(f.provider, f.src.Current(), now, f.maxAge, f.src.NextAt())
 }
 
 func (f *Feed) logState(state protocol.State, now time.Time) {
 	switch state {
 	case protocol.NoData:
 		if f.src.NextAt().IsZero() {
-			f.log.Printf("aucune mesure valide : battements seuls (Beacon « En attente de données »)")
+			f.log.Printf("%s : aucune mesure valide, battements seuls (Beacon « En attente de données »)", f.name)
 		} else {
-			f.log.Printf("aucune mesure valide : battements avec l'échéance de la mesure (Beacon « En attente de données — Mesure dans … »)")
+			f.log.Printf("%s : aucune mesure valide, battements avec l'échéance de la mesure (Beacon « En attente de données — Mesure dans … »)", f.name)
 		}
 	case protocol.Fresh:
-		f.log.Printf("mesure à jour : quotas transmis")
+		f.log.Printf("%s : mesure à jour, quotas transmis", f.name)
 	case protocol.Stale:
 		age := f.src.Current().Age(now).Round(time.Second)
-		f.log.Printf("mesure périmée (%s, limite %s) : fenêtres envoyées absentes", age, f.maxAge)
+		f.log.Printf("%s : mesure périmée (%s, limite %s), fenêtres envoyées absentes", f.name, age, f.maxAge)
 	case protocol.Unavailable:
-		f.log.Printf("quotas illisibles (%s) : état dédié transmis au Beacon", f.blocked)
+		f.log.Printf("%s : quotas illisibles (%s), état dédié transmis au Beacon", f.name, f.blocked)
 	}
 }
 
@@ -138,6 +140,9 @@ func Describe(s *quota.Snapshot) string {
 	if s.Test {
 		text += ", données de test"
 	}
+	if s.Provider == quota.Copilot {
+		return text + ", mois " + describeWindow(s.Month)
+	}
 	return text + ", 5 h " + describeWindow(s.FiveHour) + ", 7 jours " + describeWindow(s.SevenDay)
 }
 
@@ -146,8 +151,33 @@ func describeWindow(w *quota.Window) string {
 		return "absente"
 	}
 	text := fmt.Sprintf("used=%g", w.Used)
+	if w.Count != nil {
+		text += fmt.Sprintf(" (%d/%d)", w.Count.Used, w.Count.Limit)
+	}
 	if w.ResetKnown() {
 		text += " reset " + w.ResetsAt.Local().Format("2006-01-02 15:04")
 	}
 	return text
+}
+
+// Group émet les lignes de plusieurs fournisseurs ensemble (link.Feed) : à
+// chaque émission, une ligne par fournisseur, dans l'ordre donné.
+type Group []*Feed
+
+// Refresh relit toutes les sources ; vrai si l'une a changé.
+func (g Group) Refresh(now time.Time) bool {
+	changed := false
+	for _, f := range g {
+		changed = f.Refresh(now) || changed // toutes relues, sans court-circuit
+	}
+	return changed
+}
+
+// Lines rend la ligne de chaque fournisseur.
+func (g Group) Lines(now time.Time) []string {
+	lines := make([]string, len(g))
+	for i, f := range g {
+		lines[i] = f.Line(now)
+	}
+	return lines
 }

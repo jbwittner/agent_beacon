@@ -2,10 +2,13 @@
 
 Firmware pour l'écran rond **Waveshare ESP32-S3-Touch-LCD-2.1** (480 × 480,
 tactile). Il affiche les quotas Claude (fenêtres 5 h et 7 jours, part utilisée,
-temps avant reset), envoyés par l'ordinateur hôte sur le port série USB.
+temps avant reset) et les crédits premium de GitHub Copilot du mois (part
+utilisée, crédits consommés sur inclus), envoyés par l'ordinateur hôte sur le
+port série USB. Un appui sur l'écran passe de Claude à Copilot.
 Le programme de l'ordinateur, `beacon-host` (Go, dans `host/`), est inclus.
 
 <img src="docs/captures/03-quotas.png" width="280" alt="Vue des quotas Claude">
+<img src="docs/captures/17-copilot.png" width="280" alt="Vue des crédits Copilot">
 
 ## Prérequis
 
@@ -62,12 +65,14 @@ dans `host/cmd/` ; le reste de l'outillage est en shell.
 
 Alimenter le Beacon depuis l'ordinateur (jusqu'à Ctrl-C ; détail dans
 [docs/hote.md](docs/hote.md)). Par défaut, `beacon-host` mesure les quotas
-réels de Claude avec le jeton de Claude Code (lu, jamais modifié) : Claude
-Code doit être installé et connecté. Pour les essais, l'API de test, fermée
+réels de Claude avec le jeton de Claude Code, et les crédits Copilot avec le
+jeton Copilot d'OpenCode (lus, jamais modifiés) : Claude Code doit être
+installé et connecté, et Copilot connecté dans OpenCode (sinon l'écran
+Copilot l'indique). Pour les essais, l'API de test, fermée
 par défaut, les remplace par des quotas d'essai :
 
 ```bash
-./dev.sh host              # quotas réels de Claude, une mesure toutes les 10 min
+./dev.sh host              # quotas réels : Claude toutes les 10 min, Copilot toutes les 2 min
 ./dev.sh host -test-api    # API de test sur http://127.0.0.1:7341 (collection Bruno : host/bruno)
 ./dev.sh api-test          # rejoue la collection Bruno contre ce beacon-host
 ./dev.sh sim-port          # sans carte : simulateur derrière un port virtuel (puis host -port …)
@@ -93,7 +98,7 @@ ligne JSON par message :
 
 | Document | Contenu |
 |---|---|
-| [docs/protocole.md](docs/protocole.md) | protocole série v4 : contrat avec l'hôte |
+| [docs/protocole.md](docs/protocole.md) | protocole série v5 : contrat avec l'hôte |
 | [docs/ecran.md](docs/ecran.md) | chaque état de l'écran, avec captures |
 | [docs/architecture.md](docs/architecture.md) | organisation du code, règles, recettes de modification |
 | [docs/hote.md](docs/hote.md) | programme du PC `beacon-host` : lancement, quotas réels, API de test, émission, tests |

@@ -22,12 +22,16 @@ func example() *quota.Snapshot {
 
 func message(t *testing.T, s *quota.Snapshot, now time.Time) (string, State) {
 	t.Helper()
-	line, state, _ := Message(s, now, 5*time.Minute, time.Time{})
+	provider := quota.Claude
+	if s != nil {
+		provider = s.Provider
+	}
+	line, state, _ := Message(provider, s, now, 5*time.Minute, time.Time{})
 	return line, state
 }
 
 func TestMatchesProtocolExample(t *testing.T) {
-	line, state, _ := Message(example(), t0, 5*time.Minute, t0.Add(10*time.Minute))
+	line, state, _ := Message(quota.Claude, example(), t0, 5*time.Minute, t0.Add(10*time.Minute))
 	want := `{"quota":{"provider":"claude","test":false,"age_s":0,"next_in_s":600,"five_hour":{"used":0.62,"reset_in_s":5400},"seven_day":{"used":0.35,"reset_in_s":302400}}}`
 	if line != want || state != Fresh {
 		t.Errorf("ligne :\n  %s\nattendu :\n  %s (état %v)", line, want, state)
@@ -35,18 +39,18 @@ func TestMatchesProtocolExample(t *testing.T) {
 }
 
 func TestNoSnapshotSendsHeartbeat(t *testing.T) {
-	if line, state := message(t, nil, t0); line != "{}" || state != NoData {
-		t.Errorf("sans instantané : %q (%v), attendu {} (aucune donnée)", line, state)
+	if line, state := message(t, nil, t0); line != `{"provider":"claude"}` || state != NoData {
+		t.Errorf("sans instantané : %q (%v), attendu un battement (aucune donnée)", line, state)
 	}
 }
 
 func TestNoSnapshotAnnouncesNextMeasure(t *testing.T) {
-	line, state, _ := Message(nil, t0, time.Hour, t0.Add(14*time.Minute+500*time.Millisecond))
-	if line != `{"next_in_s":840}` || state != NoData {
+	line, state, _ := Message(quota.Claude, nil, t0, time.Hour, t0.Add(14*time.Minute+500*time.Millisecond))
+	if line != `{"provider":"claude","next_in_s":840}` || state != NoData {
 		t.Errorf("sans instantané, mesure prévue : %q (%v)", line, state)
 	}
 	// Mesure due (requête en cours) : 0, jamais négatif.
-	if line, _, _ = Message(nil, t0, time.Hour, t0.Add(-time.Second)); line != `{"next_in_s":0}` {
+	if line, _, _ = Message(quota.Claude, nil, t0, time.Hour, t0.Add(-time.Second)); line != `{"provider":"claude","next_in_s":0}` {
 		t.Errorf("échéance passée : %q", line)
 	}
 }
@@ -85,7 +89,7 @@ func TestValuesAreNotAltered(t *testing.T) {
 
 func TestRetransmissionDoesNotRefresh(t *testing.T) {
 	// 10 min plus tard (limite 1 h) : même valeur, reset décompté depuis la mesure.
-	line, _, _ := Message(example(), t0.Add(10*time.Minute), time.Hour, time.Time{})
+	line, _, _ := Message(quota.Claude, example(), t0.Add(10*time.Minute), time.Hour, time.Time{})
 	if !strings.Contains(line, `"five_hour":{"used":0.62,"reset_in_s":4800}`) {
 		t.Errorf("reset_in_s doit décroître avec le temps : %s", line)
 	}
@@ -96,12 +100,12 @@ func TestRetransmissionDoesNotRefresh(t *testing.T) {
 
 func TestStaleSnapshotIsSentAsAbsent(t *testing.T) {
 	maxAge := 5 * time.Minute
-	if _, state, _ := Message(example(), t0.Add(maxAge), maxAge, time.Time{}); state != Fresh {
+	if _, state, _ := Message(quota.Claude, example(), t0.Add(maxAge), maxAge, time.Time{}); state != Fresh {
 		t.Errorf("à la limite exacte, encore à jour : %v", state)
 	}
 	s := example()
 	s.Test = true
-	line, state, _ := Message(s, t0.Add(maxAge+time.Second), maxAge, time.Time{})
+	line, state, _ := Message(quota.Claude, s, t0.Add(maxAge+time.Second), maxAge, time.Time{})
 	want := `{"quota":{"provider":"claude","test":true,"five_hour":null,"seven_day":null}}`
 	if line != want || state != Stale {
 		t.Errorf("mesure périmée :\n  %s (%v)\nattendu :\n  %s (périmé)", line, state, want)
@@ -124,10 +128,10 @@ func TestResetRoundsDown(t *testing.T) {
 	}
 }
 
-func TestResetBeyondThirtyDaysIsUnknown(t *testing.T) {
+func TestResetBeyondThirtyTwoDaysIsUnknown(t *testing.T) {
 	s := example()
 	s.SevenDay.ResetsAt = t0.Add(MaxResetIn + time.Second)
-	line, _, notes := Message(s, t0, time.Hour, time.Time{})
+	line, _, notes := Message(quota.Claude, s, t0, time.Hour, time.Time{})
 	if !strings.Contains(line, `"seven_day":{"used":0.35}`) || len(notes) != 1 {
 		t.Errorf("reset trop lointain : %s, notes %v", line, notes)
 	}
@@ -153,13 +157,13 @@ func TestLineFitsTheBeacon(t *testing.T) {
 
 func TestUnavailableLine(t *testing.T) {
 	want := `{"quota":{"provider":"claude","test":false,"status":"token_expired","five_hour":null,"seven_day":null}}`
-	if got := UnavailableLine(quota.TokenExpired); got != want {
+	if got := UnavailableLine(quota.Claude, quota.TokenExpired); got != want {
 		t.Errorf("ligne %s\nattendu %s", got, want)
 	}
 }
 
 func TestStatusAbsentFromMeasuredQuota(t *testing.T) {
-	line, _, _ := Message(&quota.Snapshot{Provider: "claude", AcquiredAt: t0}, t0, time.Minute, time.Time{})
+	line, _, _ := Message(quota.Claude, &quota.Snapshot{Provider: "claude", AcquiredAt: t0}, t0, time.Minute, time.Time{})
 	if strings.Contains(line, "status") {
 		t.Errorf("status dans une mesure : %s", line)
 	}
@@ -167,17 +171,73 @@ func TestStatusAbsentFromMeasuredQuota(t *testing.T) {
 
 func TestAgeAndNextRefresh(t *testing.T) {
 	now := t0.Add(25*time.Minute + 30*time.Second)
-	line, _, _ := Message(example(), now, time.Hour, now.Add(4*time.Minute+500*time.Millisecond))
+	line, _, _ := Message(quota.Claude, example(), now, time.Hour, now.Add(4*time.Minute+500*time.Millisecond))
 	if !strings.Contains(line, `"age_s":1530,"next_in_s":240,`) {
 		t.Errorf("âge et prochaine mesure (arrondis vers le bas) : %s", line)
 	}
 	// Mesure en retard sur l'échéance (requête en cours) : 0, jamais négatif.
-	line, _, _ = Message(example(), now, time.Hour, now.Add(-time.Second))
+	line, _, _ = Message(quota.Claude, example(), now, time.Hour, now.Add(-time.Second))
 	if !strings.Contains(line, `"next_in_s":0,`) {
 		t.Errorf("échéance passée : %s", line)
 	}
 	// Sans échéance (API de test) : pas de next_in_s.
-	if line, _, _ = Message(example(), now, time.Hour, time.Time{}); strings.Contains(line, "next_in_s") {
+	if line, _, _ = Message(quota.Claude, example(), now, time.Hour, time.Time{}); strings.Contains(line, "next_in_s") {
 		t.Errorf("next_in_s sans échéance : %s", line)
+	}
+}
+
+// --- Copilot (#5) ----------------------------------------------------------------
+
+func copilotExample() *quota.Snapshot {
+	return &quota.Snapshot{
+		Provider:   quota.Copilot,
+		AcquiredAt: t0,
+		Month:      &quota.Window{Used: 0.3952, ResetsAt: t0.Add(2073600 * time.Second), Count: &quota.Count{Used: 2371, Limit: 6000}},
+	}
+}
+
+func TestCopilotMatchesProtocolExample(t *testing.T) {
+	line, state, _ := Message(quota.Copilot, copilotExample(), t0, time.Hour, t0.Add(10*time.Minute))
+	want := `{"quota":{"provider":"copilot","test":false,"age_s":0,"next_in_s":600,"month":{"used":0.3952,"reset_in_s":2073600,"count":2371,"limit":6000}}}`
+	if line != want || state != Fresh {
+		t.Errorf("ligne :\n  %s\nattendu :\n  %s (état %v)", line, want, state)
+	}
+}
+
+func TestCopilotWithoutCountOrWindow(t *testing.T) {
+	s := copilotExample()
+	s.Month.Count = nil
+	if line, _ := message(t, s, t0); strings.Contains(line, "count") || strings.Contains(line, "limit") {
+		t.Errorf("compteur inventé : %s", line)
+	}
+	s.Month = nil
+	line, _, _ := Message(quota.Copilot, s, t0, time.Hour, time.Time{})
+	if !strings.Contains(line, `"month":null`) || strings.Contains(line, "five_hour") {
+		t.Errorf("fenêtre absente : %s", line)
+	}
+}
+
+func TestCopilotStaleAndHeartbeat(t *testing.T) {
+	line, state, _ := Message(quota.Copilot, copilotExample(), t0.Add(2*time.Hour), time.Hour, time.Time{})
+	if line != `{"quota":{"provider":"copilot","test":false,"month":null}}` || state != Stale {
+		t.Errorf("périmé : %s (%v)", line, state)
+	}
+	if line, _, _ := Message(quota.Copilot, nil, t0, time.Hour, t0.Add(5*time.Minute)); line != `{"provider":"copilot","next_in_s":300}` {
+		t.Errorf("battement : %s", line)
+	}
+}
+
+func TestMonthlyResetUpTo32Days(t *testing.T) {
+	s := copilotExample()
+	s.Month.ResetsAt = t0.Add(31 * 24 * time.Hour)
+	if line, _ := message(t, s, t0); !strings.Contains(line, `"reset_in_s":2678400`) {
+		t.Errorf("31 jours refusés : %s", line)
+	}
+}
+
+func TestCopilotUnavailableLine(t *testing.T) {
+	want := `{"quota":{"provider":"copilot","test":false,"status":"no_credentials","month":null}}`
+	if got := UnavailableLine(quota.Copilot, quota.NoCredentials); got != want {
+		t.Errorf("ligne %s\nattendu %s", got, want)
 	}
 }

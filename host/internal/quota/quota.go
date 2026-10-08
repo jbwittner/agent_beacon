@@ -7,15 +7,32 @@
 // ancienne acquisition.
 package quota
 
-import "time"
+import (
+	"fmt"
+	"time"
+)
 
-// Provider est le seul fournisseur accepté, comme côté Beacon.
-const Provider = "claude"
+// Fournisseurs acceptés, comme côté Beacon. Chacun a ses fenêtres : 5 h et
+// 7 jours pour Claude, le mois pour Copilot.
+const (
+	Claude  = "claude"
+	Copilot = "copilot"
+)
+
+// Providers : tous les fournisseurs, dans l'ordre d'émission.
+var Providers = []string{Claude, Copilot}
 
 // Window est une fenêtre de quota mesurée.
 type Window struct {
 	Used     float64   // part utilisée : 0.62 = 62 %, peut dépasser 1
 	ResetsAt time.Time // heure du reset ; zéro = inconnue
+	Count    *Count    // consommation en unités (crédits Copilot) ; nil = non fournie
+}
+
+// Count : consommation en unités, « 2 371 / 6 000 ».
+type Count struct {
+	Used  int64 `json:"used"`  // unités consommées, peut dépasser Limit
+	Limit int64 `json:"limit"` // unités incluses dans la période, > 0
 }
 
 // ResetKnown dit si l'heure du reset est connue.
@@ -26,8 +43,9 @@ type Snapshot struct {
 	Provider   string
 	Test       bool      // donnée de fixture : jamais présentée comme réelle
 	AcquiredAt time.Time // moment de la mesure, pas de sa réception
-	FiveHour   *Window   // nil = donnée absente
-	SevenDay   *Window   // nil = donnée absente
+	FiveHour   *Window   // Claude ; nil = donnée absente
+	SevenDay   *Window   // Claude ; nil = donnée absente
+	Month      *Window   // Copilot ; nil = donnée absente
 }
 
 // Age rend l'âge de la mesure à `now` (jamais négatif, même si l'horloge du
@@ -51,10 +69,11 @@ const (
 	// TokenExpired : le jeton de Claude Code est expiré ; Claude Code le
 	// renouvellera à sa prochaine utilisation. Beacon : « En veille ».
 	TokenExpired Status = "token_expired"
-	// AuthRefused : Anthropic refuse un jeton pourtant valide.
+	// AuthRefused : le fournisseur (Anthropic, GitHub) refuse un jeton
+	// pourtant valide.
 	AuthRefused Status = "auth_refused"
-	// NoCredentials : identifiants de Claude Code absents, illisibles ou
-	// dont l'accès est refusé.
+	// NoCredentials : identifiants absents, illisibles ou dont l'accès est
+	// refusé (Claude Code, OpenCode pour Copilot).
 	NoCredentials Status = "no_credentials"
 )
 
@@ -68,3 +87,15 @@ type UnavailableError struct {
 
 func (e *UnavailableError) Error() string { return e.Err.Error() }
 func (e *UnavailableError) Unwrap() error { return e.Err }
+
+// RateLimitError : le fournisseur demande de ralentir (429).
+type RateLimitError struct {
+	RetryAfter time.Duration // zéro : non précisé
+}
+
+func (e *RateLimitError) Error() string {
+	if e.RetryAfter > 0 {
+		return fmt.Sprintf("trop de requêtes (429), nouvel essai demandé dans %s", e.RetryAfter)
+	}
+	return "trop de requêtes (429)"
+}

@@ -43,10 +43,13 @@ LineAssembler::Result LineAssembler::feed(char c) {
 
 namespace {
 
-// Au-delà de 30 jours, un reset_in_s est forcément une erreur de l'hôte
-// (les fenêtres font 5 h et 7 jours). La borne évite aussi tout débordement
-// de millis() dans le calcul de l'échéance.
-constexpr double kMaxResetInS = 30.0 * 24 * 3600;
+// Au-delà de 32 jours, une durée est forcément une erreur de l'hôte (les
+// fenêtres font 5 h, 7 jours ou un mois, jusqu'à 31 jours). La borne évite
+// aussi tout débordement de millis() dans le calcul de l'échéance.
+constexpr double kMaxResetInS = 32.0 * 24 * 3600;
+
+// Compteurs de crédits (`count`, `limit`) : au-delà, la valeur est absurde.
+constexpr double kMaxCount = 1e9;
 
 // Ajoute un avertissement au diagnostic, séparé par « ; ». Tronque sans
 // déborder si la place manque : le diagnostic ne sert qu'aux logs.
@@ -63,6 +66,10 @@ bool parse_provider(const char *name, Provider &out) {
   if (name == nullptr) return false;
   if (strcmp(name, "claude") == 0) {
     out = Provider::Claude;
+    return true;
+  }
+  if (strcmp(name, "copilot") == 0) {
+    out = Provider::Copilot;
     return true;
   }
   return false;
@@ -137,6 +144,24 @@ QuotaWindow parse_window(JsonVariantConst json, const char *key, Message &out) {
       add_diagnostic(out, problem);
     }
   }
+
+  // Compteurs : les deux ou rien, entiers, avec une limite non nulle. Comme
+  // le reset, ils n'ont de sens qu'avec une valeur.
+  JsonVariantConst count = json["count"];
+  JsonVariantConst limit = json["limit"];
+  if (window.known && (!count.isNull() || !limit.isNull())) {
+    const double c = count.as<double>();
+    const double l = limit.as<double>();
+    if (count.is<double>() && limit.is<double>() && c >= 0.0 && c <= kMaxCount && l >= 1.0 &&
+        l <= kMaxCount && c == (double)(uint32_t)c && l == (double)(uint32_t)l) {
+      window.countKnown = true;
+      window.count = (uint32_t)c;
+      window.limit = (uint32_t)l;
+    } else {
+      snprintf(problem, sizeof(problem), "%s.count/limit invalides", key);
+      add_diagnostic(out, problem);
+    }
+  }
   return window;
 }
 
@@ -163,8 +188,16 @@ void parse_quota(JsonVariantConst json, Message &out) {
   out.quota.status = parse_status(json["status"], out);
   parse_seconds(json["age_s"], "quota.age_s", out.quota.ageKnown, out.quota.ageS, out);
   parse_seconds(json["next_in_s"], "quota.next_in_s", out.quota.nextKnown, out.quota.nextInS, out);
-  out.quota.fiveHour = parse_window(json["five_hour"], "five_hour", out);
-  out.quota.sevenDay = parse_window(json["seven_day"], "seven_day", out);
+  // Chaque fournisseur a ses fenêtres ; les autres clés sont ignorées.
+  switch (out.quota.provider) {
+    case Provider::Claude:
+      out.quota.fiveHour = parse_window(json["five_hour"], "five_hour", out);
+      out.quota.sevenDay = parse_window(json["seven_day"], "seven_day", out);
+      break;
+    case Provider::Copilot:
+      out.quota.month = parse_window(json["month"], "month", out);
+      break;
+  }
   out.hasQuota = true;
 }
 
@@ -193,6 +226,14 @@ ParseStatus parse_message(const char *json, size_t length, Message &out) {
   }
 
   if (!root["quota"].isNull()) parse_quota(root["quota"], out);
+  // Battement : `provider` à la racine dit de quel fournisseur il annonce la
+  // mesure (Claude si absent, comme avant le protocole 5).
+  JsonVariantConst pendingProvider = root["provider"];
+  if (!pendingProvider.isNull() && !parse_provider(pendingProvider.as<const char *>(), out.pendingProvider)) {
+    add_diagnostic(out, "provider inconnu");
+    out.pendingValid = false;
+    return ParseStatus::Ok;
+  }
   parse_seconds(root["next_in_s"], "next_in_s", out.nextKnown, out.nextInS, out);
 
   return ParseStatus::Ok;

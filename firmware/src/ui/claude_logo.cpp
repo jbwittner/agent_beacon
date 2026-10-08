@@ -1,4 +1,4 @@
-#include "ui/mascot.h"
+#include "ui/claude_logo.h"
 
 #include "ui/theme.h"
 
@@ -25,13 +25,13 @@ constexpr uint32_t kBlinkEvery = 20; // un clignement toutes les N images (~3 s)
 
 }  // namespace
 
-void Mascot::create(lv_obj_t *parent, uint8_t pixelWidth, uint8_t pixelHeight) {
+void ClaudeLogo::create(lv_obj_t *parent, uint8_t pixelWidth, uint8_t pixelHeight) {
   pixelWidth_ = pixelWidth;
   pixelHeight_ = pixelHeight;
 
   lv_style_init(&style_);
   lv_style_set_bg_opa(&style_, LV_OPA_COVER);
-  lv_style_set_bg_color(&style_, lv_color_hex(theme::kClaude));
+  lv_style_set_bg_color(&style_, lv_color_hex(theme::kClaudeLogo));
 
   root_ = lv_obj_create(parent);
   lv_obj_remove_style_all(root_);
@@ -59,11 +59,11 @@ void Mascot::create(lv_obj_t *parent, uint8_t pixelWidth, uint8_t pixelHeight) {
   set_active(false);
 }
 
-void Mascot::set_active(bool active) {
+void ClaudeLogo::set_active(bool active) {
   if (active == active_) return;
   active_ = active;
 
-  lv_style_set_bg_color(&style_, lv_color_hex(active ? theme::kClaude : theme::kUnavailable));
+  lv_style_set_bg_color(&style_, lv_color_hex(active ? theme::kClaudeLogo : theme::kUnavailable));
   lv_obj_report_style_change(&style_);
 
   if (active) {
@@ -75,12 +75,12 @@ void Mascot::set_active(bool active) {
   }
 }
 
-void Mascot::on_timer(lv_timer_t *timer) {
-  Mascot *self = static_cast<Mascot *>(timer->user_data);
+void ClaudeLogo::on_timer(lv_timer_t *timer) {
+  ClaudeLogo *self = static_cast<ClaudeLogo *>(timer->user_data);
   self->draw_frame(++self->step_);
 }
 
-lv_obj_t *Mascot::make_pixel(lv_obj_t *parent, int col, int row, int cols) {
+lv_obj_t *ClaudeLogo::make_pixel(lv_obj_t *parent, int col, int row, int cols) {
   lv_obj_t *px = lv_obj_create(parent);
   lv_obj_remove_style_all(px);
   lv_obj_add_style(px, &style_, 0);
@@ -93,7 +93,7 @@ lv_obj_t *Mascot::make_pixel(lv_obj_t *parent, int col, int row, int cols) {
 // Cycle de marche en 4 images : 0 et 2 pattes au sol, 1 pattes 1 et 3
 // levées, 3 pattes 2 et 4 levées. Quand une patte se lève, le corps monte
 // un peu et les pattes au sol s'allongent pour rester posées.
-void Mascot::draw_frame(uint32_t step) {
+void ClaudeLogo::draw_frame(uint32_t step) {
   const uint8_t phase = step % 4;
   const bool walking = phase == 1 || phase == 3;
   const int bob = pixelHeight_ / 5;

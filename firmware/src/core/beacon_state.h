@@ -12,6 +12,9 @@
  *  - perte de liaison : les quotas sont effacés, rien n'est restauré à la
  *    reprise (#11) ;
  *  - à la reprise, « en attente de données » jusqu'au prochain quota (#11).
+ *
+ * Chaque fournisseur (Claude, Copilot) a son instantané et sa mesure prévue :
+ * l'écran montre celui que l'utilisateur a choisi (#6).
  */
 #include <stdint.h>
 #include "core/model.h"
@@ -63,12 +66,14 @@ struct ProviderQuotas {
     uint32_t elapsedS = (nowMs - receivedAtMs) / 1000;
     return elapsedS >= nextInS ? 0 : nextInS - elapsedS;
   }
-  WindowState fiveHour;
-  WindowState sevenDay;
+  WindowState fiveHour;  // Claude
+  WindowState sevenDay;  // Claude
+  WindowState month;     // Copilot
 };
 
-// Mesure prévue par un hôte qui n'a encore rien mesuré, annoncée dans ses
-// battements : « En attente de données » dit alors quand elle arrivera.
+// Mesure prévue par un hôte qui n'a encore rien mesuré pour un fournisseur,
+// annoncée dans ses battements : « En attente de données » dit alors quand
+// elle arrivera.
 struct PendingMeasure {
   bool known = false;
   uint32_t nextInS = 0;  // à la réception
@@ -96,7 +101,7 @@ class BeaconState {
 
   LinkStatus link() const;
   const ProviderQuotas &quotas(Provider provider) const;
-  const PendingMeasure &pending() const { return pending_; }
+  const PendingMeasure &pending(Provider provider) const { return pending_[(size_t)provider]; }
 
   // Augmente à chaque changement d'état : permet à l'interface de ne
   // redessiner que si nécessaire.
@@ -109,7 +114,7 @@ class BeaconState {
   bool connected_ = false;
   uint32_t lastMessageMs_ = 0;
   ProviderQuotas quotas_[kProviderCount];
-  PendingMeasure pending_;
+  PendingMeasure pending_[kProviderCount];
   uint32_t revision_ = 0;
 };
 

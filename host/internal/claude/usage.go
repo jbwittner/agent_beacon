@@ -32,18 +32,6 @@ var (
 	errRedirect     = errors.New("redirection refusée")
 )
 
-// RateLimitError : Anthropic demande de ralentir (429).
-type RateLimitError struct {
-	RetryAfter time.Duration // zéro : non précisé
-}
-
-func (e *RateLimitError) Error() string {
-	if e.RetryAfter > 0 {
-		return fmt.Sprintf("trop de requêtes (429), nouvel essai demandé dans %s", e.RetryAfter)
-	}
-	return "trop de requêtes (429)"
-}
-
 // StatusError : autre réponse HTTP inattendue (5xx…). Le corps n'est pas
 // repris.
 type StatusError struct {
@@ -100,7 +88,7 @@ func (c *Client) Fetch(ctx context.Context, token string) ([]byte, error) {
 	case resp.StatusCode == http.StatusForbidden:
 		return nil, ErrForbidden
 	case resp.StatusCode == http.StatusTooManyRequests:
-		return nil, &RateLimitError{RetryAfter: retryAfter(resp.Header.Get("Retry-After"), time.Now())}
+		return nil, &quota.RateLimitError{RetryAfter: retryAfter(resp.Header.Get("Retry-After"), time.Now())}
 	default:
 		return nil, &StatusError{Code: resp.StatusCode}
 	}
@@ -153,7 +141,7 @@ func ParseUsage(body []byte, acquiredAt time.Time) (*quota.Snapshot, []string, e
 	if err := json.Unmarshal(body, &raw); err != nil {
 		return nil, nil, fmt.Errorf("réponse illisible (objet JSON attendu) : %w", err)
 	}
-	snap := &quota.Snapshot{Provider: quota.Provider, AcquiredAt: acquiredAt}
+	snap := &quota.Snapshot{Provider: quota.Claude, AcquiredAt: acquiredAt}
 	var warnings []string
 	snap.FiveHour, warnings = usageWindow("five_hour", raw.FiveHour, warnings)
 	snap.SevenDay, warnings = usageWindow("seven_day", raw.SevenDay, warnings)

@@ -33,8 +33,9 @@ type Feed interface {
 	// Refresh relit la source ; vrai si l'instantané a changé et doit
 	// partir sans attendre le prochain battement.
 	Refresh(now time.Time) bool
-	// Line rend la ligne à émettre maintenant, sans retour à la ligne.
-	Line(now time.Time) string
+	// Lines rend les lignes à émettre maintenant (une par fournisseur), sans
+	// retour à la ligne.
+	Lines(now time.Time) []string
 }
 
 // Config règle les délais. Les valeurs nulles prennent celles de Defaults.
@@ -228,15 +229,16 @@ func (s *session) waitReady(ctx context.Context, lines <-chan string, readErr <-
 
 func (s *session) send() error {
 	now := s.cfg.Now()
-	line := s.feed.Line(now)
-	if _, err := io.WriteString(s.ep.Port, line+"\n"); err != nil {
-		return err
+	for _, line := range s.feed.Lines(now) {
+		if _, err := io.WriteString(s.ep.Port, line+"\n"); err != nil {
+			return err
+		}
+		s.cfg.Monitor.update(func(st *Status) { st.LastLine, st.LastSentAt = line, now })
+		if s.cfg.Verbose {
+			s.cfg.Log.Printf("> %s", line)
+		}
 	}
 	s.lastSent = now
-	s.cfg.Monitor.update(func(st *Status) { st.LastLine, st.LastSentAt = line, now })
-	if s.cfg.Verbose {
-		s.cfg.Log.Printf("> %s", line)
-	}
 	return nil
 }
 
@@ -254,8 +256,8 @@ func (s *session) handle(line string) bool {
 	case strings.HasPrefix(line, "# pret"):
 		s.cfg.Log.Printf("< %s", line)
 		s.cfg.Monitor.update(func(st *Status) { st.Board = line })
-		if !strings.Contains(line, "protocole 4") {
-			s.cfg.Log.Printf("attention : ce programme parle le protocole 4, le Beacon annonce autre chose (firmware à mettre à jour ?)")
+		if !strings.Contains(line, "protocole 5") {
+			s.cfg.Log.Printf("attention : ce programme parle le protocole 5, le Beacon annonce autre chose (firmware à mettre à jour ?)")
 		}
 		return true
 	case strings.HasPrefix(line, "#"):

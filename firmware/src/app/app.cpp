@@ -21,6 +21,9 @@ BeaconState gState;
 BeaconScreen gScreen;
 uint32_t gRenderedRevision = 0;
 uint32_t gLastRenderMs = 0;
+// Fournisseur affiché, choisi au toucher (#6). Claude au démarrage ; le
+// choix reste jusqu'au prochain appui, même après une perte de liaison.
+Provider gSelected = Provider::Claude;
 
 void log_line(const char *prefix, const char *detail) {
   char line[kDiagnosticSize + 32];
@@ -30,9 +33,15 @@ void log_line(const char *prefix, const char *detail) {
 
 void render_now() {
   const uint32_t now = platform_now_ms();
-  gScreen.render(build_view(gState, now));
+  gScreen.render(build_view(gState, gSelected, now));
   gRenderedRevision = gState.revision();
   gLastRenderMs = now;
+}
+
+// Appui bref sur l'écran : fournisseur suivant, affiché tout de suite.
+void on_touch() {
+  gSelected = next_provider(gSelected);
+  render_now();
 }
 
 void handle_line(const char *line, size_t length) {
@@ -54,6 +63,7 @@ void handle_line(const char *line, size_t length) {
 
 void app_init() {
   gScreen.build(lv_scr_act());
+  gScreen.set_touch_handler(on_touch);
   render_now();
 }
 

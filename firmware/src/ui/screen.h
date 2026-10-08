@@ -8,15 +8,22 @@
  */
 #include <lvgl.h>
 #include "core/view_model.h"
-#include "ui/mascot.h"
+#include "ui/claude_logo.h"
+#include "ui/copilot_logo.h"
 
 namespace beacon {
 
 class BeaconScreen {
  public:
+  using TouchHandler = void (*)();
+
   // Construit l'interface sur `screen` (en général lv_scr_act()), après en
   // avoir retiré tout contenu existant.
   void build(lv_obj_t *screen);
+
+  // Appelé à chaque appui bref n'importe où sur l'écran (alternance des
+  // fournisseurs, #6).
+  void set_touch_handler(TouchHandler handler) { touchHandler_ = handler; }
 
   // Met l'écran en conformité avec `view`. Ne touche que ce qui a changé :
   // l'écran étant redessiné entièrement à chaque modification (full_refresh),
@@ -31,21 +38,39 @@ class BeaconScreen {
     lv_obj_t *value;
     lv_obj_t *caption;
     lv_obj_t *reset;
+    lv_obj_t *count;  // compteur « 2 371 / 6 000 » ; nullptr si la fenêtre n'en a pas
   };
 
   void build_quota_view(lv_obj_t *parent);
+  void build_month_view(lv_obj_t *parent);
+  void build_footer(lv_obj_t *parent);
   void build_status_view(lv_obj_t *parent);
+  void render_identity(const ScreenView &view);
+  void render_footer(const ScreenView &view);
   void render_window(WindowWidgets &widgets, const WindowView &view);
   static uint32_t arc_color(const WindowWidgets &widgets, Tone tone);
+  static void on_clicked(lv_event_t *event);
 
-  Mascot mascot_;
-  lv_obj_t *header_ = nullptr;        // mascotte + nom du fournisseur
+  TouchHandler touchHandler_ = nullptr;
+
+  // En-tête : logo du fournisseur (un seul visible) + son nom.
+  ClaudeLogo claudeLogo_;
+  CopilotLogo copilotLogo_;
+  lv_obj_t *header_ = nullptr;
   lv_obj_t *providerName_ = nullptr;
 
+  // Claude : deux anneaux.
   lv_obj_t *quotaView_ = nullptr;
   WindowWidgets fiveHour_ = {};
   WindowWidgets sevenDay_ = {};
-  lv_obj_t *refresh_ = nullptr;  // bas d'écran : minuteur, âge
+
+  // Copilot : l'anneau extérieur seul, partagé avec fiveHour_.
+  lv_obj_t *monthView_ = nullptr;
+  WindowWidgets month_ = {};
+
+  // Bas d'écran des deux vues de quotas.
+  lv_obj_t *footer_ = nullptr;
+  lv_obj_t *refresh_ = nullptr;  // minuteur, âge
   lv_obj_t *testBadge_ = nullptr;
   bool testBadgeLowered_ = false;  // bandeau placé sous la ligne du bas
 

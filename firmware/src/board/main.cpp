@@ -70,7 +70,7 @@ static void announce_ready() {
   char sha[9];
   esp_app_get_elf_sha256(sha, sizeof(sha));
   char line[48];
-  snprintf(line, sizeof(line), "# pret (protocole 4, firmware %s)", sha);
+  snprintf(line, sizeof(line), "# pret (protocole 5, firmware %s)", sha);
   beacon::platform_send_line(line);
 }
 
@@ -78,7 +78,14 @@ static void announce_ready() {
 // Arduino
 // ---------------------------------------------------------------------------
 
+// Tampon de réception USB : 256 octets par défaut. L'hôte envoie une ligne
+// par fournisseur d'un coup (jusqu'à 511 octets chacune) pendant que loop()
+// dessine l'écran : au-delà, les octets sont perdus et la ligne tronquée est
+// ignorée (« InvalidInput »).
+constexpr size_t kSerialRxBufferSize = 4096;
+
 void setup() {
+  Serial.setRxBufferSize(kSerialRxBufferSize);  // avant begin()
   Serial.begin(115200);
   Driver_Init();
   LCD_Init();  // si l'écran est réinitialisé plus tard, réinitialiser aussi la carte SD

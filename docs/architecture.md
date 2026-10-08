@@ -46,7 +46,8 @@ firmware/
     │   └── platform.h         services à fournir par chaque plateforme
     ├── ui/                  LVGL
     │   ├── screen.*           objets de l'écran et rendu d'une ScreenView
-    │   ├── mascot.*           mascotte Claude animée
+    │   ├── claude_logo.*      logo Claude animé (la mascotte de Claude Code)
+    │   ├── copilot_logo.*     logo Copilot animé
     │   ├── theme.h            couleurs et géométrie
     │   └── fonts/             polices avec accents (générées)
     ├── board/               carte Waveshare
@@ -58,7 +59,7 @@ scenarios/                   scénarios rejouables, simulateur ou carte (capture
 test/                        tests Unity de core/ (pio test -e test)
 tools/gen_fonts.sh           régénère ui/fonts/
 host/                        outils du PC en Go : docs/hote.md
-  cmd/beacon-host/             alimente le Beacon (protocole v4, quotas Claude ou API de test)
+  cmd/beacon-host/             alimente le Beacon (protocole v5, quotas Claude et Copilot ou API de test)
   cmd/beacon-send/             rejoue un scénario sur la carte (./dev.sh send)
   cmd/sim-port/                simulateur derrière un port série virtuel (./dev.sh sim-port)
 docs/                        protocole, écran, décisions, architecture, hôte
@@ -76,9 +77,9 @@ docs/                        protocole, écran, décisions, architecture, hôte
 5. `build_view()` traduit l'état en `ScreenView` : vue à afficher, textes,
    valeurs grisées. **Toutes les décisions d'affichage sont là**, et donc
    testées.
-6. `BeaconScreen::render()` applique la vue aux objets LVGL, en ne touchant
-   que ce qui a changé (avec `full_refresh`, toute modification redessine
-   l'écran entier).
+. Un appui sur l'écran (`LV_EVENT_CLICKED` sur l'écran, aucun objet n'est
+   cliquable) appelle `on_touch()` dans `app/` : le fournisseur choisi passe
+   au suivant (`next_provider`) et l'écran est redessiné tout de suite.
 
 ## Règles à respecter
 
@@ -149,19 +150,25 @@ police 48 px ne contient que `0-9 % -` pour économiser la flash.
 
 ### Ajouter un fournisseur
 
-Le modèle est prévu pour plusieurs fournisseurs (Copilot, #5) :
+Claude et Copilot sont gérés ; un troisième suit le même chemin :
 
-1. `core/model.h` : nouvelle valeur de `Provider`, augmenter `kProviderCount`.
-2. `core/protocol.cpp` : nom JSON dans `parse_provider`.
-3. `core/view_model.cpp` : nom affiché dans `provider_name`, et choix du
-   fournisseur affiché dans `build_view` (alternance au toucher, #6).
-4. `ui/` : identité visuelle du fournisseur (la mascotte est propre à Claude).
+1. `core/model.h` : nouvelle valeur de `Provider`, augmenter `kProviderCount` ;
+   ses fenêtres dans `QuotaReport` (et `ProviderQuotas`, `core/beacon_state.*`).
+2. `core/protocol.cpp` : nom JSON dans `parse_provider`, ses fenêtres dans
+   `parse_quota`.
+3. `core/view_model.cpp` : nom dans `provider_name`, textes d'état dans
+   `unavailable_texts`, sa vue (`Screen`) dans `build_view`. `next_provider`
+   l'ajoute d'office à l'alternance au toucher.
+4. `ui/` : son logo (`ui/<fournisseur>_logo.*`, sur le modèle de
+   `claude_logo` et `copilot_logo`), sa couleur dans `theme.h`, sa vue dans
+   `screen.cpp`.
+5. Hôte : voir [hote.md](hote.md#ajouter-une-source-de-quotas).
 
 ## Tests et validation
 
 | Commande | Vérifie |
 |---|---|
-| `./dev.sh test` | protocole, état, vue : toutes les règles de #4, #11 et #12 |
+| `./dev.sh test` | protocole, état, vue : toutes les règles de #4, #11, #12, et de Copilot (#5, #6) |
 | `./dev.sh scenario scenarios/parcours.txt` | parcours complet dans le simulateur ; captures dans `.pio/captures/` |
 | `./dev.sh shots` | régénère les captures de `docs/captures/` |
 | `./dev.sh build` | la carte compile |
@@ -189,9 +196,9 @@ dans l'en-tête de `sim/main_sim.cpp`). Ils servent aux deux cibles :
 ```
 
 Avant de tester, vérifier que la carte tourne bien le dernier firmware : son
-message de démarrage `# pret (protocole 4, firmware xxxxxxxx)` doit porter la
+message de démarrage `# pret (protocole 5, firmware xxxxxxxx)` doit porter la
 même empreinte que `./dev.sh version` (sinon : `./dev.sh upload`). Le
-simulateur, lui, annonce simplement `# pret (protocole 4)`.
+simulateur, lui, annonce simplement `# pret (protocole 5)`.
 
 Le port est détecté par son identifiant USB (Espressif, VID `303A`) ;
 `-port` pour le forcer, `-shot-pause 2s` pour changer la pause sur chaque

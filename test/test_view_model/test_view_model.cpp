@@ -22,7 +22,13 @@ static Message quota_message() {
 static ScreenView view_after(const Message &m, uint32_t receivedMs, uint32_t nowMs) {
   BeaconState s;
   s.on_message(m, receivedMs);
-  return build_view(s, nowMs);
+  return build_view(s, Provider::Claude, nowMs);
+}
+
+static ScreenView view_after_provider(const Message &m, Provider selected) {
+  BeaconState s;
+  s.on_message(m, 0);
+  return build_view(s, selected, 0);
 }
 
 // --- Formats -----------------------------------------------------------------
@@ -61,11 +67,11 @@ void test_format_percent() {
 
 void test_disconnected_view() {
   BeaconState s;
-  ScreenView v = build_view(s, 0);
+  ScreenView v = build_view(s, Provider::Claude, 0);
   TEST_ASSERT_EQUAL(Screen::Status, v.screen);
   TEST_ASSERT_EQUAL_STRING("Déconnecté", v.statusTitle);
   TEST_ASSERT_EQUAL_STRING("Aucune information reçue", v.statusDetail);
-  TEST_ASSERT_FALSE(v.mascotActive);
+  TEST_ASSERT_FALSE(v.logoActive);
 }
 
 void test_waiting_view() {
@@ -82,7 +88,7 @@ void test_waiting_view_shows_next_measure() {
   ScreenView v = view_after(m, 0, 60000);
   TEST_ASSERT_EQUAL_STRING("En attente de données", v.statusTitle);
   TEST_ASSERT_EQUAL_STRING("Mesure dans 13 min", v.statusDetail);
-  TEST_ASSERT_FALSE(v.mascotActive);
+  TEST_ASSERT_FALSE(v.logoActive);
 
   v = view_after(m, 0, 840000);
   TEST_ASSERT_EQUAL_STRING("Mesure en cours", v.statusDetail);
@@ -95,7 +101,7 @@ void test_valid_reception_shows_values_windows_and_unit() {
   TEST_ASSERT_EQUAL(Screen::Quotas, v.screen);
   TEST_ASSERT_EQUAL_STRING("Claude", v.providerName);
   TEST_ASSERT_FALSE(v.testBadge);
-  TEST_ASSERT_TRUE(v.mascotActive);
+  TEST_ASSERT_TRUE(v.logoActive);
 
   TEST_ASSERT_EQUAL(Tone::Normal, v.fiveHour.tone);
   TEST_ASSERT_EQUAL_STRING("62 %", v.fiveHour.value);
@@ -119,7 +125,7 @@ void test_new_reception_updates_display() {
   Message next = quota_message();
   next.quota.fiveHour.used = 0.7f;
   s.on_message(next, 60000);
-  TEST_ASSERT_EQUAL_STRING("70 %", build_view(s, 60000).fiveHour.value);
+  TEST_ASSERT_EQUAL_STRING("70 %", build_view(s, Provider::Claude, 60000).fiveHour.value);
 }
 
 void test_missing_window_is_greyed_never_zero() {
@@ -221,16 +227,16 @@ void test_back_to_normal_after_reset() {
   Message full = quota_message();
   full.quota.fiveHour = {true, 0.98f, true, 60};
   s.on_message(full, 0);
-  TEST_ASSERT_EQUAL(Tone::Critical, build_view(s, 0).fiveHour.tone);
+  TEST_ASSERT_EQUAL(Tone::Critical, build_view(s, Provider::Claude, 0).fiveHour.tone);
 
   // Reset passé sans nouveau message : grisé, plus de rouge
-  TEST_ASSERT_EQUAL(Tone::Unavailable, build_view(s, 60000).fiveHour.tone);
+  TEST_ASSERT_EQUAL(Tone::Unavailable, build_view(s, Provider::Claude, 60000).fiveHour.tone);
 
   // Nouvelle fenêtre, peu consommée : couleur normale
   Message fresh = quota_message();
   fresh.quota.fiveHour = {true, 0.02f, true, 5 * 3600};
   s.on_message(fresh, 61000);
-  TEST_ASSERT_EQUAL(Tone::Normal, build_view(s, 61000).fiveHour.tone);
+  TEST_ASSERT_EQUAL(Tone::Normal, build_view(s, Provider::Claude, 61000).fiveHour.tone);
 }
 
 // --- Quotas illisibles côté PC (#14) -----------------------------------------
@@ -247,7 +253,7 @@ void test_expired_token_shows_standby() {
   TEST_ASSERT_EQUAL(Screen::Status, v.screen);
   TEST_ASSERT_EQUAL_STRING("En veille", v.statusTitle);
   TEST_ASSERT_EQUAL_STRING("Ouvre Claude Code", v.statusDetail);
-  TEST_ASSERT_FALSE(v.mascotActive);
+  TEST_ASSERT_FALSE(v.logoActive);
 }
 
 void test_each_status_has_its_own_screen() {
@@ -271,16 +277,134 @@ void test_each_status_has_its_own_screen() {
 void test_status_replaces_quotas_then_quotas_come_back() {
   BeaconState s;
   s.on_message(quota_message(), 0);
-  TEST_ASSERT_EQUAL(Screen::Quotas, build_view(s, 0).screen);
+  TEST_ASSERT_EQUAL(Screen::Quotas, build_view(s, Provider::Claude, 0).screen);
 
   s.on_message(status_message(SourceStatus::TokenExpired), 1000);
-  TEST_ASSERT_EQUAL(Screen::Status, build_view(s, 1000).screen);
+  TEST_ASSERT_EQUAL(Screen::Status, build_view(s, Provider::Claude, 1000).screen);
 
   // Claude Code a renouvelé le jeton : reprise sans action sur le Beacon.
   s.on_message(quota_message(), 2000);
-  ScreenView v = build_view(s, 2000);
+  ScreenView v = build_view(s, Provider::Claude, 2000);
   TEST_ASSERT_EQUAL(Screen::Quotas, v.screen);
   TEST_ASSERT_EQUAL_STRING("62 %", v.fiveHour.value);
+}
+
+// --- Copilot et alternance au toucher (#5, #6) ------------------------------------
+
+static Message copilot_message() {
+  Message m;
+  m.hasQuota = true;
+  m.quota.provider = Provider::Copilot;
+  m.quota.month = {true, 0.3952f, true, 23 * 86400 + 14 * 3600, true, 2371, 6000};
+  return m;
+}
+
+void test_format_count() {
+  char out[kViewTextSize];
+  format_count(2371, 6000, out, sizeof(out));
+  TEST_ASSERT_EQUAL_STRING("2 371 / 6 000", out);
+  format_count(0, 300, out, sizeof(out));
+  TEST_ASSERT_EQUAL_STRING("0 / 300", out);
+  format_count(1005, 1000000, out, sizeof(out));
+  TEST_ASSERT_EQUAL_STRING("1 005 / 1 000 000", out);
+}
+
+void test_touch_alternates_providers() {
+  TEST_ASSERT_EQUAL(Provider::Copilot, next_provider(Provider::Claude));
+  TEST_ASSERT_EQUAL(Provider::Claude, next_provider(Provider::Copilot));
+}
+
+void test_copilot_shows_one_ring_with_counts() {
+  BeaconState s;
+  s.on_message(copilot_message(), 0);
+  ScreenView v = build_view(s, Provider::Copilot, 0);
+  TEST_ASSERT_EQUAL(Screen::Monthly, v.screen);
+  TEST_ASSERT_EQUAL(Provider::Copilot, v.provider);
+  TEST_ASSERT_FALSE(v.innerRing);
+  TEST_ASSERT_TRUE(v.logoActive);
+  TEST_ASSERT_EQUAL_STRING("Copilot", v.providerName);
+  TEST_ASSERT_EQUAL_STRING("40 %", v.month.value);
+  TEST_ASSERT_EQUAL_UINT8(40, v.month.arcPercent);
+  TEST_ASSERT_EQUAL(Tone::Normal, v.month.tone);
+  TEST_ASSERT_EQUAL_STRING("crédits du mois · utilisé", v.month.caption);
+  TEST_ASSERT_EQUAL_STRING("2 371 / 6 000", v.month.count);
+  TEST_ASSERT_EQUAL_STRING("reset dans 23 j 14 h", v.month.reset);
+}
+
+void test_copilot_thresholds_and_missing_counts() {
+  Message m = copilot_message();
+  m.quota.month.used = 0.85f;
+  m.quota.month.countKnown = false;
+  ScreenView v = view_after_provider(m, Provider::Copilot);
+  TEST_ASSERT_EQUAL(Tone::Warning, v.month.tone);
+  TEST_ASSERT_EQUAL_STRING("", v.month.count);  // pas de compteur : rien d'inventé
+
+  m.quota.month = QuotaWindow();  // fenêtre absente : grisée, jamais 0 %
+  v = view_after_provider(m, Provider::Copilot);
+  TEST_ASSERT_EQUAL(Tone::Unavailable, v.month.tone);
+  TEST_ASSERT_EQUAL_STRING("--", v.month.value);
+  TEST_ASSERT_EQUAL_STRING("donnée absente", v.month.reset);
+  TEST_ASSERT_EQUAL_STRING("", v.month.count);
+}
+
+void test_stale_copilot_keeps_counts_greyed() {
+  Message m = copilot_message();
+  m.quota.ageKnown = true;
+  m.quota.ageS = kStaleAfterS + 60;
+  ScreenView v = view_after_provider(m, Provider::Copilot);
+  TEST_ASSERT_EQUAL(Tone::Stale, v.month.tone);
+  TEST_ASSERT_EQUAL_STRING("2 371 / 6 000", v.month.count);
+}
+
+void test_selected_provider_waits_for_its_own_data() {
+  BeaconState s;
+  s.on_message(quota_message(), 0);  // Claude seulement
+  Message pending;
+  pending.pendingProvider = Provider::Copilot;
+  pending.nextKnown = true;
+  pending.nextInS = 300;
+  s.on_message(pending, 0);
+
+  ScreenView v = build_view(s, Provider::Copilot, 0);
+  TEST_ASSERT_EQUAL(Screen::Status, v.screen);
+  TEST_ASSERT_EQUAL_STRING("Copilot", v.providerName);
+  TEST_ASSERT_EQUAL_STRING("En attente de données", v.statusTitle);
+  TEST_ASSERT_EQUAL_STRING("Mesure dans 5 min", v.statusDetail);
+  TEST_ASSERT_FALSE(v.logoActive);
+
+  // Claude reste affichable tel quel.
+  TEST_ASSERT_EQUAL(Screen::Quotas, build_view(s, Provider::Claude, 0).screen);
+}
+
+void test_copilot_statuses_name_opencode() {
+  const struct {
+    SourceStatus status;
+    const char *title;
+    const char *detail;
+  } cases[] = {
+      {SourceStatus::AuthRefused, "Accès Copilot refusé", "Reconnecte OpenCode"},
+      {SourceStatus::NoCredentials, "Copilot introuvable", "Connecte-toi dans OpenCode"},
+      {SourceStatus::TokenExpired, "Quotas indisponibles", "Voir beacon-host sur le PC"},
+      {SourceStatus::Unavailable, "Quotas indisponibles", "Voir beacon-host sur le PC"},
+  };
+  for (const auto &c : cases) {
+    Message m = status_message(c.status);
+    m.quota.provider = Provider::Copilot;
+    ScreenView v = view_after_provider(m, Provider::Copilot);
+    TEST_ASSERT_EQUAL(Screen::Status, v.screen);
+    TEST_ASSERT_EQUAL_STRING("Copilot", v.providerName);
+    TEST_ASSERT_EQUAL_STRING(c.title, v.statusTitle);
+    TEST_ASSERT_EQUAL_STRING(c.detail, v.statusDetail);
+  }
+}
+
+void test_disconnected_names_no_provider() {
+  BeaconState s;
+  ScreenView v = build_view(s, Provider::Copilot, 0);
+  TEST_ASSERT_EQUAL(Screen::Status, v.screen);
+  TEST_ASSERT_EQUAL(Provider::Copilot, v.provider);  // logo du choix courant, gris
+  TEST_ASSERT_FALSE(v.innerRing);
+  TEST_ASSERT_EQUAL_STRING("", v.providerName);
 }
 
 // --- Mesure ancienne et minuteur ------------------------------------------------
@@ -321,7 +445,7 @@ void test_old_measure_is_greyed_with_its_age() {
   TEST_ASSERT_EQUAL_STRING("62 %", v.fiveHour.value);
   TEST_ASSERT_EQUAL(62, v.fiveHour.arcPercent);
   TEST_ASSERT_EQUAL_STRING("il y a 21 min · Maj : 2 min", v.refresh);
-  TEST_ASSERT_TRUE(v.mascotActive);
+  TEST_ASSERT_TRUE(v.logoActive);
 }
 
 void test_stale_threshold_is_exclusive() {
@@ -377,5 +501,13 @@ int main() {
   RUN_TEST(test_stale_threshold_is_exclusive);
   RUN_TEST(test_old_measure_never_gets_threshold_colour);
   RUN_TEST(test_old_measure_refreshing_and_passed_reset);
+  RUN_TEST(test_format_count);
+  RUN_TEST(test_touch_alternates_providers);
+  RUN_TEST(test_copilot_shows_one_ring_with_counts);
+  RUN_TEST(test_copilot_thresholds_and_missing_counts);
+  RUN_TEST(test_stale_copilot_keeps_counts_greyed);
+  RUN_TEST(test_selected_provider_waits_for_its_own_data);
+  RUN_TEST(test_copilot_statuses_name_opencode);
+  RUN_TEST(test_disconnected_names_no_provider);
   return UNITY_END();
 }

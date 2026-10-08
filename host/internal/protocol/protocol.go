@@ -1,5 +1,5 @@
 // Package protocol fabrique les lignes envoyées au Beacon (protocole série
-// version 4, docs/protocole.md).
+// version 5, docs/protocole.md).
 //
 // Chaque émission est recalculée à partir de l'instantané et de l'heure
 // courante : le temps restant avant reset décroît, et une mesure trop
@@ -15,23 +15,20 @@ import (
 )
 
 // Version du protocole parlé, annoncée par le Beacon dans « # pret ».
-const Version = 4
+const Version = 5
 
 // MaxLineBytes : au-delà, le Beacon ignore la ligne entière.
 const MaxLineBytes = 511
 
-// MaxResetIn : le Beacon rejette un reset_in_s plus lointain.
-const MaxResetIn = 30 * 24 * time.Hour
-
-// Heartbeat prouve que la liaison est vivante, sans rien changer. Sans
-// instantané mais avec une mesure prévue, le battement porte `next_in_s`.
-const Heartbeat = "{}"
+// MaxResetIn : le Beacon rejette un reset_in_s plus lointain (un mois de
+// Copilot dure jusqu'à 31 jours).
+const MaxResetIn = 32 * 24 * time.Hour
 
 // State dit ce qu'une ligne transmet.
 type State int
 
 const (
-	NoData      State = iota // aucun instantané : simple battement
+	NoData      State = iota // aucun instantané : battement du fournisseur
 	Fresh                    // instantané récent : valeurs transmises
 	Stale                    // instantané trop ancien : fenêtres envoyées absentes
 	Unavailable              // source bloquée (jeton expiré…) : état dédié à la place des quotas
@@ -53,35 +50,50 @@ func (s State) String() string {
 type wireWindow struct {
 	Used     float64 `json:"used"`
 	ResetInS *int64  `json:"reset_in_s,omitempty"`
+	Count    *int64  `json:"count,omitempty"`
+	Limit    *int64  `json:"limit,omitempty"`
+}
+
+type wireHeader struct {
+	Provider string `json:"provider"`
+	Test     bool   `json:"test"`
+	Status   string `json:"status,omitempty"`
+	AgeS     *int64 `json:"age_s,omitempty"`
+	NextInS  *int64 `json:"next_in_s,omitempty"`
 }
 
 // Les fenêtres sont des pointeurs sans omitempty : une fenêtre inconnue est
 // envoyée explicitement à null (un message quota est un instantané complet).
-type wireQuota struct {
-	Provider string      `json:"provider"`
-	Test     bool        `json:"test"`
-	Status   string      `json:"status,omitempty"`
-	AgeS     *int64      `json:"age_s,omitempty"`
-	NextInS  *int64      `json:"next_in_s,omitempty"`
+// Chaque fournisseur n'envoie que les siennes.
+type wireClaude struct {
+	wireHeader
 	FiveHour *wireWindow `json:"five_hour"`
 	SevenDay *wireWindow `json:"seven_day"`
 }
 
+type wireCopilot struct {
+	wireHeader
+	Month *wireWindow `json:"month"`
+}
+
 type wireMessage struct {
-	Quota wireQuota `json:"quota"`
+	Quota any `json:"quota"`
 }
 
-// wireHeartbeat : battement d'un hôte qui n'a encore rien mesuré, avec
-// l'échéance de sa première mesure.
+// wireHeartbeat : battement d'un fournisseur encore sans mesure, avec
+// l'échéance de sa première mesure si elle est prévue.
 type wireHeartbeat struct {
-	NextInS *int64 `json:"next_in_s"`
+	Provider string `json:"provider"`
+	NextInS  *int64 `json:"next_in_s,omitempty"`
 }
 
-// Message rend la ligne à émettre à `now` (sans retour à la ligne).
+// Message rend la ligne à émettre à `now` pour `provider` (sans retour à la
+// ligne).
 //
-//   - sans instantané : battement `{}`. Le Beacon reste « En attente de
-//     données » au lieu d'afficher des valeurs inventées ; si `next` est
-//     connu, le battement porte `next_in_s` (« Mesure dans 14 min ») ;
+//   - sans instantané : battement `{"provider":"claude"}`. Le Beacon reste
+//     « En attente de données » au lieu d'afficher des valeurs inventées ;
+//     si `next` est connu, le battement porte `next_in_s` (« Mesure dans
+//     14 min ») ;
 //   - instantané plus vieux que `maxAge` : message quota aux fenêtres null.
 //     Le Beacon les grise (« donnée absente ») au lieu de garder affichée
 //     une mesure ancienne comme si elle était actuelle ;
@@ -92,38 +104,57 @@ type wireHeartbeat struct {
 // prochaine mesure prévue (minuteur à l'écran).
 //
 // `notes` signale les adaptations faites (reset trop lointain).
-func Message(snap *quota.Snapshot, now time.Time, maxAge time.Duration, next time.Time) (line string, state State, notes []string) {
+func Message(provider string, snap *quota.Snapshot, now time.Time, maxAge time.Duration, next time.Time) (line string, state State, notes []string) {
 	if snap == nil {
-		if next.IsZero() {
-			return Heartbeat, NoData, nil
+		heartbeat := wireHeartbeat{Provider: provider}
+		if !next.IsZero() {
+			heartbeat.NextInS = seconds(next.Round(0).Sub(now.Round(0)))
 		}
-		data, err := json.Marshal(wireHeartbeat{seconds(next.Round(0).Sub(now.Round(0)))})
-		if err != nil {
-			panic(err) // structure fixe : impossible
-		}
-		return string(data), NoData, nil
+		return marshal(heartbeat), NoData, nil
 	}
-	msg := wireMessage{wireQuota{Provider: snap.Provider, Test: snap.Test}}
+	header := wireHeader{Provider: provider, Test: snap.Test}
 	if !next.IsZero() {
-		msg.Quota.NextInS = seconds(next.Round(0).Sub(now.Round(0)))
+		header.NextInS = seconds(next.Round(0).Sub(now.Round(0)))
 	}
 	state = Stale
-	if snap.Age(now) <= maxAge {
+	fresh := snap.Age(now) <= maxAge
+	if fresh {
 		state = Fresh
-		msg.Quota.AgeS = seconds(snap.Age(now))
-		msg.Quota.FiveHour, notes = window("five_hour", snap.FiveHour, now, notes)
-		msg.Quota.SevenDay, notes = window("seven_day", snap.SevenDay, now, notes)
+		header.AgeS = seconds(snap.Age(now))
 	}
-	data, err := json.Marshal(msg)
+	// Périmé : les fenêtres partent à null.
+	win := func(key string, w *quota.Window) *wireWindow {
+		if !fresh {
+			return nil
+		}
+		var out *wireWindow
+		out, notes = window(key, w, now, notes)
+		return out
+	}
+	var body any
+	switch provider {
+	case quota.Copilot:
+		body = wireCopilot{header, win("month", snap.Month)}
+	default:
+		claude := wireClaude{wireHeader: header}
+		claude.FiveHour = win("five_hour", snap.FiveHour)
+		claude.SevenDay = win("seven_day", snap.SevenDay)
+		body = claude
+	}
+	return marshal(wireMessage{body}), state, notes
+}
+
+// marshal : une dizaine de champs bornés ne peut pas atteindre 511 octets ;
+// si cela arrivait, mieux vaut s'arrêter que d'envoyer une ligne ignorée.
+func marshal(v any) string {
+	data, err := json.Marshal(v)
 	if err != nil {
 		panic(err) // structure fixe : impossible
 	}
 	if len(data) > MaxLineBytes {
-		// Une dizaine de champs bornés ne peut pas atteindre 511 octets ;
-		// si cela arrivait, mieux vaut s'arrêter que d'envoyer une ligne ignorée.
 		panic(fmt.Sprintf("ligne de %d octets, limite %d", len(data), MaxLineBytes))
 	}
-	return string(data), state, notes
+	return string(data)
 }
 
 // seconds : arrondi vers le bas, jamais négatif.
@@ -137,6 +168,9 @@ func window(key string, w *quota.Window, now time.Time, notes []string) (*wireWi
 		return nil, notes
 	}
 	out := &wireWindow{Used: w.Used}
+	if w.Count != nil {
+		out.Count, out.Limit = &w.Count.Used, &w.Count.Limit
+	}
 	if !w.ResetKnown() {
 		return out, notes
 	}
@@ -147,21 +181,22 @@ func window(key string, w *quota.Window, now time.Time, notes []string) (*wireWi
 		remaining = 0
 	case remaining > MaxResetIn:
 		// Le Beacon le rejetterait : on l'envoie comme inconnu.
-		return out, append(notes, key+" : reset à plus de 30 jours, envoyé comme inconnu")
+		return out, append(notes, key+" : reset à plus de 32 jours, envoyé comme inconnu")
 	}
 	seconds := int64(remaining / time.Second) // arrondi vers le bas : jamais plus tard que prévu
 	out.ResetInS = &seconds
 	return out, notes
 }
 
-// UnavailableLine rend le message qui remplace les quotas quand la source ne
-// peut pas les lire tant que l'utilisateur n'a pas agi (#14) : le Beacon
-// affiche un état dédié (« En veille » pour un jeton expiré). Les fenêtres
-// sont à null : un firmware qui ignore `status` les grise, sans rien inventer.
-func UnavailableLine(status quota.Status) string {
-	data, err := json.Marshal(wireMessage{wireQuota{Provider: quota.Provider, Status: string(status)}})
-	if err != nil {
-		panic(err) // structure fixe : impossible
+// UnavailableLine rend le message qui remplace les quotas de `provider` quand
+// la source ne peut pas les lire tant que l'utilisateur n'a pas agi (#14) :
+// le Beacon affiche un état dédié (« En veille » pour un jeton Claude
+// expiré). Les fenêtres sont à null : un firmware qui ignore `status` les
+// grise, sans rien inventer.
+func UnavailableLine(provider string, status quota.Status) string {
+	header := wireHeader{Provider: provider, Status: string(status)}
+	if provider == quota.Copilot {
+		return marshal(wireMessage{wireCopilot{wireHeader: header}})
 	}
-	return string(data)
+	return marshal(wireMessage{wireClaude{wireHeader: header}})
 }

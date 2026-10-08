@@ -1,4 +1,4 @@
-package claude
+package poll
 
 import (
 	"encoding/json"
@@ -23,49 +23,52 @@ type savedState struct {
 // Format propre au fichier d'état : seule une mesure réelle y est gardée.
 type savedSnapshot struct {
 	AcquiredAt time.Time    `json:"acquired_at"`
-	FiveHour   *savedWindow `json:"five_hour"`
-	SevenDay   *savedWindow `json:"seven_day"`
+	FiveHour   *savedWindow `json:"five_hour,omitempty"`
+	SevenDay   *savedWindow `json:"seven_day,omitempty"`
+	Month      *savedWindow `json:"month,omitempty"`
 }
 
 type savedWindow struct {
-	Used     float64   `json:"used"`
-	ResetsAt time.Time `json:"resets_at,omitzero"`
+	Used     float64      `json:"used"`
+	ResetsAt time.Time    `json:"resets_at,omitzero"`
+	Count    *quota.Count `json:"count,omitempty"`
 }
 
 func toSaved(s *quota.Snapshot) *savedSnapshot {
 	if s == nil || s.Test {
 		return nil
 	}
-	return &savedSnapshot{AcquiredAt: s.AcquiredAt, FiveHour: toSavedWindow(s.FiveHour), SevenDay: toSavedWindow(s.SevenDay)}
+	return &savedSnapshot{AcquiredAt: s.AcquiredAt, FiveHour: toSavedWindow(s.FiveHour),
+		SevenDay: toSavedWindow(s.SevenDay), Month: toSavedWindow(s.Month)}
 }
 
 func toSavedWindow(w *quota.Window) *savedWindow {
 	if w == nil {
 		return nil
 	}
-	return &savedWindow{Used: w.Used, ResetsAt: w.ResetsAt}
+	return &savedWindow{Used: w.Used, ResetsAt: w.ResetsAt, Count: w.Count}
 }
 
-func (s *savedSnapshot) snapshot() *quota.Snapshot {
-	return &quota.Snapshot{Provider: quota.Provider, AcquiredAt: s.AcquiredAt,
-		FiveHour: s.FiveHour.window(), SevenDay: s.SevenDay.window()}
+func (s *savedSnapshot) snapshot(provider string) *quota.Snapshot {
+	return &quota.Snapshot{Provider: provider, AcquiredAt: s.AcquiredAt,
+		FiveHour: s.FiveHour.window(), SevenDay: s.SevenDay.window(), Month: s.Month.window()}
 }
 
 func (w *savedWindow) window() *quota.Window {
 	if w == nil {
 		return nil
 	}
-	return &quota.Window{Used: w.Used, ResetsAt: w.ResetsAt}
+	return &quota.Window{Used: w.Used, ResetsAt: w.ResetsAt, Count: w.Count}
 }
 
-// DefaultStatePath : ~/Library/Caches/agent-beacon/claude-state.json sous
+// DefaultStatePath : ~/Library/Caches/agent-beacon/<provider>-state.json sous
 // macOS, ~/.cache/agent-beacon/… sous Linux.
-func DefaultStatePath() (string, error) {
+func DefaultStatePath(provider string) (string, error) {
 	dir, err := os.UserCacheDir()
 	if err != nil {
 		return "", fmt.Errorf("dossier de cache introuvable : %w", err)
 	}
-	return filepath.Join(dir, "agent-beacon", "claude-state.json"), nil
+	return filepath.Join(dir, "agent-beacon", provider+"-state.json"), nil
 }
 
 // loadState reprend l'échéance, le backoff et la dernière mesure réelle. Un
@@ -92,7 +95,7 @@ func (s *Source) loadState() {
 	s.next = st.NextAt
 	s.backoff = time.Duration(st.BackoffS) * time.Second
 	if st.Snapshot != nil {
-		s.current, s.changed = st.Snapshot.snapshot(), true
+		s.current, s.changed = st.Snapshot.snapshot(s.Provider), true
 	}
 }
 

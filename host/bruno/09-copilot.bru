@@ -1,0 +1,41 @@
+meta {
+  name: Copilot
+  type: http
+  seq: 9
+}
+
+put {
+  url: {{baseUrl}}/v1/quota
+  body: json
+  auth: none
+}
+
+body:json {
+  {
+    "provider": "copilot",
+    "month": {"used": 0.3952, "reset_in_s": 2073600, "count": 2371, "limit": 6000}
+  }
+}
+
+assert {
+  res.status: eq 200
+  res.body.state: eq fresh
+  res.body.warnings: length 0
+}
+
+tests {
+  test("crédits du mois transmis, compteurs compris", function () {
+    const line = res.getBody().line;
+    expect(line).to.contain('"provider":"copilot","test":true');
+    expect(line).to.contain('"month":{"used":0.3952,');
+    expect(line).to.contain('"count":2371,"limit":6000');
+    expect(line).to.not.contain('five_hour');
+  });
+}
+
+docs {
+  Crédits premium Copilot du mois : un seul anneau à l'écran, avec le compte
+  « 2 371 / 6 000 ». Toucher l'écran pour passer de Claude à Copilot.
+  `count` et `limit` vont ensemble (entiers, `limit` > 0) ; sans eux, seul le
+  pourcentage est affiché.
+}

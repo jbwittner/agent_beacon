@@ -32,13 +32,16 @@ void BeaconState::on_message(const Message &message, uint32_t nowMs) {
     q.receivedAtMs = nowMs;
     q.fiveHour = {message.quota.fiveHour, nowMs};
     q.sevenDay = {message.quota.sevenDay, nowMs};
+    q.month = {message.quota.month, nowMs};
     revision_++;
-  } else {
-    // Battement : il dit à chaque fois ce que l'hôte sait de sa prochaine
-    // mesure (rien pour `{}`). Révision seulement si l'échéance bouge.
-    const bool visible = message.nextKnown != pending_.known ||
-                         (message.nextKnown && message.nextInS != pending_.next_in_s(nowMs));
-    pending_ = {message.nextKnown, message.nextInS, nowMs};
+  } else if (message.pendingValid) {
+    // Battement : il dit à chaque fois ce que l'hôte sait de la prochaine
+    // mesure du fournisseur (rien pour `{}`). Révision seulement si
+    // l'échéance bouge.
+    PendingMeasure &pending = pending_[(size_t)message.pendingProvider];
+    const bool visible = message.nextKnown != pending.known ||
+                         (message.nextKnown && message.nextInS != pending.next_in_s(nowMs));
+    pending = {message.nextKnown, message.nextInS, nowMs};
     if (visible) revision_++;
   }
 }
@@ -66,7 +69,7 @@ const ProviderQuotas &BeaconState::quotas(Provider provider) const {
 // réapparaître comme actuel.
 void BeaconState::forget_everything() {
   for (ProviderQuotas &q : quotas_) q = ProviderQuotas();
-  pending_ = PendingMeasure();
+  for (PendingMeasure &p : pending_) p = PendingMeasure();
   revision_++;
 }
 

@@ -181,3 +181,25 @@ func TestAgeNeverNegative(t *testing.T) {
 		t.Errorf("âge %v, attendu 1 min", got)
 	}
 }
+
+func TestParseCopilotTestSnapshot(t *testing.T) {
+	snap, warnings, err := ParseTest([]byte(`{"provider":"copilot","month":{"used":0.3952,"reset_in_s":60,"count":2371,"limit":6000},"five_hour":{"used":0.1}}`), receivedAt)
+	if err != nil || snap.Provider != Copilot || !snap.Test || snap.Month == nil {
+		t.Fatalf("%+v %v", snap, err)
+	}
+	if snap.Month.Count == nil || *snap.Month.Count != (Count{Used: 2371, Limit: 6000}) || !snap.Month.ResetsAt.Equal(receivedAt.Add(time.Minute)) {
+		t.Errorf("mois %+v", snap.Month)
+	}
+	if snap.FiveHour != nil || len(warnings) != 1 {
+		t.Errorf("fenêtre de Claude acceptée pour Copilot : %+v %v", snap.FiveHour, warnings)
+	}
+}
+
+func TestInvalidCountKeepsTheValue(t *testing.T) {
+	for _, window := range []string{`{"used":0.4,"count":10}`, `{"used":0.4,"count":10,"limit":0}`, `{"used":0.4,"count":-1,"limit":10}`, `{"used":0.4,"count":1.5,"limit":10}`} {
+		snap, warnings, err := ParseTest([]byte(`{"provider":"copilot","month":`+window+`}`), receivedAt)
+		if err != nil || snap.Month == nil || snap.Month.Count != nil || len(warnings) != 1 {
+			t.Errorf("%s : %+v %v %v", window, snap.Month, warnings, err)
+		}
+	}
+}

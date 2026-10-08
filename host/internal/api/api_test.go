@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"forgejo.wittner.tech/jbwittner/agent_beacon/host/internal/link"
+	"forgejo.wittner.tech/jbwittner/agent_beacon/host/internal/quota"
 )
 
 var t0 = time.Date(2026, 10, 8, 12, 0, 0, 0, time.UTC)
@@ -19,7 +20,7 @@ var t0 = time.Date(2026, 10, 8, 12, 0, 0, 0, time.UTC)
 func newServer() (*Server, *bytes.Buffer) {
 	var logs bytes.Buffer
 	return &Server{
-		Store:   &Store{},
+		Stores:  NewStores(),
 		Monitor: &link.Monitor{},
 		MaxAge:  5 * time.Minute,
 		Log:     log.New(&logs, "", 0),
@@ -52,11 +53,11 @@ func TestPutQuotaGoesToTheStoreAsTestData(t *testing.T) {
 		t.Errorf("réponse %+v, ligne attendue %s", resp, want)
 	}
 
-	changed, _, _ := s.Store.Refresh(t0)
-	if !changed || s.Store.Current() == nil || !s.Store.Current().Test {
-		t.Errorf("instantané non déposé comme donnée de test : changed=%v %+v", changed, s.Store.Current())
+	changed, _, _ := s.Stores[quota.Claude].Refresh(t0)
+	if !changed || s.Stores[quota.Claude].Current() == nil || !s.Stores[quota.Claude].Current().Test {
+		t.Errorf("instantané non déposé comme donnée de test : changed=%v %+v", changed, s.Stores[quota.Claude].Current())
 	}
-	if changed, _, _ := s.Store.Refresh(t0); changed {
+	if changed, _, _ := s.Stores[quota.Claude].Refresh(t0); changed {
 		t.Error("un dépôt ne doit être signalé qu'une fois")
 	}
 }
@@ -93,7 +94,7 @@ func TestPutQuotaRejectsUnusableBodies(t *testing.T) {
 			if code != http.StatusBadRequest || !strings.Contains(resp, `"error"`) {
 				t.Errorf("code %d : %s", code, resp)
 			}
-			if s.Store.Current() != nil {
+			if s.Stores[quota.Claude].Current() != nil {
 				t.Error("rien ne doit être déposé")
 			}
 		})
@@ -121,7 +122,7 @@ func TestOnlyDeclaredRoutes(t *testing.T) {
 func TestStatus(t *testing.T) {
 	s, _ := newServer()
 	code, body := call(t, s, http.MethodGet, "/v1/status", "")
-	if code != http.StatusOK || !strings.Contains(body, `"state": "none"`) || !strings.Contains(body, `"next_line": "{}"`) {
+	if code != http.StatusOK || !strings.Contains(body, `"state": "none"`) || !strings.Contains(body, `"next_line": "{\"provider\":\"claude\"}"`) {
 		t.Errorf("sans instantané : %d %s", code, body)
 	}
 
@@ -132,8 +133,8 @@ func TestStatus(t *testing.T) {
 	if err := json.Unmarshal([]byte(body), &resp); err != nil {
 		t.Fatal(err)
 	}
-	if resp.Quota.State != "fresh" || resp.Quota.AgeS == nil || *resp.Quota.AgeS != 42 {
-		t.Errorf("état %+v", resp.Quota)
+	if resp.Quotas[quota.Claude].State != "fresh" || resp.Quotas[quota.Claude].AgeS == nil || *resp.Quotas[quota.Claude].AgeS != 42 {
+		t.Errorf("état %+v", resp.Quotas)
 	}
 	// L'instantané est rendu dans le format d'entrée (heures absolues).
 	if !strings.Contains(body, `"five_hour": {`) || !strings.Contains(body, `"used": 0.5`) ||
@@ -160,5 +161,28 @@ func TestRefusesNonLocalHost(t *testing.T) {
 	}
 	if IsLoopback("0.0.0.0") || IsLoopback("192.168.1.10") {
 		t.Error("adresse non locale acceptée")
+	}
+}
+
+func TestPutCopilotGoesToItsOwnStore(t *testing.T) {
+	s, _ := newServer()
+	code, body := call(t, s, http.MethodPut, "/v1/quota",
+		`{"provider":"copilot","month":{"used":0.3952,"reset_in_s":2073600,"count":2371,"limit":6000}}`)
+	if code != http.StatusOK {
+		t.Fatalf("code %d : %s", code, body)
+	}
+	var resp QuotaResponse
+	json.Unmarshal([]byte(body), &resp)
+	want := `{"quota":{"provider":"copilot","test":true,"age_s":0,"month":{"used":0.3952,"reset_in_s":2073600,"count":2371,"limit":6000}}}`
+	if resp.Line != want {
+		t.Errorf("ligne %s\nattendu %s", resp.Line, want)
+	}
+	if s.Stores[quota.Claude].Current() != nil || s.Stores[quota.Copilot].Current() == nil {
+		t.Error("instantané déposé chez le mauvais fournisseur")
+	}
+
+	_, body = call(t, s, http.MethodGet, "/v1/status", "")
+	if !strings.Contains(body, `"copilot": {`) || !strings.Contains(body, `"count": 2371`) {
+		t.Errorf("état sans Copilot : %s", body)
 	}
 }

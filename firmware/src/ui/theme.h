@@ -10,6 +10,7 @@ constexpr uint32_t kBackground = 0x111111;
 constexpr uint32_t kTrack = 0x2F2F2D;        // fond des arcs
 constexpr uint32_t kFiveHour = 0x5DCAA5;     // arc et textes de la fenêtre 5 h
 constexpr uint32_t kSevenDay = 0x85B7EB;     // arc et textes de la fenêtre 7 jours
+constexpr uint32_t kMonth = 0xA371F7;        // arc et textes du mois (Copilot)
 constexpr uint32_t kWarning = 0xF2C94C;      // cercle à partir de 80 % utilisés
 constexpr uint32_t kCritical = 0xE5484D;     // cercle à partir de 95 % utilisés
 constexpr uint32_t kUnavailable = 0x5F5E5A;  // donnée absente ou périmée
@@ -18,11 +19,13 @@ constexpr uint32_t kMuted = 0x888780;
 // Bandeau « données de test » : neutre, pour ne pas ressembler aux seuils.
 constexpr uint32_t kTestBadge = 0xD3D1C7;
 constexpr uint32_t kTestBadgeText = 0x111111;
-constexpr uint32_t kClaude = 0xD85A30;       // mascotte Claude
+constexpr uint32_t kClaudeLogo = 0xD85A30;   // logo Claude (la mascotte de Claude Code)
+constexpr uint32_t kCopilotLogo = 0xC9B2F7;  // logo Copilot
 
 // --- Géométrie ---
 constexpr int kScreenSize = 480;
 // Deux anneaux concentriques : 5 h à l'extérieur, 7 jours à l'intérieur.
+// Copilot n'a que l'anneau extérieur (le mois).
 // Le texte doit rester dans le disque libre au centre (rayon ~190 px).
 constexpr int kFiveHourArcSize = 464;
 constexpr int kFiveHourArcWidth = 20;
