@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 	"sort"
 	"strings"
+	"time"
 
 	"go.bug.st/serial"
 	"go.bug.st/serial/enumerator"
@@ -54,8 +55,9 @@ func isDialIn(name string) bool {
 }
 
 // Open ouvre le port. DTR et RTS sont demandés bas pour ne pas mettre la
-// carte en mode téléchargement ; macOS les lève brièvement à l'ouverture,
-// ce qui redémarre la carte (d'où l'attente de « # pret » dans link).
+// carte en mode téléchargement. L'ouverture ne redémarre pas la carte (vérifié
+// sur le port USB Serial/JTAG de l'ESP32-S3) : elle garde son état ; Reset la
+// redémarre.
 //
 // Un port sans lignes de contrôle (pseudo-terminal du simulateur,
 // cmd/sim-port) refuse ce réglage : il est alors ouvert sans.
@@ -74,4 +76,37 @@ func Open(path string) (io.ReadWriteCloser, error) {
 		return nil, fmt.Errorf("ouverture de %s : %w", path, err)
 	}
 	return port, nil
+}
+
+// ErrNoReset : le port n'a pas de lignes de contrôle (pseudo-terminal du
+// simulateur) : la carte ne peut pas être redémarrée par lui.
+var ErrNoReset = errors.New("port sans lignes de contrôle : pas de redémarrage")
+
+// resetPulse : durée de RTS haut. Comme esptool (« hard reset ») sur le port
+// USB Serial/JTAG : RTS haut avec DTR bas met la puce en reset, le relâcher
+// la redémarre sur son firmware. Le port reste ouvert.
+const resetPulse = 200 * time.Millisecond
+
+// Reset redémarre la carte par ses lignes de contrôle : tout ce qu'elle
+// gardait en mémoire (quotas, notifications, fournisseur affiché) est perdu,
+// et elle annonce « # pret » environ une seconde après.
+func Reset(port io.ReadWriteCloser) error {
+	lines, ok := port.(interface {
+		SetDTR(bool) error
+		SetRTS(bool) error
+	})
+	if !ok {
+		return ErrNoReset
+	}
+	if err := lines.SetDTR(false); err != nil {
+		return ErrNoReset
+	}
+	if err := lines.SetRTS(true); err != nil {
+		return ErrNoReset
+	}
+	time.Sleep(resetPulse)
+	if err := lines.SetRTS(false); err != nil {
+		return fmt.Errorf("redémarrage de la carte : %w", err)
+	}
+	return nil
 }

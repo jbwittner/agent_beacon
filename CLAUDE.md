@@ -19,7 +19,7 @@ PlatformIO project; `platformio.ini` at the repo root, sources under `firmware/`
 ./dev.sh sim              # SDL2 simulator window (env sim), JSON lines on stdin
 ./dev.sh scenario <file>  # replay a scenario headless (virtual clock), shots in .pio/captures/
 ./dev.sh shots            # regenerate docs/captures/*.png from scenarios/captures.txt
-./dev.sh send [file]      # play a scenario on the real board over USB (Go, host/cmd/beacon-send); no file = interactive
+./dev.sh send [file]      # play a scenario on the real board over USB (Go, host/cmd/beacon-send); no file = interactive. Resets the board first (RTS pulse like esptool hard reset: memory cleared), waits for « # pret » + the 4 s boot splash; -reset=false keeps its state. Opening the port does NOT reset the board
 ./dev.sh version          # sha256[:8] of last built ELF; must match "# pret (protocole 5, firmware xxxxxxxx)" from the board
 ./dev.sh host [-test-api]  # build + run beacon-host (Go PC program, foreground, Ctrl-C): real Claude quotas + Copilot credits; -test-api replaces them with the local test API (closed by default), -port - for stdout
 ./dev.sh install [opts]    # macOS only (errors elsewhere): LaunchAgent tech.wittner.agent-beacon.host, binary copied to ~/Library/Application Support/agent-beacon, logs ~/Library/Logs/agent-beacon/beacon-host.log; rerun to update; upload/monitor/flash/send/host pause it while they hold the port

@@ -23,8 +23,8 @@ répond que par des logs.
 sequenceDiagram
     participant H as beacon-host (PC)
     participant B as Beacon
-    H->>B: ouverture du port (sur macOS, la carte redémarre)
-    B-->>H: #35; pret (protocole 5, firmware 46783bf4)
+    H->>B: ouverture du port (la carte garde son état)
+    B-->>H: #35; pret (protocole 5, firmware 46783bf4), si elle vient de démarrer
     Note over H: attend cette annonce 4 s au plus, puis émet quand même
     H->>B: une ligne par fournisseur, quota ou battement
     B-->>H: #35; ok pour chaque ligne comprise

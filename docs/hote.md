@@ -783,7 +783,7 @@ sequenceDiagram
   participant H as beacon-host (link)
   participant B as Beacon
   H->>B: ouverture du port, DTR et RTS bas
-  Note over B: sous macOS, la carte redémarre
+  Note over B: si elle vient de démarrer (branchée, bouton)
   B-->>H: # pret (protocole 5, firmware …)
   Note over H: 4 s au plus, sinon émission quand même
   H->>B: une ligne par fournisseur
@@ -804,10 +804,12 @@ sequenceDiagram
 ```
 
 1. **Ouverture.** DTR et RTS sont demandés bas (pas de mode téléchargement).
-   Sur macOS, l'ouverture redémarre quand même la carte.
-2. **Attente de `# pret`** (4 s au plus) : ce qui serait envoyé pendant le
-   redémarrage serait perdu. Si la carte ne redémarre pas, elle ne l'annonce
-   pas : l'émission commence après le délai.
+   L'ouverture ne redémarre pas la carte : elle garde son état, et
+   beacon-host lui renvoie tout de toute façon. Seul `beacon-send` la
+   redémarre exprès (impulsion sur RTS, `serialport.Reset`).
+2. **Attente de `# pret`** (4 s au plus) : une carte qui vient de démarrer
+   (branchée, bouton) perdrait ce qui arrive avant. Déjà en marche, elle ne
+   l'annonce pas : l'émission commence après le délai.
 3. **Émission** comme décrit plus haut. Une ligne qui ne part pas en **5 s**
    (carte figée encore branchée, tampon USB plein) arrête la session : la file
    de sortie est vidée (sous macOS, fermer le port attendrait sinon la fin de

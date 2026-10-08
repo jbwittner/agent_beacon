@@ -315,6 +315,15 @@ simulateur, lui, annonce simplement `# pret (protocole 5)`.
 Le port est détecté par son identifiant USB (Espressif, VID `303A`) ;
 `-port` pour le forcer, `-shot-pause 4s` pour changer la pause sur chaque
 `@shot` (2 s par défaut). Le moniteur série (`./dev.sh monitor`), `send` et
+`send` commence toujours par **redémarrer la carte** (impulsion sur RTS,
+comme le « hard reset » d'esptool) : la démonstration ou le test part d'une
+carte vide, sans quotas, notifications ni fournisseur choisi laissés par
+beacon-host ou un scénario précédent. Il attend ensuite son `# pret`, puis les
+4 s de son écran de démarrage, avant le premier message. `-reset=false` garde
+l'état de la carte ; derrière `sim-port` (pseudo-terminal, sans lignes de
+contrôle), le simulateur n'est pas redémarré. Ouvrir le port, lui, ne
+redémarre pas la carte.
+
 `beacon-host` ne peuvent pas ouvrir le port en même temps : chacun affiche
 lui-même les logs de la carte. `upload`, `monitor`, `flash`, `send` et `host`
 mettent en pause le service `beacon-host` installé le temps de leur usage.

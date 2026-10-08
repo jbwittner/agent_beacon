@@ -202,9 +202,10 @@ func (s *session) run(ctx context.Context) error {
 	go readLines(s.ep.Port, lines, readErr, done)
 
 	if s.ep.Serial {
-		// Sur macOS, ouvrir le port redémarre la carte : ce qui serait
-		// envoyé avant « # pret » serait perdu. Une carte qui ne redémarre
-		// pas ne l'annonce pas : on émet quand même après le délai.
+		// Une carte qui vient de démarrer (branchée, bouton) perdrait ce
+		// qui arrive avant son « # pret ». Ouvrir le port ne la redémarre
+		// pas : déjà en marche, elle ne l'annonce pas, et on émet après le
+		// délai.
 		if err := s.waitReady(ctx, lines, readErr); err != nil {
 			return err
 		}
