@@ -318,6 +318,44 @@ void test_heartbeat_names_its_provider() {
   TEST_ASSERT_NOT_NULL(strstr(o.diagnostic, "provider inconnu"));
 }
 
+// --- Fournisseur affiché (clé `show` à la racine) ---------------------------
+
+void test_show_selects_a_provider() {
+  Message m;
+  TEST_ASSERT_EQUAL(ParseStatus::Ok, parse("{\"show\":\"copilot\"}", m));
+  TEST_ASSERT_TRUE(m.showKnown);
+  TEST_ASSERT_EQUAL(Provider::Copilot, m.show);
+  TEST_ASSERT_EQUAL_STRING("", m.diagnostic);
+  // Seule, la ligne n'est le battement d'aucun fournisseur.
+  TEST_ASSERT_FALSE(m.pendingValid);
+
+  // Avec un quota ou un battement : la ligne garde son sens.
+  Message n;
+  parse("{\"quota\":{\"provider\":\"claude\",\"five_hour\":{\"used\":0.5}},\"show\":\"claude\",\"agents\":1}", n);
+  TEST_ASSERT_TRUE(n.showKnown);
+  TEST_ASSERT_EQUAL(Provider::Claude, n.show);
+  TEST_ASSERT_TRUE(n.hasQuota);
+  TEST_ASSERT_TRUE(n.agents.known);
+  Message o;
+  parse("{\"provider\":\"copilot\",\"next_in_s\":60,\"show\":\"copilot\"}", o);
+  TEST_ASSERT_TRUE(o.pendingValid);
+  TEST_ASSERT_TRUE(o.nextKnown);
+}
+
+void test_unknown_show_is_ignored() {
+  Message m;
+  TEST_ASSERT_EQUAL(ParseStatus::Ok, parse("{\"show\":\"mistral\"}", m));
+  TEST_ASSERT_FALSE(m.showKnown);
+  TEST_ASSERT_NOT_NULL(strstr(m.diagnostic, "show inconnu"));
+  Message n;
+  parse("{\"show\":3}", n);
+  TEST_ASSERT_FALSE(n.showKnown);
+  Message o;  // absent : rien
+  parse("{}", o);
+  TEST_ASSERT_FALSE(o.showKnown);
+  TEST_ASSERT_TRUE(o.pendingValid);
+}
+
 // --- Agents en cours (clé `agents` à la racine) ----------------------------
 
 void test_agents_follow_the_line_provider() {
@@ -531,6 +569,8 @@ int main() {
   RUN_TEST(test_monthly_reset_up_to_32_days);
   RUN_TEST(test_invalid_counts_are_dropped_value_kept);
   RUN_TEST(test_heartbeat_names_its_provider);
+  RUN_TEST(test_show_selects_a_provider);
+  RUN_TEST(test_unknown_show_is_ignored);
   RUN_TEST(test_agents_follow_the_line_provider);
   RUN_TEST(test_invalid_agents_are_unknown);
   RUN_TEST(test_notices_follow_the_line_provider);

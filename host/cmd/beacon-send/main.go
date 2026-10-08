@@ -49,7 +49,7 @@ func run(args []string) error {
 		flags.PrintDefaults()
 	}
 	portPath := flags.String("port", "", "port série de la carte (détecté si absent)")
-	shotPause := flags.Duration("shot-pause", 4*time.Second, "pause sur chaque @shot")
+	shotPause := flags.Duration("shot-pause", 2*time.Second, "pause sur chaque @shot")
 	if err := flags.Parse(args); err != nil {
 		if errors.Is(err, flag.ErrHelp) {
 			return nil

@@ -345,6 +345,17 @@ ParseStatus parse_message(const char *json, size_t length, Message &out) {
   }
 
   if (!root["quota"].isNull()) parse_quota(root["quota"], out);
+  JsonVariantConst show = root["show"];
+  if (!show.isNull()) {
+    out.showKnown = parse_provider(show.as<const char *>(), out.show);
+    if (!out.showKnown) add_diagnostic(out, "show inconnu");
+    // Ligne `show` seule : battement d'aucun fournisseur (contrairement à
+    // `{}`, qui vaut pour Claude) : agents et mesure prévue intacts.
+    if (!out.hasQuota && root["provider"].isNull()) {
+      out.pendingValid = false;
+      return ParseStatus::Ok;
+    }
+  }
   // Battement : `provider` à la racine dit de quel fournisseur il annonce la
   // mesure (Claude si absent, comme avant le protocole 5).
   JsonVariantConst pendingProvider = root["provider"];

@@ -201,6 +201,7 @@ dans l'en-tête de `sim/main_sim.cpp`). Ils servent aux deux cibles :
 ### Tester sur la carte
 
 ```bash
+./dev.sh send scenarios/demo.txt        # démonstration : quotas, Copilot, notifications et leurs bips (~1 min 15)
 ./dev.sh send scenarios/captures.txt    # visite de tous les états (~1 min)
 ./dev.sh send scenarios/parcours.txt    # parcours #11/#12 : seuils, reset, perte de liaison (~3 min)
 ./dev.sh send                           # interactif : taper des lignes JSON
@@ -212,8 +213,8 @@ même empreinte que `./dev.sh version` (sinon : `./dev.sh upload`). Le
 simulateur, lui, annonce simplement `# pret (protocole 5)`.
 
 Le port est détecté par son identifiant USB (Espressif, VID `303A`) ;
-`-port` pour le forcer, `-shot-pause 2s` pour changer la pause sur chaque
-`@shot`. Le moniteur série (`./dev.sh monitor`), `send` et `beacon-host` ne
+`-port` pour le forcer, `-shot-pause 4s` pour changer la pause sur chaque
+`@shot` (2 s par défaut). Le moniteur série (`./dev.sh monitor`), `send` et `beacon-host` ne
 peuvent pas ouvrir le port en même temps : chacun affiche lui-même les logs de
 la carte.
 

@@ -59,6 +59,11 @@ void handle_line(const char *line, size_t length) {
     return;
   }
   gState.on_message(message, platform_now_ms());
+  // L'hôte choisit le fournisseur affiché : comme un appui, tout de suite.
+  if (message.showKnown && message.show != gSelected) {
+    gSelected = message.show;
+    render_now();
+  }
   NoticeKind kind;
   if (gState.take_chime(kind)) platform_chime(chime_for(kind));
   if (message.diagnostic[0] != '\0') {

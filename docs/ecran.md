@@ -101,7 +101,10 @@ ligne du bas n'apparaît pas.
 
 Le Beacon montre un fournisseur à la fois : Claude au démarrage, puis un
 **appui n'importe où sur l'écran** passe à Copilot, un autre revient à Claude.
-Le choix reste jusqu'au prochain appui, même après une perte de liaison. Dans
+Le choix reste jusqu'au prochain appui, même après une perte de liaison. L'hôte
+peut aussi imposer le fournisseur affiché (`show`, voir
+[protocole.md](protocole.md#fournisseur-affiché--show)) : c'est ce que fait le
+scénario de démonstration. Dans
 le simulateur, le clic de la souris fait l'appui.
 
 Copilot n'a qu'une fenêtre, les crédits premium du mois : un seul anneau

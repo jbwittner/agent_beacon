@@ -209,6 +209,28 @@ Protocole **inchangé (v5)** : un firmware plus ancien ignore les clés ; une
 ligne de plus de 511 octets (limite avant les notifications) y est ignorée
 en entier.
 
+### Fournisseur affiché : `show`
+
+L'hôte peut **imposer le fournisseur affiché**, comme un appui qui le
+choisirait (démonstration, scénario sur la carte où `@touch` est ignoré) :
+
+```json
+{"show":"copilot"}
+```
+
+`claude` ou `copilot` ; le choix reste jusqu'au prochain appui ou au prochain
+`show`, même après une perte de liaison. Une notification affichée reste
+devant : `show` change l'écran d'en dessous. Valeur inconnue : ignorée et
+signalée (`show inconnu`).
+
+Seule sur sa ligne (ni `quota` ni `provider`), elle ne vaut battement
+d'aucun fournisseur : la liaison est vivante, mais agents, mesure prévue et
+notifications de Claude ne changent pas (contrairement à `{}`). Ajoutée à une
+ligne de quota ou de battement, elle ne change rien au reste de la ligne.
+`beacon-host` ne l'envoie pas : elle sert aux scénarios (`scenarios/demo.txt`).
+
+Protocole **inchangé (v5)** : un firmware plus ancien ignore la clé.
+
 ### Battement
 
 Tout objet JSON valide, même vide, prouve que la liaison est vivante. L'hôte

@@ -54,8 +54,9 @@ struct Message {
   bool nextKnown = false;
   uint32_t nextInS = 0;
   Provider pendingProvider = Provider::Claude;
-  // Faux si la racine nomme un fournisseur inconnu : le battement ne dit
-  // alors rien des mesures prévues.
+  // Faux si la ligne ne parle d'aucun fournisseur (fournisseur inconnu à la
+  // racine, ligne `show` seule) : elle ne dit alors rien des mesures prévues
+  // ni des agents.
   bool pendingValid = true;
 
   // `agents` à la racine : agents en cours pour le fournisseur de la ligne
@@ -68,6 +69,11 @@ struct Message {
   // `notif_clear` à la racine : numéros des notifications levées. Absente :
   // aucune.
   NoticeClears cleared;
+
+  // `show` à la racine : fournisseur que l'hôte demande d'afficher, comme un
+  // appui qui le choisirait (démonstration…). Absent ou invalide : rien.
+  bool showKnown = false;
+  Provider show = Provider::Claude;
 
   // Explication lisible quand tout ou partie de la ligne a été ignorée
   // (champ invalide, ancien format…). Vide si tout a été compris.
