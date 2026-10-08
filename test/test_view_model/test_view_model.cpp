@@ -296,12 +296,12 @@ static Message timed_message(uint32_t ageS, bool nextKnown, uint32_t nextInS) {
 
 void test_countdown_to_next_refresh() {
   ScreenView v = view_after(timed_message(0, true, 420), 0, 0);
-  TEST_ASSERT_EQUAL_STRING("mise à jour dans 7 min", v.refresh);
+  TEST_ASSERT_EQUAL_STRING("Maj : 7 min", v.refresh);
   // Décompté localement entre deux messages.
   v = view_after(timed_message(0, true, 420), 0, 181000);
-  TEST_ASSERT_EQUAL_STRING("mise à jour dans 3 min", v.refresh);
+  TEST_ASSERT_EQUAL_STRING("Maj : 3 min", v.refresh);
   v = view_after(timed_message(0, true, 420), 0, 420000);
-  TEST_ASSERT_EQUAL_STRING("mise à jour en cours", v.refresh);
+  TEST_ASSERT_EQUAL_STRING("Maj : en cours", v.refresh);
 }
 
 void test_no_refresh_line_without_host_information() {
@@ -320,7 +320,7 @@ void test_old_measure_is_greyed_with_its_age() {
   TEST_ASSERT_EQUAL(Tone::Stale, v.sevenDay.tone);
   TEST_ASSERT_EQUAL_STRING("62 %", v.fiveHour.value);
   TEST_ASSERT_EQUAL(62, v.fiveHour.arcPercent);
-  TEST_ASSERT_EQUAL_STRING("il y a 21 min · màj dans 2 min", v.refresh);
+  TEST_ASSERT_EQUAL_STRING("il y a 21 min · Maj : 2 min", v.refresh);
   TEST_ASSERT_TRUE(v.mascotActive);
 }
 
@@ -341,7 +341,7 @@ void test_old_measure_refreshing_and_passed_reset() {
   Message m = timed_message(25 * 60, true, 0);
   m.quota.fiveHour = {true, 0.62f, true, 10};
   ScreenView v = view_after(m, 0, 11000);
-  TEST_ASSERT_EQUAL_STRING("il y a 25 min · màj en cours", v.refresh);
+  TEST_ASSERT_EQUAL_STRING("il y a 25 min · Maj : en cours", v.refresh);
   // Reset passé : la valeur n'est plus montrée du tout, même grisée.
   TEST_ASSERT_EQUAL(Tone::Unavailable, v.fiveHour.tone);
   TEST_ASSERT_EQUAL_STRING("--", v.fiveHour.value);

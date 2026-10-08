@@ -1,4 +1,4 @@
-— « Mesure dans … » si le dernier battement annonce `next_in_s` |# Protocole série — version 4
+# Protocole série — version 4
 
 Contrat entre l'ordinateur hôte et le Beacon. Il est partagé par le lot 1
 ([#12](https://forgejo.wittner.tech/jbwittner/agent_beacon/issues/12), réception
@@ -145,7 +145,7 @@ l'hôte peut afficher pour la mise au point mais ne doit pas interpréter.
 | État | Condition | Écran |
 |---|---|---|
 | Déconnecté | rien reçu depuis le démarrage, ou depuis **30 s** | « Déconnecté — Aucune information reçue » |
-| En attente de données | messages reçus, mais aucun `quota` depuis la (re)connexion | « En attente de données » |
+| En attente de données | messages reçus, mais aucun `quota` depuis la (re)connexion | « En attente de données » — « Mesure dans … » si le dernier battement annonce `next_in_s` |
 | Actif | au moins un `quota` reçu depuis la (re)connexion | quotas |
 | Quotas illisibles | dernier `quota` reçu avec un `status` | état dédié (voir `status`) |
 

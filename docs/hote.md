@@ -1,5 +1,4 @@
-| aucune mesure, rien de prévu (rien déposé dans l'API de test) | `{}` (battement) | « En attente de données » |
-| aucune mesure, une prévue (premier lancement, backoff après un 429, dernière mesure perdue) | `{"next_in_s":840}` (battement avec l'échéance) | « En attente de données — Mesure dans 14 min » |# Programme du PC : beacon-host
+# Programme du PC : beacon-host
 
 `beacon-host` est le programme qui tourne sur l'ordinateur et alimente le
 Beacon par USB. Il implémente deux lots de
@@ -397,7 +396,8 @@ Toutes les lignes suivent le [protocole v4](protocole.md).
 
 | Situation | Ligne envoyée | Écran du Beacon |
 |---|---|---|
-| aucune mesure (pas encore de mesure réussie, ou rien déposé dans l'API de test) | `{}` (battement) | « En attente de données » |
+| aucune mesure, rien de prévu (rien déposé dans l'API de test) | `{}` (battement) | « En attente de données » |
+| aucune mesure, une prévue (premier lancement, backoff après un 429, dernière mesure perdue) | `{"next_in_s":840}` (battement avec l'échéance) | « En attente de données — Mesure dans 14 min » |
 | mesure plus récente que `-max-age` (24 h) | `{"quota":{…}}` avec les valeurs, `reset_in_s`, `age_s` et `next_in_s` recalculés | quotas et minuteur ; au-delà de 20 min, valeurs grisées avec leur âge |
 | mesure plus vieille que `-max-age` | `{"quota":{"provider":"claude","test":…,"five_hour":null,"seven_day":null}}` | deux fenêtres grisées « donnée absente » |
 | quotas illisibles (jeton expiré, refusé, identifiants absents) | `{"quota":{"provider":"claude","test":false,"status":"…","five_hour":null,"seven_day":null}}` | état dédié (« En veille »…) |

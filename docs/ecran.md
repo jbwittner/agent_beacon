@@ -1,4 +1,3 @@
-| <img src="captures/15-attente-mesure.png" width="240" alt="En attente, mesure prévue"> | **En attente, mesure prévue.** L'hôte n'a encore aucune mesure (premier lancement, requêtes limitées par Anthropic) mais annonce la prochaine dans son battement (`next_in_s`) : « Mesure dans 14 min », décompté par le Beacon, puis « Mesure en cours ». |
 # Ce que montre l'écran
 
 Toutes les images viennent du simulateur. Elles sont régénérées par
@@ -48,6 +47,7 @@ signal ne repose pas sur la couleur seule.
 |---|---|
 | <img src="captures/01-deconnecte.png" width="240" alt="Déconnecté"> | **Déconnecté.** Au démarrage, ou après 30 s sans message. Aucun quota affiché, mascotte grise et immobile. |
 | <img src="captures/02-attente-donnees.png" width="240" alt="En attente de données"> | **En attente de données.** L'hôte parle (battements), mais aucun quota n'a encore été reçu depuis la (re)connexion. |
+| <img src="captures/15-attente-mesure.png" width="240" alt="En attente, mesure prévue"> | **En attente, mesure prévue.** L'hôte n'a encore aucune mesure (premier lancement, requêtes limitées par Anthropic) mais annonce la prochaine dans son battement (`next_in_s`) : « Mesure dans 14 min », décompté par le Beacon, puis « Mesure en cours ». |
 
 ## Données absentes ou périmées (#12)
 
@@ -87,7 +87,7 @@ ligne du bas n'apparaît pas.
 
 | | |
 |---|---|
-| <img src="captures/13-minuteur.png" width="240" alt="Minuteur"> | **Minuteur.** « mise à jour dans 7 min » : prochaine mesure prévue par l'hôte (toutes les 10 min, plus espacées si Anthropic limite les requêtes). « mise à jour en cours » une fois l'échéance passée. |
+| <img src="captures/13-minuteur.png" width="240" alt="Minuteur"> | **Minuteur.** « Maj : 7 min » : prochaine mesure prévue par l'hôte (toutes les 10 min, plus espacées si Anthropic limite les requêtes). « Maj : en cours » une fois l'échéance passée. |
 | <img src="captures/14-mesure-ancienne.png" width="240" alt="Mesure ancienne"> | **Mesure ancienne.** Au-delà de 20 min, les valeurs restent affichées mais tout est gris, sans couleur de seuil (ici 85 %, qui serait jaune) ; la ligne du bas donne l'âge et la prochaine tentative. Au reset d'une fenêtre, sa valeur disparaît (« reset atteint »). |
 
 ## Cas particuliers

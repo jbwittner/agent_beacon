@@ -32,11 +32,11 @@ constexpr const char *kResetUnknown = "reset inconnu";
 constexpr const char *kResetPassed = "reset atteint";
 constexpr const char *kResetIn = "reset dans %s";
 // Bas d'écran : prochaine mesure de l'hôte, âge d'une mesure ancienne.
-constexpr const char *kRefreshIn = "mise à jour dans %s";
-constexpr const char *kRefreshing = "mise à jour en cours";
+constexpr const char *kRefreshIn = "Maj : %s";
+constexpr const char *kRefreshing = "Maj : en cours";
 constexpr const char *kMeasuredAgo = "mesuré il y a %s";
-constexpr const char *kAgoRefreshIn = "il y a %s · màj dans %s";
-constexpr const char *kAgoRefreshing = "il y a %s · màj en cours";
+constexpr const char *kAgoRefreshIn = "il y a %s · Maj : %s";
+constexpr const char *kAgoRefreshing = "il y a %s · Maj : en cours";
 }  // namespace text
 
 void format_duration(uint32_t seconds, char *out, size_t size) {
