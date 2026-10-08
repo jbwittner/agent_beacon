@@ -42,6 +42,9 @@ constexpr int kNoticeSessionY = 26;
 constexpr int kNoticeSinceY = 64;
 constexpr int kNoticeMoreY = kRefreshY;
 constexpr int kNoticeTextWidth = 340;  // au-delà, « ... »
+// Pastille sombre sous l'en-tête d'une notification.
+constexpr int kHeaderPillPadX = 22;
+constexpr int kHeaderPillPadY = 10;
 
 // Logo Claude : un pixel du dessin = 4 × 8 px (64 × 40 au total).
 constexpr uint8_t kClaudePixelWidth = 4;
@@ -125,6 +128,8 @@ void set_visible(lv_obj_t *obj, bool visible) {
 
 void BeaconScreen::build(lv_obj_t *screen) {
   lv_obj_clean(screen);  // retire le label de démo créé par Lvgl_Init
+  screen_ = screen;
+  background_ = theme::kBackground;
   lv_obj_set_style_bg_color(screen, lv_color_hex(theme::kBackground), 0);
   lv_obj_set_style_bg_opa(screen, LV_OPA_COVER, 0);
   lv_obj_clear_flag(screen, LV_OBJ_FLAG_SCROLLABLE);
@@ -149,6 +154,8 @@ void BeaconScreen::build(lv_obj_t *screen) {
   lv_obj_set_flex_flow(header_, LV_FLEX_FLOW_ROW);
   lv_obj_set_flex_align(header_, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
   lv_obj_set_style_pad_column(header_, 14, 0);
+  lv_obj_set_style_bg_color(header_, lv_color_hex(theme::kNoticeInk), 0);  // pastille des notifications
+  lv_obj_set_style_radius(header_, LV_RADIUS_CIRCLE, 0);
   lv_obj_clear_flag(header_, LV_OBJ_FLAG_CLICKABLE | LV_OBJ_FLAG_SCROLLABLE);
   lv_obj_add_flag(header_, LV_OBJ_FLAG_OVERFLOW_VISIBLE);
   lv_obj_align(header_, LV_ALIGN_CENTER, 0, kHeaderY);
@@ -246,14 +253,17 @@ void BeaconScreen::build_notification_view(lv_obj_t *parent) {
     lv_obj_set_width(label, kNoticeTextWidth);
     return label;
   };
-  noticeTitle_ = line(&beacon_font_28, theme::kNoticeDone, kNoticeTitleY);
-  noticeProject_ = line(&beacon_font_28, theme::kText, kNoticeProjectY);
-  noticeSession_ = line(&beacon_font_20, theme::kMuted, kNoticeSessionY);
-  noticeSince_ = line(&beacon_font_20, theme::kMuted, kNoticeSinceY);
+  // Encre sombre sur la couleur de la sorte.
+  noticeTitle_ = line(&beacon_font_28, theme::kNoticeInk, kNoticeTitleY);
+  noticeProject_ = line(&beacon_font_28, theme::kNoticeInk, kNoticeProjectY);
+  noticeSession_ = line(&beacon_font_20, theme::kNoticeInk, kNoticeSessionY);
+  noticeSince_ = line(&beacon_font_20, theme::kNoticeInk, kNoticeSinceY);
+  lv_obj_set_style_text_opa(noticeSession_, theme::kNoticeMutedOpa, 0);
+  lv_obj_set_style_text_opa(noticeSince_, theme::kNoticeMutedOpa, 0);
 
-  // « +2 » : pastille comme celle des agents.
-  noticeMore_ = make_label(notificationView_, &beacon_font_20, theme::kAgentsBadgeText, kNoticeMoreY);
-  lv_obj_set_style_bg_color(noticeMore_, lv_color_hex(theme::kAgentsBadge), 0);
+  // « +2 » : pastille comme celle des agents, inversée (encre sur clair).
+  noticeMore_ = make_label(notificationView_, &beacon_font_20, theme::kText, kNoticeMoreY);
+  lv_obj_set_style_bg_color(noticeMore_, lv_color_hex(theme::kNoticeInk), 0);
   lv_obj_set_style_bg_opa(noticeMore_, LV_OPA_COVER, 0);
   lv_obj_set_style_radius(noticeMore_, LV_RADIUS_CIRCLE, 0);
   lv_obj_set_style_min_width(noticeMore_, kAgentsBadgeSize, 0);
@@ -271,8 +281,10 @@ void BeaconScreen::render(const ScreenView &view) {
   set_visible(footer_, !status && !notification);
   set_visible(statusView_, status);
   set_visible(notificationView_, notification);
+  set_visible(fiveHour_.arc, !notification);
   set_visible(sevenDay_.arc, view.innerRing);
-  render_identity(view);
+  if (!notification) set_background(theme::kBackground);
+  render_identity(view, notification);
 
   switch (view.screen) {
     case Screen::Quotas:
@@ -296,7 +308,13 @@ void BeaconScreen::render(const ScreenView &view) {
   if (!status && !notification) render_footer(view);
 }
 
-// Couleur de la sorte : titre et anneau extérieur, plein.
+void BeaconScreen::set_background(uint32_t rgb) {
+  if (rgb == background_) return;
+  lv_obj_set_style_bg_color(screen_, lv_color_hex(rgb), 0);
+  background_ = rgb;
+}
+
+// Tout l'écran dans la couleur de la sorte : visible de loin.
 void BeaconScreen::render_notification(const NotificationView &view) {
   uint32_t color = theme::kNoticeDone;
   switch (view.kind) {
@@ -305,10 +323,8 @@ void BeaconScreen::render_notification(const NotificationView &view) {
     case NoticeKind::Failed: color = theme::kNoticeFailed; break;
     case NoticeKind::Done: color = theme::kNoticeDone; break;
   }
-  lv_arc_set_value(fiveHour_.arc, 100);
-  set_arc_color(fiveHour_.arc, color);
+  set_background(color);
   set_text(noticeTitle_, view.title);
-  set_text_color(noticeTitle_, color);
   set_text(noticeProject_, view.project);
   set_text(noticeSession_, view.session);
   set_text(noticeSince_, view.since);
@@ -317,7 +333,9 @@ void BeaconScreen::render_notification(const NotificationView &view) {
 }
 
 // En-tête : le logo du fournisseur affiché, animé seulement avec des données.
-void BeaconScreen::render_identity(const ScreenView &view) {
+// Sur la couleur d'une notification (`onColor`), posé sur une pastille
+// sombre : logo, nom et compte d'agents gardent leurs couleurs.
+void BeaconScreen::render_identity(const ScreenView &view, bool onColor) {
   const bool claude = view.provider == Provider::Claude;
   set_visible(claudeLogo_.obj(), claude);
   set_visible(copilotLogo_.obj(), !claude);
@@ -327,6 +345,12 @@ void BeaconScreen::render_identity(const ScreenView &view) {
   set_text(providerName_, view.providerName);
   set_visible(agentsBadge_, view.agents[0] != '\0');
   set_text(agentsBadge_, view.agents);
+  if (onColor != headerOnColor_) {
+    lv_obj_set_style_bg_opa(header_, onColor ? LV_OPA_COVER : LV_OPA_TRANSP, 0);
+    lv_obj_set_style_pad_hor(header_, onColor ? kHeaderPillPadX : 0, 0);
+    lv_obj_set_style_pad_ver(header_, onColor ? kHeaderPillPadY : 0, 0);
+    headerOnColor_ = onColor;
+  }
 }
 
 void BeaconScreen::render_footer(const ScreenView &view) {

@@ -266,7 +266,7 @@ const QueuedNotice *top_notice(const BeaconState &state, uint32_t nowMs) {
 }
 
 // Écran de notification : l'identité (logo, nom, pastille) du fournisseur
-// de la session, sans anneau intérieur ni pied.
+// de la session, sans anneau ni pied (l'écran prend la couleur de la sorte).
 void build_notification(const BeaconState &state, const QueuedNotice &queued, uint32_t nowMs, ScreenView &view) {
   const Notice &n = queued.notice;
   NotificationView &out = view.notification;

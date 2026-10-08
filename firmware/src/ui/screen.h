@@ -46,7 +46,8 @@ class BeaconScreen {
   void build_footer(lv_obj_t *parent);
   void build_status_view(lv_obj_t *parent);
   void build_notification_view(lv_obj_t *parent);
-  void render_identity(const ScreenView &view);
+  void render_identity(const ScreenView &view, bool onColor);
+  void set_background(uint32_t rgb);
   void render_notification(const NotificationView &view);
   void render_footer(const ScreenView &view);
   void render_window(WindowWidgets &widgets, const WindowView &view);
@@ -55,12 +56,17 @@ class BeaconScreen {
 
   TouchHandler touchHandler_ = nullptr;
 
+  // Fond de l'écran : sombre, ou la couleur d'une notification.
+  lv_obj_t *screen_ = nullptr;
+  uint32_t background_ = 0;
+
   // En-tête : logo du fournisseur (un seul visible) + son nom.
   ClaudeLogo claudeLogo_;
   CopilotLogo copilotLogo_;
   lv_obj_t *header_ = nullptr;
   lv_obj_t *providerName_ = nullptr;
   lv_obj_t *agentsBadge_ = nullptr;  // agents en cours, après le nom
+  bool headerOnColor_ = false;       // en-tête sur pastille sombre (notification)
 
   // Claude : deux anneaux.
   lv_obj_t *quotaView_ = nullptr;
@@ -81,7 +87,7 @@ class BeaconScreen {
   lv_obj_t *statusTitle_ = nullptr;
   lv_obj_t *statusDetail_ = nullptr;
 
-  // Notification d'agent : l'anneau extérieur plein, dans sa couleur.
+  // Notification d'agent : tout l'écran dans sa couleur, sans anneau.
   lv_obj_t *notificationView_ = nullptr;
   lv_obj_t *noticeTitle_ = nullptr;
   lv_obj_t *noticeProject_ = nullptr;

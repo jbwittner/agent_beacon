@@ -139,9 +139,10 @@ sortir l'en-tête de Claude du disque libre, au ras de l'anneau 7 jours.
 
 Quand une session Claude Code ou OpenCode a besoin de toi, la notification
 **remplace les quotas**, quel que soit le fournisseur choisi : logo, nom et
-pastille du fournisseur de la session, anneau extérieur plein dans la couleur
-de la notification, sans anneau intérieur ni bas d'écran (relevé par
-`beacon-host`, voir [hote.md](hote.md#notifications)).
+pastille du fournisseur de la session sur une pastille sombre, **tout l'écran
+dans la couleur de la notification** (textes en encre sombre), sans anneau ni
+bas d'écran : visible de loin (relevé par `beacon-host`, voir
+[hote.md](hote.md#notifications)).
 
 | Notification | Couleur | Temps |
 |---|---|---|
