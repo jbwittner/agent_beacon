@@ -405,16 +405,6 @@ la file :
   suivie). En erreur, aucun événement OpenCode : le suivi est gardé, les
   notifications restent sur le Beacon ; au retour, ni fausse fin ni nouveau
   numéro.
-- **Premier plan** : une session Claude Code dont l'app (terminal, VS Code…)
-  est au premier plan ne pousse rien, et ce qui est affiché pour elle est levé
-  dès que l'app revient devant (relevé suivant, ≤ 2 s) ; une attente encore en
-  cours apparaît si tu passes à autre chose. App lue par `lsappinfo front`
-  (macOS, sans autorisation), comparée aux ascendants du processus de la
-  session (`ps`, une fois par session), seulement quand une session attend,
-  finit son tour ou a une fin affichée : au travail ou au repos, rien n'est
-  lu. L'onglet n'est pas connu : un autre
-  onglet du même terminal compte comme au premier plan. Sous tmux, et pour
-  OpenCode (service sans terminal) : jamais au premier plan.
 - **Numéro** (`seq`) : chaque nouvelle notification prend un numéro plus grand
   (heure Unix au départ, puis +1) ; sa levée le reprend.
 - **Envoi** : chaque événement part une fois, jamais renvoyé (ligne perdue,

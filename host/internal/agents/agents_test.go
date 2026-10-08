@@ -74,10 +74,7 @@ func serviceFile(t *testing.T, url string, pid int) string {
 // OpenCode.
 func newCounter(t *testing.T) (*Counter, string) {
 	dir := t.TempDir()
-	c := &Counter{ClaudeDir: dir, Alive: func(pid int) bool { return pid < 100 }}
-	// Rien au premier plan : les tests ne lisent pas le vrai bureau.
-	c.focus = focus{front: func() int { return 0 }, parents: func() map[int]int { return map[int]int{} }}
-	return c, dir
+	return &Counter{ClaudeDir: dir, Alive: func(pid int) bool { return pid < 100 }}, dir
 }
 
 func TestCountsBusyClaudeCodeSessions(t *testing.T) {
