@@ -35,6 +35,7 @@ import (
 	"forgejo.wittner.tech/jbwittner/agent_beacon/host/internal/feed"
 	"forgejo.wittner.tech/jbwittner/agent_beacon/host/internal/link"
 	"forgejo.wittner.tech/jbwittner/agent_beacon/host/internal/serialport"
+	"forgejo.wittner.tech/jbwittner/agent_beacon/host/internal/single"
 )
 
 // DefaultMaxAge : âge au-delà duquel une mesure n'est plus affichée comme
@@ -47,7 +48,8 @@ const DefaultMaxAge = 5 * time.Minute
 const minInterval = 10 * time.Second
 
 func main() {
-	log.SetFlags(log.Ltime)
+	// Date et heure : le service tourne des jours (./dev.sh install).
+	log.SetFlags(log.Ldate | log.Ltime)
 	log.SetPrefix("beacon-host ")
 	if err := run(os.Args[1:]); err != nil {
 		log.Print(err)
@@ -65,6 +67,7 @@ func run(args []string) error {
 	maxAge := flags.Duration("max-age", DefaultMaxAge, "âge au-delà duquel une mesure est envoyée comme absente")
 	heartbeat := flags.Duration("heartbeat", link.Defaults.Heartbeat, "intervalle maximal entre deux émissions (le Beacon coupe après 30 s)")
 	verbose := flags.Bool("v", false, "journalise chaque ligne envoyée et reçue")
+	check := flags.Bool("check", false, "vérifie les options et s'arrête (utilisé par ./dev.sh install)")
 	if err := flags.Parse(args); err != nil {
 		if errors.Is(err, flag.ErrHelp) {
 			return nil
@@ -86,6 +89,25 @@ func run(args []string) error {
 	if !*testAPI && *maxAge <= *interval {
 		return fmt.Errorf("-max-age %s : doit dépasser -interval %s, sinon chaque mesure serait envoyée comme périmée", *maxAge, *interval)
 	}
+
+	if *check {
+		return nil
+	}
+
+	// Une seule instance par utilisateur : le service et un essai lancé à la
+	// main se disputeraient le port série.
+	lockPath, err := single.DefaultPath()
+	if err != nil {
+		return err
+	}
+	lock, err := single.Acquire(lockPath)
+	if errors.Is(err, single.ErrRunning) {
+		return fmt.Errorf("%w : l'arrêter d'abord (Ctrl-C dans son terminal ; service : ./dev.sh status, ./dev.sh uninstall)", err)
+	}
+	if err != nil {
+		return err
+	}
+	defer lock.Release()
 
 	// Les logs vont sur la sortie d'erreur : avec -port -, la sortie
 	// standard ne porte que les lignes du protocole.
@@ -117,7 +139,7 @@ func run(args []string) error {
 	}
 	logger.Printf("source : %s ; mesure périmée après %s ; émission toutes les %s", source, *maxAge, *heartbeat)
 
-	err := link.Run(ctx, link.Config{Heartbeat: *heartbeat, Verbose: *verbose, Log: logger, Monitor: monitor},
+	err = link.Run(ctx, link.Config{Heartbeat: *heartbeat, Verbose: *verbose, Log: logger, Monitor: monitor},
 		opener(*portPath, logger), feed.New(quotas, name, *maxAge, logger))
 	logger.Print("arrêt")
 	return err

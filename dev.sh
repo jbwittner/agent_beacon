@@ -10,6 +10,15 @@ GO_BIN=.pio/host  # programmes Go du PC (host/cmd/*)
 BRUNO_CLI="@usebruno/cli@4.2.1"  # version figée, récupérée par npx
 CAPTURES=docs/captures
 
+# Service beacon-host (LaunchAgent macOS) : ./dev.sh install, voir docs/hote.md.
+SERVICE_LABEL=tech.wittner.agent-beacon.host
+SERVICE_DIR="$HOME/Library/Application Support/agent-beacon"
+SERVICE_BIN="$SERVICE_DIR/beacon-host"
+SERVICE_PLIST="$HOME/Library/LaunchAgents/$SERVICE_LABEL.plist"
+SERVICE_LOG_DIR="$HOME/Library/Logs/agent-beacon"
+SERVICE_LOG="$SERVICE_LOG_DIR/beacon-host.log"
+SERVICE_DOMAIN="gui/$(id -u)"
+
 usage() {
   cat <<'EOF'
 Usage : ./dev.sh <commande> [arguments...]
@@ -28,6 +37,13 @@ Usage : ./dev.sh <commande> [arguments...]
                      le Beacon ; Ctrl-C arrête. Quotas Claude réels ; -test-api les remplace
                      par l'API de test (fermée par défaut)
   host-test          tests du programme du PC (Go)
+  install [options]  installe beacon-host comme service (macOS seulement) : lancé à l'ouverture de
+                     session, relancé s'il plante ; relancer pour mettre à jour. Les options
+                     sont passées à beacon-host (ex. -interval 2m)
+  uninstall          arrête et retire le service (les logs restent)
+  status             état du service et dernières lignes de log
+  logs               suit les logs du service (Ctrl-C pour quitter)
+                     install, uninstall, status et logs : erreur hors macOS
   api-test           rejoue la collection Bruno (host/bruno) contre un host lancé avec -test-api
   sim-port           simulateur derrière un port série virtuel, pour essayer host sans carte
   all                compile la carte, le simulateur et beacon-host, puis lance tous les tests
@@ -70,17 +86,174 @@ bmp_to_png() {
   done
 }
 
+# --- Service beacon-host (LaunchAgent macOS) ---------------------------------
+# Un LaunchAgent tourne dans la session de l'utilisateur : c'est ce qui lui
+# donne accès au trousseau, où Claude Code range son jeton.
+
+# install, uninstall, status et logs : macOS seulement pour l'instant.
+need_macos() {
+  local os
+  os="$(uname -s)"
+  [ "$os" = Darwin ] || {
+    echo "Erreur : ./dev.sh $cmd n'est disponible que sur macOS pour l'instant (système : $os)." >&2
+    echo "Ailleurs, lancer beacon-host à la main : ./dev.sh host" >&2
+    exit 1
+  }
+}
+
+service_loaded() {
+  [ "$(uname -s)" = Darwin ] && launchctl print "$SERVICE_DOMAIN/$SERVICE_LABEL" >/dev/null 2>&1
+}
+
+# Arrête le service et attend qu'il ait rendu le port série.
+service_stop() {
+  service_loaded || return 0
+  launchctl bootout "$SERVICE_DOMAIN/$SERVICE_LABEL" 2>/dev/null || true
+  for _ in 1 2 3 4 5 6 7 8 9 10; do
+    service_loaded || return 0
+    sleep 0.5
+  done
+  echo "Le service ne s'arrête pas : launchctl print $SERVICE_DOMAIN/$SERVICE_LABEL" >&2
+  exit 1
+}
+
+# Sans effet si le service tourne déjà (relancé entre-temps par un install).
+service_start() {
+  service_loaded || launchctl bootstrap "$SERVICE_DOMAIN" "$SERVICE_PLIST"
+}
+
+# Le port série n'a qu'un utilisateur : le service est mis en pause le temps
+# d'une commande qui a besoin de la carte, puis relancé, même après Ctrl-C.
+pause_service() {
+  service_loaded || return 0
+  echo "Service beacon-host en pause le temps de la commande" >&2
+  service_stop
+  trap 'service_start && echo "Service beacon-host relancé" >&2' EXIT
+}
+
+# pid des beacon-host qui ne sont pas le service (lancés à la main).
+manual_instances() {
+  local service_pid=""
+  if service_loaded; then
+    service_pid="$(launchctl print "$SERVICE_DOMAIN/$SERVICE_LABEL" | awk '$1 == "pid" { print $3 }')"
+  fi
+  { pgrep -x beacon-host || true; } | { grep -vx "${service_pid:-none}" || true; } | tr '\n' ' ' | sed 's/ *$//'
+}
+
+xml_escape() {
+  printf '%s' "$1" | sed -e 's/&/\&amp;/g' -e 's/</\&lt;/g' -e 's/>/\&gt;/g'
+}
+
+# Écrit le plist ; les arguments sont passés à beacon-host.
+write_plist() {
+  {
+    cat <<EOF
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+  <key>Label</key>
+  <string>$SERVICE_LABEL</string>
+  <key>ProgramArguments</key>
+  <array>
+    <string>$(xml_escape "$SERVICE_BIN")</string>
+EOF
+    for arg in "$@"; do
+      printf '    <string>%s</string>\n' "$(xml_escape "$arg")"
+    done
+    cat <<EOF
+  </array>
+  <key>RunAtLoad</key>
+  <true/>
+  <key>KeepAlive</key>
+  <dict>
+    <key>SuccessfulExit</key>
+    <false/>
+  </dict>
+  <key>ThrottleInterval</key>
+  <integer>30</integer>
+  <key>ProcessType</key>
+  <string>Background</string>
+  <key>StandardOutPath</key>
+  <string>$(xml_escape "$SERVICE_LOG")</string>
+  <key>StandardErrorPath</key>
+  <string>$(xml_escape "$SERVICE_LOG")</string>
+</dict>
+</plist>
+EOF
+  } > "$SERVICE_PLIST"
+}
+
+service_install() {
+  need_macos
+  build_go beacon-host
+  # Les options sont vérifiées avant d'installer : une option refusée ferait
+  # redémarrer le service en boucle.
+  "$GO_BIN/beacon-host" -check "$@"
+
+  # Un beacon-host lancé à la main tiendrait le port et le verrou : le service
+  # échouerait et redémarrerait toutes les 30 s. Vérifié avant de toucher au
+  # service en place.
+  local others
+  others="$(manual_instances)"
+  if [ -n "$others" ]; then
+    echo "Erreur : un beacon-host lancé à la main tourne déjà (pid $others) : l'arrêter avant d'installer (Ctrl-C dans son terminal)." >&2
+    exit 1
+  fi
+
+  service_stop
+  mkdir -p "$SERVICE_DIR" "$SERVICE_LOG_DIR" "$(dirname "$SERVICE_PLIST")"
+  # Copie hors du dépôt : ./dev.sh clean ne casse pas le service.
+  cp "$GO_BIN/beacon-host" "$SERVICE_BIN.new"
+  mv "$SERVICE_BIN.new" "$SERVICE_BIN"
+  # Rotation simple : au-delà de 1 Mo, l'ancien log devient .1.
+  if [ -f "$SERVICE_LOG" ] && [ "$(wc -c < "$SERVICE_LOG")" -gt 1048576 ]; then
+    mv "$SERVICE_LOG" "$SERVICE_LOG.1"
+  fi
+  write_plist "$@"
+  service_start
+  echo "Service beacon-host installé et lancé."
+  echo "  programme : $SERVICE_BIN"
+  echo "  logs      : $SERVICE_LOG (./dev.sh logs)"
+  echo "  état      : ./dev.sh status"
+}
+
+service_uninstall() {
+  need_macos
+  service_stop
+  rm -f "$SERVICE_PLIST"
+  rm -rf "$SERVICE_DIR"
+  echo "Service beacon-host retiré. Logs gardés : $SERVICE_LOG_DIR"
+}
+
+service_status() {
+  need_macos
+  if service_loaded; then
+    launchctl print "$SERVICE_DOMAIN/$SERVICE_LABEL" \
+      | grep -E '^\s+(state|pid|last exit code|runs) =' | sed 's/^[[:space:]]*/  /'
+  elif [ -f "$SERVICE_PLIST" ]; then
+    echo "Service installé mais arrêté (relancer : ./dev.sh install)"
+  else
+    echo "Service non installé (./dev.sh install)"
+  fi
+  if [ -f "$SERVICE_LOG" ]; then
+    echo "--- $SERVICE_LOG"
+    tail -n 10 "$SERVICE_LOG"
+  fi
+}
+
 cmd="${1:-}"
 [ $# -gt 0 ] && shift
 
 case "$cmd" in
   build)   pio run -e waveshare_21 "$@" ;;
-  upload)  pio run -e waveshare_21 -t upload "$@" ;;
-  monitor) pio device monitor -e waveshare_21 "$@" ;;
-  flash)   pio run -e waveshare_21 -t upload -t monitor "$@" ;;
+  upload)  pause_service; pio run -e waveshare_21 -t upload "$@" ;;
+  monitor) pause_service; pio device monitor -e waveshare_21 "$@" ;;
+  flash)   pause_service; pio run -e waveshare_21 -t upload -t monitor "$@" ;;
   send)
     build_go beacon-send
-    exec "$GO_BIN/beacon-send" "$@"
+    pause_service
+    "$GO_BIN/beacon-send" "$@"
     ;;
   version)
     # Mêmes 8 caractères que la carte annonce au démarrage (SHA-256 de l'ELF).
@@ -107,7 +280,16 @@ case "$cmd" in
     ;;
   host)
     build_go beacon-host
-    exec "$GO_BIN/beacon-host" "$@"
+    pause_service  # lancé à la main, il remplace le service le temps de l'essai
+    "$GO_BIN/beacon-host" "$@"
+    ;;
+  install)   service_install "$@" ;;
+  uninstall) service_uninstall ;;
+  status)    service_status ;;
+  logs)
+    need_macos
+    [ -f "$SERVICE_LOG" ] || { echo "Pas encore de log : $SERVICE_LOG" >&2; exit 1; }
+    exec tail -n 50 -F "$SERVICE_LOG"
     ;;
   host-test)
     need_go

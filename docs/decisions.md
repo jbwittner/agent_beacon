@@ -16,7 +16,8 @@ indique l'endroit.
 |---|---|---|
 | Couleur du cercle selon la consommation (#12, décision du ticket) | Par fenêtre, indépendamment : jaune à partir de 80 % utilisés, rouge à partir de 95 % ; gris si la donnée manque. Approuvé pour les premiers essais. | `core/view_model.h` `kWarningPercent`, `kCriticalPercent` ; couleurs dans `ui/theme.h` |
 | Délai de perte de liaison (#11) | 30 s sans ligne valide ; l'hôte émet au moins toutes les 10 s. | `core/beacon_state.h` `kLinkTimeoutMs` ; `host/internal/link` `Defaults.Heartbeat` |
-| Programme du PC (#13) | En Go, lancé à la main par une commande (`./dev.sh host`), pas installé comme service. | `host/`, `dev.sh` |
+| Programme du PC (#13) | En Go, lancé à la main par une commande (`./dev.sh host`). | `host/`, `dev.sh` |
+| Installation (approuvé par JB le 2026-10-08) | macOS seulement pour l'instant : LaunchAgent utilisateur (accès au trousseau) par `./dev.sh install`, programme copié hors du dépôt, logs datés dans `~/Library/Logs/agent-beacon/`, relance sur erreur ; les commandes qui ouvrent le port mettent le service en pause. Ailleurs, `install`, `uninstall`, `status` et `logs` s'arrêtent sur une erreur. Linux (systemd utilisateur), Windows et paquet (`.pkg`, Homebrew) : plus tard. | `dev.sh` (`service_*`), `docs/hote.md` |
 | Entrée des essais (#13) | Une API de test plutôt qu'un fichier, fermée par défaut, avec une collection Bruno. | `host/internal/api`, `host/bruno/` |
 | Source des quotas réels (#14, décision du ticket) | `GET https://api.anthropic.com/api/oauth/usage` (en-tête `anthropic-beta: oauth-2025-04-20`), endpoint non documenté. `utilization` / 100 → `used`, `resets_at` → heure absolue du reset. Une mesure par minute, réglable (`-interval`). | `host/internal/claude` `usage.go` |
 | Jeton OAuth (#14, décision du ticket) | Lu en lecture seule là où Claude Code le range (trousseau macOS par `security`, `~/.claude/.credentials.json` ailleurs), en mémoire seulement ; jamais de refresh token ni d'écriture. Expire dans moins de 60 s → relire ; relu expiré → pas de requête, « En veille / Ouvre Claude Code » ; 401 → relire puis un seul nouvel essai. Redirections refusées. | `host/internal/claude` `credentials.go`, `source.go` `measure` |
@@ -55,6 +56,7 @@ indique l'endroit.
 | D24 | `status` inconnu du firmware | Écran générique « Quotas indisponibles — Voir beacon-host sur le PC ». | Un hôte plus récent peut ajouter un motif : mieux vaut un état explicite que deux fenêtres vides. | `core/protocol.cpp` `parse_status` |
 | D25 | Unité de `expiresAt` (#14 : schéma à vérifier) | Millisecondes (format observé de Claude Code) ; une valeur sous 10^12 est lue en secondes. Absente ou illisible : expiration inconnue, le jeton est essayé et un 401 déclenche la relecture. | Le schéma n'est pas documenté : ne pas bloquer sur une unité inattendue. | `host/internal/claude` `parseCredentials` |
 | D26 | Veille de l'ordinateur | Âge d'une mesure compté en **heure murale** ; au réveil (heure murale en avance de plus de 30 s sur l'horloge monotone), mesure immédiate. | L'horloge monotone de Go s'arrête pendant la veille : une mesure d'avant la veille passait pour récente, et la mesure suivante attendait la fin de l'intervalle en temps éveillé. | `host/internal/quota` `Age`, `host/internal/claude` `waitNext` |
+| D27 | Une seule instance | Verrou `flock` par utilisateur (dans le dossier de cache) pris au démarrage, après `-check` ; une seconde instance s'arrête en erreur. `./dev.sh install` refuse si un `beacon-host` lancé à la main tourne ; `./dev.sh host` met le service en pause. Pas de verrou sous Windows. | Deux instances se disputeraient le port série et doubleraient les requêtes chez Anthropic. | `host/internal/single`, `dev.sh` `manual_instances` |
 
 ## Retiré pour l'instant
 
@@ -74,8 +76,8 @@ indique l'endroit.
   dédié (`status`). Le Beacon garde la date de réception
   de chaque instantané (`WindowState::receivedAtMs`), ce qui permettra
   d'afficher l'âge de la dernière valeur réussie.
-- **Lancement automatique de `beacon-host`** (LaunchAgent macOS, service
-  systemd) : non fait, le programme se lance à la main.
+- **Service hors macOS** : service systemd utilisateur (Linux), Windows : non
+  faits, `beacon-host` s'y lance à la main.
 - **Alternance Claude / Copilot au toucher (#6)** : la vue est construite pour
   un fournisseur à la fois ; le choix se fera dans `build_view`.
 - **Recette réelle (#14)** : parcours Claude → PC → USB → Beacon à vérifier sur

@@ -34,8 +34,48 @@ Prérequis : Go 1.27 ou plus (voir le [README](../README.md#prérequis)).
 ```
 
 `./dev.sh host` compile le programme (dans `.pio/host/beacon-host`) puis le
-lance au premier plan, jusqu'à **Ctrl-C**. Il n'est pas installé comme
-service : pour le garder en fond, le lancer dans un terminal à part.
+lance au premier plan, jusqu'à **Ctrl-C**. Pour qu'il tourne en permanence,
+l'installer comme service (ci-dessous).
+
+### Installer comme service (macOS)
+
+```bash
+./dev.sh install              # compile, installe et lance le service
+./dev.sh install -interval 2m # options passées à beacon-host (vérifiées avant d'installer)
+./dev.sh status               # état (pid, dernier code de sortie) et dernières lignes de log
+./dev.sh logs                 # suit les logs (Ctrl-C quitte la lecture, pas le service)
+./dev.sh uninstall            # arrête et retire le service ; les logs restent
+```
+
+**Mettre à jour** : `git pull && ./dev.sh install`. Le programme est recompilé,
+remplacé, et le service relancé. Les options ne sont pas gardées d'une
+installation à l'autre : les redonner.
+
+| | |
+|---|---|
+| Service | LaunchAgent `tech.wittner.agent-beacon.host` (`~/Library/LaunchAgents/`), dans la session de l'utilisateur : c'est ce qui donne accès au trousseau, où Claude Code range son jeton |
+| Programme | copié dans `~/Library/Application Support/agent-beacon/beacon-host` : `./dev.sh clean` ne le casse pas |
+| Démarrage | à l'ouverture de session ; relancé s'il s'arrête sur une erreur (30 s au plus tôt) ; pas relancé après un arrêt normal |
+| Logs | `~/Library/Logs/agent-beacon/beacon-host.log` (aussi lisible dans Console.app), datés ; au-delà de 1 Mo, l'ancien devient `.log.1` à la prochaine installation |
+
+**Le port série n'a qu'un utilisateur** : `./dev.sh upload`, `monitor`,
+`flash`, `send` et `host` mettent le service en pause le temps de la commande,
+puis le relancent (même après Ctrl-C).
+
+**Un seul `beacon-host` à la fois** par utilisateur : un verrou
+(`~/Library/Caches/agent-beacon/beacon-host.lock`, `~/.cache/…` sous Linux)
+fait s'arrêter une seconde instance avec le pid de la première
+(« un autre beacon-host tourne déjà (pid …) »). `./dev.sh install` refuse de
+s'installer tant qu'un `beacon-host` lancé à la main tourne. Le verrou est
+libéré par le système même après un plantage.
+
+Au premier accès au trousseau, macOS peut demander l'autorisation pour
+`security` : répondre « Toujours autoriser ». Tant que la demande est
+ouverte, aucune mesure n'est faite (2 min au plus, puis nouvel essai).
+
+`install`, `uninstall`, `status` et `logs` ne fonctionnent que sur macOS pour
+l'instant : ailleurs, ils s'arrêtent sur une erreur. Lancer alors
+`./dev.sh host` à la main.
 
 Le Beacon peut être branché avant ou après : le programme l'attend, puis
 reprend seul après un débranchement.
@@ -56,15 +96,17 @@ le Beacon affiche « En attente de données ».
 | `-max-age <durée>` | `5m` | au-delà, la mesure est envoyée comme absente ; doit dépasser `-interval` |
 | `-heartbeat <durée>` | `10s` | intervalle maximal entre deux émissions ; doit rester sous 30 s |
 | `-v` | | journalise chaque ligne envoyée et chaque `# ok` reçu |
+| `-check` | | vérifie les options et s'arrête (utilisé par `./dev.sh install`) |
 
 Le port est détecté par son identifiant USB : le premier port Espressif
 (VID `303A`, celui de l'USB intégré de l'ESP32-S3). Si plusieurs cartes sont
 branchées, la première est prise et les autres sont signalées ; `-port` permet
 de choisir.
 
-**Un port série n'a qu'un seul utilisateur.** Tant que `beacon-host` tourne,
-`./dev.sh upload`, `monitor` et `send` ne peuvent pas ouvrir le port : arrêter
-`beacon-host` d'abord (Ctrl-C), le relancer ensuite.
+**Un port série n'a qu'un seul utilisateur.** Tant qu'un `beacon-host` lancé à
+la main tourne, `./dev.sh upload`, `monitor` et `send` ne peuvent pas ouvrir
+le port : l'arrêter d'abord (Ctrl-C). Le service, lui, est mis en pause
+automatiquement (voir plus haut).
 
 ## Quotas réels de Claude
 
@@ -169,12 +211,12 @@ dernière mesure est récente. Voir [protocole.md](protocole.md) (`status`).
 ### Logs
 
 ```
-beacon-host 14:00:00 source : quotas Claude (https://api.anthropic.com/api/oauth/usage, jeton : trousseau macOS (« Claude Code-credentials »)) toutes les 1m0s ; mesure périmée après 5m0s ; émission toutes les 10s
-beacon-host 14:00:01 Claude : nouvel instantané, mesuré le 2026-10-08 14:00:01, 5 h used=0.03 reset 2026-10-08 16:59, 7 jours used=0.06 reset 2026-10-13 09:00
-beacon-host 14:00:01 mesure à jour : quotas transmis
-beacon-host 18:02:00 Claude : jeton Claude Code expiré : ouvrir Claude Code pour le renouveler
-beacon-host 18:02:00 quotas illisibles (token_expired) : état dédié transmis au Beacon
-beacon-host 18:40:00 Claude : récupération rétablie
+beacon-host 2026/10/08 14:00:00 source : quotas Claude (https://api.anthropic.com/api/oauth/usage, jeton : trousseau macOS (« Claude Code-credentials »)) toutes les 1m0s ; mesure périmée après 5m0s ; émission toutes les 10s
+beacon-host 2026/10/08 14:00:01 Claude : nouvel instantané, mesuré le 2026-10-08 14:00:01, 5 h used=0.03 reset 2026-10-08 16:59, 7 jours used=0.06 reset 2026-10-13 09:00
+beacon-host 2026/10/08 14:00:01 mesure à jour : quotas transmis
+beacon-host 2026/10/08 18:02:00 Claude : jeton Claude Code expiré : ouvrir Claude Code pour le renouveler
+beacon-host 2026/10/08 18:02:00 quotas illisibles (token_expired) : état dédié transmis au Beacon
+beacon-host 2026/10/08 18:40:00 Claude : récupération rétablie
 ```
 
 Chaque erreur n'est journalisée qu'une fois tant qu'elle se répète.
@@ -394,13 +436,13 @@ protocole est vérifiée.
 Les logs de `beacon-host` vont sur la sortie d'erreur, horodatés :
 
 ```
-beacon-host 14:00:00 API de test ouverte : http://127.0.0.1:7341 (PUT /v1/quota, GET /v1/status)
-beacon-host 14:00:00 source : API de test http://127.0.0.1:7341 ; mesure périmée après 5m0s ; émission toutes les 10s
-beacon-host 14:00:00 liaison ouverte : /dev/cu.usbmodem1101
-beacon-host 14:00:01 < # pret (protocole 3, firmware 46783bf4)
-beacon-host 14:00:01 aucune mesure valide : battements seuls (Beacon « En attente de données »)
-beacon-host 14:00:05 API de test : nouvel instantané, mesuré le 2026-10-08 14:00:05, données de test, 5 h used=0.62 reset 2026-10-08 15:30, 7 jours used=0.35 reset 2026-10-11 22:00
-beacon-host 14:00:05 mesure à jour : quotas transmis
+beacon-host 2026/10/08 14:00:00 API de test ouverte : http://127.0.0.1:7341 (PUT /v1/quota, GET /v1/status)
+beacon-host 2026/10/08 14:00:00 source : API de test http://127.0.0.1:7341 ; mesure périmée après 5m0s ; émission toutes les 10s
+beacon-host 2026/10/08 14:00:00 liaison ouverte : /dev/cu.usbmodem1101
+beacon-host 2026/10/08 14:00:01 < # pret (protocole 3, firmware 46783bf4)
+beacon-host 2026/10/08 14:00:01 aucune mesure valide : battements seuls (Beacon « En attente de données »)
+beacon-host 2026/10/08 14:00:05 API de test : nouvel instantané, mesuré le 2026-10-08 14:00:05, données de test, 5 h used=0.62 reset 2026-10-08 15:30, 7 jours used=0.35 reset 2026-10-11 22:00
+beacon-host 2026/10/08 14:00:05 mesure à jour : quotas transmis
 ```
 
 ## Essayer sans la carte
@@ -450,6 +492,7 @@ host/
 ├── internal/link/              liaison : attente de « # pret », émission, reprise, état (Monitor)
 ├── internal/api/               API de test : magasin de l'instantané, routes, contrôle du Host
 ├── internal/serialport/        détection (VID 303A) et ouverture du port
+├── internal/single/            une seule instance par utilisateur (verrou flock)
 ├── internal/scenario/          lecture des scénarios (scenarios/*.txt) pour beacon-send
 ├── internal/simport/           pont port virtuel ↔ simulateur passif
 ├── cmd/beacon-send/main.go     rejoue un scénario sur la carte (./dev.sh send)
@@ -506,6 +549,7 @@ toucher à `link` ni à `protocol`.
 | `feed` | envoi immédiat d'un nouvel instantané, du passage à « périmé », d'un blocage, de son changement de motif et de la reprise ; erreur passagère sans blocage ; erreurs journalisées une fois |
 | `link` | attente de `# pret`, émission sans `# pret` après délai, battement, renvoi au redémarrage de la carte, reprise après débranchement, sortie standard, état exposé, source relue sans carte branchée |
 | `api` | dépôt en donnée de test, ligne rendue, avertissements, refus (400, 405, 404, 413), état, refus d'un `Host` non local |
+| `single` | seconde instance refusée avec le pid de la première, verrou repris après libération |
 | `scenario` | lecture d'un scénario : messages, commentaires, `@wait`, `@shot`, `@touch`, `@quit`, arrêt sur Ctrl-C |
 | `simport` | pont : hôte → simulateur, logs `#` seuls vers l'hôte, commandes de la console, fin du simulateur |
 

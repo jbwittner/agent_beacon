@@ -73,6 +73,15 @@ par défaut, les remplace par des quotas d'essai :
 ./dev.sh sim-port          # sans carte : simulateur derrière un port virtuel (puis host -port …)
 ```
 
+Pour qu'il tourne en permanence (macOS pour l'instant) :
+
+```bash
+./dev.sh install           # service lancé à l'ouverture de session ; relancer pour mettre à jour
+./dev.sh status            # état et dernières lignes de log
+./dev.sh logs              # suit les logs
+./dev.sh uninstall         # retire le service
+```
+
 Ou envoyer des messages à la main (`./dev.sh send`, ou le simulateur), une
 ligne JSON par message :
 
