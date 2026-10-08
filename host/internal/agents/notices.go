@@ -54,6 +54,7 @@ type observation struct {
 	marker   string    // waiting : identifie l'attente ; une autre attente est une nouvelle notification
 	end      Kind      // idle : notification de fin (Done, Failed, noEnd)
 	since    time.Time // début de l'attente ou fin du tour ; zéro : maintenant
+	focused  bool      // l'app de la session est au premier plan : rien sur le Beacon
 }
 
 // change : une notification qui apparaît (`added`) ou qui est levée.
@@ -133,6 +134,12 @@ func (t *tracker) update(prefix string, observed []observation, now time.Time) (
 			case tr.notice != nil && now.Sub(tr.notice.since) > noticeRetention:
 				tr.notice = nil
 			}
+		}
+		// Au premier plan : l'utilisateur voit déjà la session. Rien n'est
+		// poussé, ce qui est affiché est levé ; une attente encore en cours
+		// réapparaît s'il passe à autre chose.
+		if o.focused {
+			tr.notice = nil
 		}
 		tr.obs = o
 		if tr.notice != had {

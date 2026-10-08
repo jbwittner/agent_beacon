@@ -158,7 +158,10 @@ s'affiche (dans l'ordre du tableau, puis la plus ancienne) et une pastille
 « +N » compte celles qui suivent.
 
 Une autorisation ou une question disparaît dès que tu as répondu ; un tour
-terminé ou en échec, quand la session repart (l'hôte la lève). **Un appui**
+terminé ou en échec, quand la session repart (l'hôte la lève). Rien ne
+s'affiche pour une session Claude Code dont l'app (terminal, VS Code) est au
+premier plan : tu la vois déjà ; ce qui était affiché pour elle est levé
+quand tu y reviens. **Un appui**
 retire la notification affichée seulement : la suivante prend sa place, et
 après la dernière reviennent les quotas du fournisseur choisi. Une nouvelle
 notification (autre session, nouvelle attente) réaffiche l'écran ; celles

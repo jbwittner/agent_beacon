@@ -49,6 +49,7 @@ type Counter struct {
 	counts  Counts
 	lastErr string
 	tracker tracker
+	focus   focus              // sessions au premier plan
 	outbox  map[string]*outbox // par fournisseur : événements pas encore envoyés
 }
 
@@ -274,6 +275,7 @@ func (c *Counter) claudeCode() (busy int, observed []observation) {
 		return 0, nil
 	}
 	paths, _ := filepath.Glob(filepath.Join(c.ClaudeDir, "*.json"))
+	var pids []int // de chaque observation
 	alive := c.Alive
 	if alive == nil {
 		alive = processAlive
@@ -324,6 +326,13 @@ func (c *Counter) claudeCode() (busy int, observed []observation) {
 			o.marker = session.WaitingFor + "@" + strconv.FormatInt(session.StatusUpdatedAt, 10)
 		}
 		observed = append(observed, o)
+		pids = append(pids, session.PID)
+	}
+	if len(observed) > 0 {
+		c.focus.refresh(pids)
+		for i, pid := range pids {
+			observed[i].focused = c.focus.focused(pid)
+		}
 	}
 	return busy, observed
 }

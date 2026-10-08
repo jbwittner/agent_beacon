@@ -478,3 +478,87 @@ func TestEventsBeyondALineWaitForTheNext(t *testing.T) {
 		t.Errorf("seconde ligne : %d apparues", len(added))
 	}
 }
+
+// inApp : la session `pid` tourne dans l'app 900 (terminal), au premier plan
+// tant que `*front` vaut 900.
+func inApp(c *Counter, front *int, pids ...int) {
+	parents := map[int]int{900: 1}
+	for _, pid := range pids {
+		parents[pid] = 901 // shell
+	}
+	parents[901] = 900
+	c.focus = focus{front: func() int { return *front }, parents: func() map[int]int { return parents }}
+}
+
+func TestFocusedSessionPushesNothing(t *testing.T) {
+	c, dir := newCounter(t)
+	front := 900
+	inApp(c, &front, 10)
+	write(t, dir, "10.json", claudeSession(10, "waiting", "permission prompt", t0))
+	refresh(c, t0)
+	if n := first(c, quota.Claude); n != nil {
+		t.Errorf("au premier plan : %+v", n)
+	}
+	// L'utilisateur passe à autre chose, la question attend toujours : elle
+	// apparaît.
+	front = 42
+	refresh(c, step(1))
+	if n := first(c, quota.Claude); n == nil || n.Kind != protocol.NoticePermission {
+		t.Errorf("en arrière-plan : %+v", n)
+	}
+	// Il revient : levée.
+	front = 900
+	if !refresh(c, step(2)) || first(c, quota.Claude) != nil {
+		t.Errorf("revenu : %+v", first(c, quota.Claude))
+	}
+}
+
+func TestFocusedTurnEndIsNotPushedAndLiftedOnFocus(t *testing.T) {
+	c, dir := newCounter(t)
+	front := 900
+	inApp(c, &front, 10, 11)
+	write(t, dir, "10.json", claudeSession(10, "busy", "", t0))
+	write(t, dir, "11.json", claudeSession(11, "busy", "", t0))
+	refresh(c, t0)
+	// Fin de tour devant l'utilisateur : rien.
+	write(t, dir, "10.json", claudeSession(10, "idle", "", step(1)))
+	refresh(c, step(1))
+	if n := first(c, quota.Claude); n != nil {
+		t.Errorf("fin au premier plan : %+v", n)
+	}
+	// Fin de tour pendant qu'il regarde ailleurs : affichée, puis levée
+	// quand l'app revient au premier plan.
+	front = 42
+	write(t, dir, "11.json", claudeSession(11, "idle", "", step(2)))
+	refresh(c, step(2))
+	if n := first(c, quota.Claude); n == nil || n.Session != "agent-beacon-11" {
+		t.Errorf("fin en arrière-plan : %+v", n)
+	}
+	front = 900
+	refresh(c, step(3))
+	if n := first(c, quota.Claude); n != nil {
+		t.Errorf("revenu : %+v", n)
+	}
+}
+
+func TestFocusFollowsTheSessionApp(t *testing.T) {
+	parents := map[int]int{10: 20, 20: 30, 30: 1, 11: 40, 40: 1}
+	f := focus{front: func() int { return 30 }, parents: func() map[int]int { return parents }}
+	f.refresh([]int{10, 11})
+	if !f.focused(10) || f.focused(11) {
+		t.Errorf("session 10 dans l'app 30 : %v, session 11 ailleurs : %v", f.focused(10), f.focused(11))
+	}
+	// App au premier plan inconnue : jamais au premier plan.
+	f.front = func() int { return 0 }
+	if f.refresh([]int{10}); f.focused(10) {
+		t.Error("inconnue : au premier plan")
+	}
+	// Ascendants relus une fois par session, oubliés avec elle.
+	reads := 0
+	f.parents = func() map[int]int { reads++; return parents }
+	f.refresh([]int{10})
+	f.refresh([]int{10, 11})
+	if reads != 1 {
+		t.Errorf("%d lectures de ps, attendu 1", reads)
+	}
+}
