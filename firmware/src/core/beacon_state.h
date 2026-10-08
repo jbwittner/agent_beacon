@@ -132,6 +132,11 @@ class BeaconState {
   const QueuedNotice &notice(size_t i) const { return notices_[i]; }
   // Tap sur l'écran de notification : retire celle de numéro `seq`.
   void dismiss_notice(uint32_t seq);
+  // Son à jouer : vrai si une notification est entrée en file depuis le
+  // dernier appel, `kind` = la plus urgente d'entre elles (un seul son pour
+  // plusieurs notifications de la même ligne). Une notification déjà en file
+  // ou écartée (file pleine) ne sonne pas.
+  bool take_chime(NoticeKind &kind);
 
   // Augmente à chaque changement d'état : permet à l'interface de ne
   // redessiner que si nécessaire.
@@ -150,6 +155,8 @@ class BeaconState {
   AgentCount agents_[kProviderCount];
   QueuedNotice notices_[kNoticeQueueSize];
   size_t noticeCount_ = 0;
+  bool chimePending_ = false;
+  NoticeKind chimeKind_ = NoticeKind::Done;
   uint32_t revision_ = 0;
 };
 

@@ -6,6 +6,7 @@
 #include <initializer_list>
 #include <unity.h>
 #include "core/beacon_state.h"
+#include "core/chime.h"
 
 using namespace beacon;
 
@@ -385,6 +386,61 @@ void test_notices_are_forgotten_on_link_loss() {
   TEST_ASSERT_EQUAL(0, s.notice_count());
 }
 
+// --- Son des notifications ----------------------------------------------------
+
+void test_new_notice_chimes_once_with_the_most_urgent_kind() {
+  BeaconState s;
+  NoticeKind kind;
+  TEST_ASSERT_FALSE(s.take_chime(kind));
+  s.on_message(with_notice(with_notice(heartbeat(), NoticeKind::Done, 5), NoticeKind::Question, 6), 0);
+  TEST_ASSERT_TRUE(s.take_chime(kind));
+  TEST_ASSERT_EQUAL(NoticeKind::Question, kind);
+  TEST_ASSERT_FALSE(s.take_chime(kind));  // une seule fois
+  // Déjà en file : pas de nouveau son.
+  s.on_message(with_notice(heartbeat(), NoticeKind::Question, 6), 1000);
+  TEST_ASSERT_FALSE(s.take_chime(kind));
+  // Levée seule, quotas, tap : silence.
+  s.on_message(with_clear(heartbeat(), 5), 2000);
+  s.dismiss_notice(6);
+  TEST_ASSERT_FALSE(s.take_chime(kind));
+}
+
+void test_notice_dropped_from_a_full_queue_does_not_chime() {
+  BeaconState s;
+  NoticeKind kind;
+  for (uint32_t seq = 1; seq <= kNoticeQueueSize; seq++) {
+    s.on_message(with_notice(heartbeat(), NoticeKind::Permission, seq), 0);
+  }
+  s.take_chime(kind);
+  // Moins urgente que toute la file : écartée, sans son.
+  s.on_message(with_notice(heartbeat(), NoticeKind::Done, 100), 0);
+  TEST_ASSERT_FALSE(s.take_chime(kind));
+}
+
+void test_link_loss_forgets_a_pending_chime() {
+  BeaconState s;
+  NoticeKind kind;
+  s.on_message(with_notice(heartbeat(), NoticeKind::Done, 5), 0);
+  s.tick(kLinkTimeoutMs + 1);
+  TEST_ASSERT_FALSE(s.take_chime(kind));
+}
+
+void test_each_kind_has_its_own_chime() {
+  const Chime permission = chime_for(NoticeKind::Permission);
+  TEST_ASSERT_EQUAL(2, permission.count);
+  TEST_ASSERT_EQUAL(80, permission.onMs[0]);
+  TEST_ASSERT_EQUAL(80, permission.onMs[1]);
+  const Chime question = chime_for(NoticeKind::Question);
+  TEST_ASSERT_EQUAL(1, question.count);
+  TEST_ASSERT_EQUAL(80, question.onMs[0]);
+  const Chime failed = chime_for(NoticeKind::Failed);
+  TEST_ASSERT_EQUAL(1, failed.count);
+  TEST_ASSERT_EQUAL(400, failed.onMs[0]);
+  const Chime done = chime_for(NoticeKind::Done);
+  TEST_ASSERT_EQUAL(1, done.count);
+  TEST_ASSERT_EQUAL(40, done.onMs[0]);
+}
+
 int main() {
   UNITY_BEGIN();
   RUN_TEST(test_starts_disconnected);
@@ -412,5 +468,9 @@ int main() {
   RUN_TEST(test_dismissal_removes_one_notice);
   RUN_TEST(test_full_queue_forgets_the_last_to_show);
   RUN_TEST(test_notices_are_forgotten_on_link_loss);
+  RUN_TEST(test_new_notice_chimes_once_with_the_most_urgent_kind);
+  RUN_TEST(test_notice_dropped_from_a_full_queue_does_not_chime);
+  RUN_TEST(test_link_loss_forgets_a_pending_chime);
+  RUN_TEST(test_each_kind_has_its_own_chime);
   return UNITY_END();
 }

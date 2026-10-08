@@ -40,6 +40,7 @@ firmware/
     │   ├── model.h            types : fournisseur, fenêtre, instantané
     │   ├── protocol.*         lignes série → Message (docs/protocole.md)
     │   ├── beacon_state.*     liaison + derniers quotas, agents et notifications, temps en paramètre
+    │   ├── chime.*            son d'une notification (motif de bips par sorte)
     │   └── view_model.*       état → ce que l'écran doit montrer (textes, gris)
     ├── app/                 colle
     │   ├── app.*              boucle : octets → état → rendu
@@ -77,7 +78,7 @@ docs/                        protocole, écran, décisions, architecture, hôte
 5. `build_view()` traduit l'état en `ScreenView` : vue à afficher, textes,
    valeurs grisées. **Toutes les décisions d'affichage sont là**, et donc
    testées.
-. Un appui sur l'écran (`LV_EVENT_CLICKED` sur l'écran, aucun objet n'est
+6. Un appui sur l'écran (`LV_EVENT_CLICKED` sur l'écran, aucun objet n'est
    cliquable) appelle `on_touch()` dans `app/` : si une notification est
    affichée (`shown_notice`), celle-là seule est retirée de la file par son
    numéro (`dismiss_notice`) et la suivante s'affiche ; sinon le fournisseur
@@ -85,6 +86,11 @@ docs/                        protocole, écran, décisions, architecture, hôte
    suite. Tant que la file n'est pas vide, sa notification la plus
    prioritaire passe avant tout le reste dans `build_view`
    (`Screen::Notification`).
+7. Une notification qui entre en file sonne : `handle_line` prend
+   `take_chime()` (la plus urgente de la ligne) et passe son motif
+   (`chime_for`) à `platform_chime()`. Sur la carte, une tâche du cœur 0
+   (`Buzzer_Loop`) joue les bips sur EXIO8, sans retenir le rendu ; le
+   simulateur écrit « [bip] … » sur sa sortie d'erreur.
 
 ## Règles à respecter
 

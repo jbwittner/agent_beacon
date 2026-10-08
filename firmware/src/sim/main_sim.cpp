@@ -330,6 +330,14 @@ void platform_send_line(const char *line) {
   fflush(stdout);
 }
 
+// Pas de buzzer : le motif est noté sur la sortie d'erreur (la sortie
+// standard est le flux série simulé).
+void platform_chime(const Chime &chime) {
+  fprintf(stderr, "[bip] %u bip(s) :", (unsigned)chime.count);
+  for (uint8_t i = 0; i < chime.count && i < kChimeMaxBeeps; i++) fprintf(stderr, " %u ms", (unsigned)chime.onMs[i]);
+  fprintf(stderr, "\n");
+}
+
 }  // namespace beacon
 
 // --- Boucle principale ----------------------------------------------------------------

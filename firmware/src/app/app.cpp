@@ -4,6 +4,7 @@
 #include <stdio.h>
 #include "app/platform.h"
 #include "core/beacon_state.h"
+#include "core/chime.h"
 #include "core/protocol.h"
 #include "core/view_model.h"
 #include "ui/screen.h"
@@ -58,6 +59,8 @@ void handle_line(const char *line, size_t length) {
     return;
   }
   gState.on_message(message, platform_now_ms());
+  NoticeKind kind;
+  if (gState.take_chime(kind)) platform_chime(chime_for(kind));
   if (message.diagnostic[0] != '\0') {
     log_line("partiellement ignore : ", message.diagnostic);
   } else {

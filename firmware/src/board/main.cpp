@@ -34,11 +34,36 @@ void platform_send_line(const char *line) {
   Serial.println(line);
 }
 
+// Motifs en attente du buzzer : au-delà, les suivants sont ignorés.
+static QueueHandle_t gChimes = nullptr;
+
+void platform_chime(const Chime &chime) {
+  if (gChimes != nullptr) xQueueSend(gChimes, &chime, 0);
+}
+
 }  // namespace beacon
 
 // ---------------------------------------------------------------------------
 // Pilotes de la démo Waveshare
 // ---------------------------------------------------------------------------
+
+// Buzzer (EXIO8, marche/arrêt) : sa propre tâche sur le cœur 0, pour que la
+// durée des bips ne dépende pas du rendu LVGL du cœur 1. Elle est seule à
+// écrire sur l'extension d'E/S après le démarrage ; Wire sérialise ses
+// échanges avec ceux de Driver_Loop.
+static void Buzzer_Loop(void *parameter) {
+  beacon::Chime chime;
+  while (1) {
+    if (xQueueReceive(beacon::gChimes, &chime, portMAX_DELAY) != pdTRUE) continue;
+    for (uint8_t i = 0; i < chime.count && i < beacon::kChimeMaxBeeps; i++) {
+      if (i > 0) vTaskDelay(pdMS_TO_TICKS(beacon::kChimeGapMs));
+      Set_EXIO(EXIO_PIN8, High);
+      vTaskDelay(pdMS_TO_TICKS(chime.onMs[i]));
+      Set_EXIO(EXIO_PIN8, Low);
+    }
+    vTaskDelay(pdMS_TO_TICKS(beacon::kChimeGapMs));  // deux motifs restent distincts
+  }
+}
 
 static void Driver_Loop(void *parameter) {
   while (1) {
@@ -61,6 +86,8 @@ static void Driver_Init() {
   QMI8658_Init();
 
   xTaskCreatePinnedToCore(Driver_Loop, "Other Driver task", 4096, NULL, 3, NULL, 0);
+  beacon::gChimes = xQueueCreate(4, sizeof(beacon::Chime));
+  xTaskCreatePinnedToCore(Buzzer_Loop, "Buzzer task", 2048, NULL, 3, NULL, 0);
 }
 
 // Annonce la fin du démarrage, avec l'empreinte du firmware : elle change à

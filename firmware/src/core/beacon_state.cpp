@@ -101,6 +101,8 @@ void BeaconState::add_notice(Provider provider, const Notice &notice, uint32_t n
     if (notice_before(notices_[last], added, nowMs)) return;
     notices_[last] = added;
   }
+  if (!chimePending_ || notice.kind < chimeKind_) chimeKind_ = notice.kind;
+  chimePending_ = true;
   revision_++;
 }
 
@@ -116,6 +118,13 @@ void BeaconState::remove_notice(uint32_t seq) {
 
 void BeaconState::dismiss_notice(uint32_t seq) { remove_notice(seq); }
 
+bool BeaconState::take_chime(NoticeKind &kind) {
+  if (!chimePending_) return false;
+  kind = chimeKind_;
+  chimePending_ = false;
+  return true;
+}
+
 // #11 : après une perte de liaison, rien de ce qui a été reçu avant ne doit
 // réapparaître comme actuel.
 void BeaconState::forget_everything() {
@@ -124,6 +133,7 @@ void BeaconState::forget_everything() {
   for (AgentCount &a : agents_) a = AgentCount();
   // Les notifications aussi : l'hôte ne les renvoie pas.
   noticeCount_ = 0;
+  chimePending_ = false;
   revision_++;
 }
 

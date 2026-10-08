@@ -166,6 +166,12 @@ déjà retirées ne reviennent pas. Sans notification à l'écran, l'appui chang
 de fournisseur comme avant. Débranché ou redémarré, le Beacon oublie sa file :
 l'hôte ne renvoie rien.
 
+Chaque notification qui arrive **sonne** (buzzer, une seule note) : deux bips
+courts pour une autorisation, un bip court pour une question, un bip long pour
+un échec, un bip très court pour un tour terminé. Plusieurs à la fois : un
+seul son, celui de la plus urgente. Rien ne sonne pour une levée, un appui ou
+les quotas.
+
 | | |
 |---|---|
 | <img src="captures/22-notif-autorisation.png" width="240" alt="Autorisation demandée"> | **Autorisation demandée** dans Claude Code alors que Copilot est choisi ; « +1 » : un tour terminé attend aussi côté Copilot. |
