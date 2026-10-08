@@ -26,7 +26,7 @@ func (k Kind) wire() string {
 }
 
 func (k Kind) String() string {
-	return [...]string{"autorisation demandée", "question posée", "échec", "tour terminé"}[k]
+	return [...]string{"autorisation demandée", "question posée", "échec", "terminé"}[k]
 }
 
 // noticeRetention : un tour terminé ou en échec que personne ne reprend est

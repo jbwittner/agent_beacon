@@ -379,7 +379,7 @@ la file :
 |---|---|---|
 | Autorisation demandée | `status: "waiting"`, `waitingFor` = `permission prompt`, `sandbox request` ou `worker request` | demande en attente dans `GET <url>/api/session/<id>/permission` |
 | Question posée | `status: "waiting"`, toute autre `waitingFor` (`input needed`, `dialog open`, `goal proposal`, valeur inconnue) | formulaire en attente dans `GET <url>/api/session/<id>/form` |
-| Tour terminé | passage de `busy` à `idle` (ou `shell`) vu par l'hôte | session qui sort de `/api/session/active`, `outcome: "succeeded"` |
+| Terminé | passage de `busy` à `idle` (ou `shell`) vu par l'hôte | session qui sort de `/api/session/active`, `outcome: "succeeded"` |
 | Échec | — (Claude Code ne l'écrit pas) | même chose, `outcome: "failed"` ; `"interrupted"` (Échap) : rien |
 
 - **Texte** : projet = nom du dossier (`cwd` pour Claude Code,

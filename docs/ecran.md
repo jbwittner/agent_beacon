@@ -149,7 +149,7 @@ bas d'écran : visible de loin (relevé par `beacon-host`, voir
 | Autorisation demandée | orange | « depuis 3 min » |
 | Question posée | bleu | « depuis 3 min » |
 | Échec (OpenCode seulement) | rouge | « il y a 5 min » |
-| Tour terminé | vert | « il y a 5 min » |
+| Terminé | vert | « il y a 5 min » |
 
 Sous le titre : le projet (dossier de la session), le nom ou le titre de la
 session, puis le temps écoulé (« à l'instant » sous une minute). Un texte trop
@@ -168,15 +168,15 @@ l'hôte ne renvoie rien.
 
 Chaque notification qui arrive **sonne** (buzzer, une seule note) : deux bips
 courts pour une autorisation, un bip court pour une question, un bip long pour
-un échec, un bip très court pour un tour terminé. Plusieurs à la fois : un
+un échec, un bip très court pour « Terminé ». Plusieurs à la fois : un
 seul son, celui de la plus urgente. Rien ne sonne pour une levée, un appui ou
 les quotas.
 
 | | |
 |---|---|
-| <img src="captures/22-notif-autorisation.png" width="240" alt="Autorisation demandée"> | **Autorisation demandée** dans Claude Code alors que Copilot est choisi ; « +1 » : un tour terminé attend aussi côté Copilot. |
+| <img src="captures/22-notif-autorisation.png" width="240" alt="Autorisation demandée"> | **Autorisation demandée** dans Claude Code alors que Copilot est choisi ; « +1 » : un « Terminé » attend aussi côté Copilot. |
 | <img src="captures/23-notif-question.png" width="240" alt="Question posée"> | **Question posée** par OpenCode, à l'instant. |
-| <img src="captures/24-notif-termine.png" width="240" alt="Tour terminé"> | **Tour terminé** il y a 7 min : OpenCode attend ton prochain message. |
-| <img src="captures/25-notif-echec.png" width="240" alt="Échec"> | **Échec** du tour ; le titre de session trop long est coupé. « +1 » : le tour terminé d'une autre session suit. |
-| <img src="captures/26-notif-suivante.png" width="240" alt="Notification suivante"> | **Après un appui** : l'échec est retiré, le tour terminé s'affiche. |
+| <img src="captures/24-notif-termine.png" width="240" alt="Terminé"> | **Terminé** il y a 7 min : OpenCode attend ton prochain message. |
+| <img src="captures/25-notif-echec.png" width="240" alt="Échec"> | **Échec** du tour ; le titre de session trop long est coupé. « +1 » : le « Terminé » d'une autre session suit. |
+| <img src="captures/26-notif-suivante.png" width="240" alt="Notification suivante"> | **Après un appui** : l'échec est retiré, le « Terminé » s'affiche. |
 | <img src="captures/27-notif-masquee.png" width="240" alt="Notifications masquées"> | **Après un second appui** : plus rien à montrer, retour aux quotas de Copilot. |

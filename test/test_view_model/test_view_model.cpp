@@ -529,7 +529,7 @@ static Message notice_line(Provider provider, NoticeKind kind, uint32_t seq, uin
 
 void test_notification_titles() {
   const NoticeKind kinds[] = {NoticeKind::Permission, NoticeKind::Question, NoticeKind::Failed, NoticeKind::Done};
-  const char *titles[] = {"Autorisation demandée", "Question posée", "Échec", "Tour terminé"};
+  const char *titles[] = {"Autorisation demandée", "Question posée", "Échec", "Terminé"};
   for (size_t i = 0; i < 4; i++) {
     BeaconState s;
     s.on_message(notice_line(Provider::Claude, kinds[i], 1, 0), 0);

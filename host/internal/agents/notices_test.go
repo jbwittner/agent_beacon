@@ -120,7 +120,7 @@ func TestClaudeTurnDone(t *testing.T) {
 		t.Fatal("rien pendant le travail")
 	}
 
-	// Fin du tour vue par l'hôte : « Tour terminé », daté de la fin.
+	// Fin du tour vue par l'hôte : « Terminé », daté de la fin.
 	write(t, dir, "10.json", claudeSession(10, "idle", "", step(1).Add(-time.Second)))
 	if !refresh(c, step(1)) {
 		t.Error("fin du tour non signalée")
@@ -380,7 +380,7 @@ func TestOpenCodeSubagentWaitShowsUnderItsRoot(t *testing.T) {
 	if first(c, quota.Claude) != nil || c.Counts() != (Counts{Copilot: 1}) {
 		t.Errorf("Claude %+v, compte %v", first(c, quota.Claude), c.Counts())
 	}
-	// Fin du sous-agent : jamais « Tour terminé » pour lui.
+	// Fin du sous-agent : jamais « Terminé » pour lui.
 	oc.active = `{"data":{"ses_root":{"type":"running"}}}`
 	delete(oc.sessions, "ses_sub/permission")
 	if !refresh(c, step(1)) || first(c, quota.Copilot) != nil {
