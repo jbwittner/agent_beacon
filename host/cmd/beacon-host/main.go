@@ -26,6 +26,7 @@ import (
 	"net/http"
 	"os"
 	"os/signal"
+	"path/filepath"
 	"strings"
 	"syscall"
 	"time"
@@ -40,6 +41,7 @@ import (
 	"forgejo.wittner.tech/jbwittner/agent_beacon/host/internal/link"
 	"forgejo.wittner.tech/jbwittner/agent_beacon/host/internal/logtail"
 	"forgejo.wittner.tech/jbwittner/agent_beacon/host/internal/poll"
+	"forgejo.wittner.tech/jbwittner/agent_beacon/host/internal/presence"
 	"forgejo.wittner.tech/jbwittner/agent_beacon/host/internal/quota"
 	"forgejo.wittner.tech/jbwittner/agent_beacon/host/internal/serialport"
 	"forgejo.wittner.tech/jbwittner/agent_beacon/host/internal/single"
@@ -151,6 +153,9 @@ func run(args []string) error {
 		return err
 	}
 	if opts.check {
+		// Affiché aussi par ./dev.sh install : ce qui manquerait sur cet
+		// ordinateur se voit avant de lancer le service.
+		checkTools(cfg, opts.testAPI, log.Default())
 		return nil
 	}
 	started := time.Now()
@@ -181,6 +186,7 @@ func run(args []string) error {
 	} else {
 		logger.Printf("configuration : %s absent, valeurs par défaut", cfg.Path)
 	}
+	checkTools(cfg, opts.testAPI, logger)
 
 	// Une seule source par fournisseur : quotas réels, ou quotas d'essai de
 	// l'API de test. Ne jamais mélanger les deux garde l'essai distinct du réel.
@@ -277,6 +283,67 @@ func run(args []string) error {
 		opener(cfg.Port, logger), feeds)
 	logger.Print("arrêt")
 	return err
+}
+
+// checkTools dit ce qui manque de Claude Code et d'OpenCode pour ce que
+// config.json demande, sans rien bloquer. Les identifiants ne sont vérifiés
+// que pour les quotas réels.
+func checkTools(cfg config.Config, testAPI bool, logger *log.Logger) {
+	ctx := context.Background()
+	for _, t := range []struct {
+		name  string
+		check func(context.Context, config.Config, bool) (string, error)
+	}{{"Claude Code", checkClaudeCode}, {"OpenCode", checkOpenCode}} {
+		line, err := t.check(ctx, cfg, testAPI)
+		if err != nil {
+			logger.Printf("%s : %v", t.name, err)
+		} else if line != "" {
+			logger.Print(line)
+		}
+	}
+}
+
+// checkClaudeCode : vide si Claude Code ne sert à rien d'après config.json.
+func checkClaudeCode(ctx context.Context, cfg config.Config, testAPI bool) (string, error) {
+	quotas := cfg.Providers.Claude && !testAPI
+	if !quotas && !cfg.Agents.ClaudeCode {
+		return "", nil
+	}
+	dir, err := claude.ConfigDir()
+	if err != nil {
+		return "", err
+	}
+	tool := presence.ClaudeCode{Dir: dir, Sessions: cfg.Agents.ClaudeCode}
+	if quotas {
+		if tool.Creds, err = claude.DefaultStore(); err != nil {
+			return "", err
+		}
+	}
+	return tool.Check(ctx), nil
+}
+
+// checkOpenCode : vide si OpenCode ne sert à rien d'après config.json.
+func checkOpenCode(ctx context.Context, cfg config.Config, testAPI bool) (string, error) {
+	quotas := cfg.Providers.Copilot && !testAPI
+	if !quotas && !cfg.Agents.OpenCode {
+		return "", nil
+	}
+	store, err := copilot.DefaultStore()
+	if err != nil {
+		return "", err
+	}
+	tool := presence.OpenCode{Dir: filepath.Dir(store.Path)}
+	if quotas {
+		tool.Creds = store
+	}
+	if cfg.Agents.OpenCode {
+		file, err := agents.OpenCodeServiceFile()
+		if err != nil {
+			return "", err
+		}
+		tool.Service = (&agents.OpenCode{ServiceFile: file}).Running
+	}
+	return tool.Check(ctx), nil
 }
 
 // newFeed : le feed d'un fournisseur, ou celui d'un fournisseur désactivé.

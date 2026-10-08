@@ -231,3 +231,42 @@ func TestExpired(t *testing.T) {
 		t.Error("pas encore expiré")
 	}
 }
+
+func TestKeychainPresentNeverReadsTheSecret(t *testing.T) {
+	for name, c := range map[string]struct {
+		code    int
+		want    bool
+		wantErr error
+	}{
+		"présent":      {0, true, nil},
+		"absent":       {securityItemNotFound, false, nil},
+		"inaccessible": {51, false, ErrCredentialsDenied},
+	} {
+		var calls [][]string
+		k := &Keychain{Service: KeychainService, run: func(_ context.Context, args ...string) ([]byte, int, error) {
+			calls = append(calls, args)
+			var err error
+			if c.code != 0 {
+				err = errors.New("security")
+			}
+			return nil, c.code, err
+		}}
+		ok, err := k.Present(context.Background())
+		if ok != c.want || !errors.Is(err, c.wantErr) {
+			t.Errorf("%s : %v, %v", name, ok, err)
+		}
+		want := []string{"find-generic-password", "-s", "Claude Code-credentials"}
+		if len(calls) != 1 || !slices.Equal(calls[0], want) {
+			t.Errorf("%s : security appelé avec %v, attendu %v (sans -w)", name, calls, want)
+		}
+	}
+}
+
+func TestFilePresent(t *testing.T) {
+	if ok, err := (&File{Path: writeCredentials(t, 0o600)}).Present(context.Background()); !ok || err != nil {
+		t.Errorf("fichier présent : %v, %v", ok, err)
+	}
+	if ok, err := (&File{Path: filepath.Join(t.TempDir(), ".credentials.json")}).Present(context.Background()); ok || err != nil {
+		t.Errorf("fichier absent : %v, %v", ok, err)
+	}
+}

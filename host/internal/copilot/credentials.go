@@ -41,6 +41,9 @@ type CredentialStore interface {
 	// Read relit le stockage. `warnings` signale ce qui ne bloque pas la
 	// lecture (permissions trop larges).
 	Read(ctx context.Context) (creds Credentials, warnings []string, err error)
+	// Present dit si les identifiants sont là, sans lire le secret
+	// (vérification au démarrage).
+	Present(ctx context.Context) (bool, error)
 	// Describe dit où le jeton est lu, pour les logs.
 	Describe() string
 }
@@ -65,6 +68,26 @@ func DefaultStore() (*File, error) {
 }
 
 func (f *File) Describe() string { return "fichier " + f.Path }
+
+// Present dit si le fichier contient l'entrée github-copilot, sans en
+// copier le jeton : son contenu n'est pas décodé.
+func (f *File) Present(context.Context) (bool, error) {
+	data, err := os.ReadFile(f.Path)
+	defer clear(data)
+	switch {
+	case errors.Is(err, fs.ErrNotExist):
+		return false, nil
+	case err != nil:
+		return false, fmt.Errorf("%w : %s", ErrCredentialsDenied, f.Path)
+	}
+	var raw struct {
+		Copilot *struct{} `json:"github-copilot"`
+	}
+	if err := json.Unmarshal(data, &raw); err != nil {
+		return false, fmt.Errorf("%w : JSON invalide", ErrCredentialsCorrupt)
+	}
+	return raw.Copilot != nil, nil
+}
 
 func (f *File) Read(context.Context) (Credentials, []string, error) {
 	data, err := os.ReadFile(f.Path)

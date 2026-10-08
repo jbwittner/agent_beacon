@@ -317,6 +317,13 @@ func pending(s *service, id, kind string) ([]string, error) {
 	return ids, nil
 }
 
+// Running dit si le service tourne d'après son fichier (présent, processus
+// vivant), sans requête.
+func (o *OpenCode) Running() (bool, error) {
+	s, err := o.connect()
+	return s != nil, err
+}
+
 // connect lit le fichier du service. nil sans erreur : pas de service.
 func (o *OpenCode) connect() (*service, error) {
 	data, err := os.ReadFile(o.ServiceFile)

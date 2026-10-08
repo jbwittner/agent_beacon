@@ -231,7 +231,8 @@ func (s *fakeStore) Read(context.Context) (Credentials, []string, error) {
 	return s.creds, nil, s.err
 }
 
-func (s *fakeStore) Describe() string { return "faux stockage" }
+func (s *fakeStore) Describe() string                      { return "faux stockage" }
+func (s *fakeStore) Present(context.Context) (bool, error) { return s.err == nil, nil }
 
 // fakeFetcher rend les réponses prévues dans l'ordre (la dernière se répète).
 type fakeFetcher struct {
@@ -326,5 +327,28 @@ func TestFractionalRemainingCountsLikeGitHub(t *testing.T) {
 	}
 	if want := (6000 - 3599.7) / 6000; snap.Month.Used != want {
 		t.Errorf("part %g, attendu %g", snap.Month.Used, want)
+	}
+}
+
+func TestPresentLooksForCopilotOnly(t *testing.T) {
+	dir := t.TempDir()
+	for name, c := range map[string]struct {
+		content string
+		want    bool
+		wantErr error
+	}{
+		"connecté":      {`{"github-copilot":{"refresh":"gho_abc"}}`, true, nil},
+		"absent":        {"", false, nil},
+		"sans copilot":  {`{"anthropic":{"type":"api"}}`, false, nil},
+		"json invalide": {`{"github-copilot":{"refresh":"gho_abc"`, false, ErrCredentialsCorrupt},
+	} {
+		path := filepath.Join(dir, name+".json")
+		if c.content != "" {
+			os.WriteFile(path, []byte(c.content), 0o600)
+		}
+		ok, err := (&File{Path: path}).Present(context.Background())
+		if ok != c.want || !errors.Is(err, c.wantErr) || strings.Contains(fmt.Sprint(err), "gho_abc") {
+			t.Errorf("%s : %v, %v", name, ok, err)
+		}
 	}
 }

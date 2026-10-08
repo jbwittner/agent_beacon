@@ -84,6 +84,33 @@ et OpenCode connecté à Copilot pour les crédits Copilot (voir
 tient la liaison par des battements, et le Beacon affiche « En attente de
 données ».
 
+### Vérification au démarrage
+
+Au démarrage, et avec `-check` (donc à `./dev.sh install` et `restart`),
+`beacon-host` dit dans ses logs, pour chaque outil dont il a besoin d'après
+`config.json`, s'il le trouve :
+
+```
+beacon-host 2026/10/08 14:00:00 Claude Code : installé (/Users/moi/.claude), connecté (trousseau macOS (« Claude Code-credentials »))
+beacon-host 2026/10/08 14:00:00 OpenCode : installé (/Users/moi/.local/share/opencode), Copilot connecté (fichier /Users/moi/.local/share/opencode/auth.json), service local arrêté : agents OpenCode comptés dès qu'il tourne
+```
+
+| Vérifié | Quand | Comment |
+| --- | --- | --- |
+| Claude Code installé | quotas Claude ou agents Claude Code suivis | dossier `$CLAUDE_CONFIG_DIR`, sinon `~/.claude` (créé au premier lancement) |
+| Claude Code connecté | quotas Claude réels | élément « Claude Code-credentials » du trousseau (macOS), sinon `.credentials.json` |
+| OpenCode installé | crédits Copilot ou agents OpenCode suivis | dossier `~/.local/share/opencode` (`$XDG_DATA_HOME`) |
+| Copilot connecté | crédits Copilot réels | entrée `github-copilot` dans `auth.json` |
+| Service OpenCode en marche | agents OpenCode suivis | `service.json` présent, processus vivant |
+
+Un manque dit ce qu'il coûte (« quotas Claude indisponibles », « agents
+OpenCode non comptés »…) et quoi faire. Rien n'est bloquant : le programme
+démarre quand même et reprend seul dès que l'outil est là (identifiants relus
+chaque minute, service OpenCode relu toutes les 2 s). La vérification ne fait
+aucune requête réseau et ne lit aucun secret : le trousseau n'est interrogé
+que sur l'existence de l'élément (`security` sans `-w`, donc sans demande
+d'autorisation), et l'entrée `github-copilot` n'est pas décodée.
+
 ### Installer comme service (macOS)
 
 ```bash
@@ -143,7 +170,7 @@ l'instant : ailleurs, ils s'arrêtent sur une erreur. Lancer alors
 | `-max-age <durée>` | `24h` | au-delà, la mesure n'est plus envoyée (fenêtres absentes) ; en deçà, elle part avec son âge ; doit dépasser `-interval` et `-copilot-interval` |
 | `-heartbeat <durée>` | `10s` | intervalle maximal entre deux émissions ; doit rester sous 30 s |
 | `-v` | | journalise chaque ligne envoyée et chaque `# ok` reçu |
-| `-check` | | vérifie les options et `config.json`, puis s'arrête (utilisé par `./dev.sh install`, `restart`, `config`) |
+| `-check` | | vérifie les options et `config.json`, dit si Claude Code et OpenCode sont là ([vérification au démarrage](#vérification-au-démarrage)), puis s'arrête (utilisé par `./dev.sh install`, `restart`, `config`) |
 
 Le port est détecté par son identifiant USB : le premier port Espressif
 (VID `303A`, celui de l'USB intégré de l'ESP32-S3). Si plusieurs cartes sont
@@ -342,6 +369,8 @@ dernière mesure est récente. Voir [protocole.md](protocole.md) (`status`).
 ### Logs
 
 ```
+beacon-host 2026/10/08 14:00:00 Claude Code : installé (/Users/moi/.claude), connecté (trousseau macOS (« Claude Code-credentials »))
+beacon-host 2026/10/08 14:00:00 OpenCode : installé (/Users/moi/.local/share/opencode), Copilot connecté (fichier /Users/moi/.local/share/opencode/auth.json), service local en marche
 beacon-host 2026/10/08 14:00:00 tableau de bord sur http://127.0.0.1:7342
 beacon-host 2026/10/08 14:00:00 source : quotas Claude (https://api.anthropic.com/api/oauth/usage, jeton : trousseau macOS (« Claude Code-credentials »)) toutes les 10m0s
 beacon-host 2026/10/08 14:00:00 source : crédits Copilot (https://api.github.com/copilot_internal/user, jeton : fichier /Users/moi/.local/share/opencode/auth.json) toutes les 2m0s
@@ -897,6 +926,8 @@ Les logs de `beacon-host` vont sur la sortie d'erreur, horodatés ; avec
 l'API de test :
 
 ```
+beacon-host 2026/10/08 14:00:00 Claude Code : installé (/Users/moi/.claude)
+beacon-host 2026/10/08 14:00:00 OpenCode : installé (/Users/moi/.local/share/opencode), service local en marche
 beacon-host 2026/10/08 14:00:00 tableau de bord sur http://127.0.0.1:7342
 beacon-host 2026/10/08 14:00:00 API de test sur http://127.0.0.1:7341
 beacon-host 2026/10/08 14:00:00 source : API de test http://127.0.0.1:7341

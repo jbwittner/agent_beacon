@@ -24,7 +24,8 @@ func (s *fakeStore) Read(context.Context) (Credentials, []string, error) {
 	return s.creds, s.warnings, s.err
 }
 
-func (s *fakeStore) Describe() string { return "faux stockage" }
+func (s *fakeStore) Describe() string                      { return "faux stockage" }
+func (s *fakeStore) Present(context.Context) (bool, error) { return s.err == nil, nil }
 
 // fakeFetcher rend les réponses prévues dans l'ordre (la dernière se répète),
 // et note les jetons reçus.

@@ -27,6 +27,7 @@ import (
 	"strconv"
 	"time"
 
+	"forgejo.wittner.tech/jbwittner/agent_beacon/host/internal/claude"
 	"forgejo.wittner.tech/jbwittner/agent_beacon/host/internal/protocol"
 	"forgejo.wittner.tech/jbwittner/agent_beacon/host/internal/quota"
 )
@@ -70,13 +71,9 @@ func (c Counts) String() string {
 // $CLAUDE_CONFIG_DIR/sessions (sinon ~/.claude/sessions) et le service
 // OpenCode de l'utilisateur.
 func Default(logger *log.Logger) (*Counter, error) {
-	claudeDir := os.Getenv("CLAUDE_CONFIG_DIR")
-	if claudeDir == "" {
-		home, err := os.UserHomeDir()
-		if err != nil {
-			return nil, fmt.Errorf("dossier personnel introuvable : %w", err)
-		}
-		claudeDir = filepath.Join(home, ".claude")
+	claudeDir, err := claude.ConfigDir()
+	if err != nil {
+		return nil, err
 	}
 	serviceFile, err := OpenCodeServiceFile()
 	if err != nil {

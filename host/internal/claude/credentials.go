@@ -50,6 +50,9 @@ type CredentialStore interface {
 	// Read relit le stockage. `warnings` signale ce qui ne bloque pas la
 	// lecture (permissions trop larges).
 	Read(ctx context.Context) (creds Credentials, warnings []string, err error)
+	// Present dit si les identifiants sont là, sans lire le secret
+	// (vérification au démarrage).
+	Present(ctx context.Context) (bool, error)
 	// Describe dit où les identifiants sont lus, pour les logs.
 	Describe() string
 }
@@ -111,6 +114,30 @@ func (k *Keychain) Read(ctx context.Context) (Credentials, []string, error) {
 	return creds, nil, err
 }
 
+// presenceTimeout : sans lecture du secret, macOS ne demande rien.
+const presenceTimeout = 5 * time.Second
+
+// Present dit si l'élément existe dans le trousseau, sans lire le secret :
+// sans -w, `security` ne rend que ses attributs (ignorés), sans demande
+// d'autorisation.
+func (k *Keychain) Present(ctx context.Context) (bool, error) {
+	run := k.run
+	if run == nil {
+		run = runSecurity
+	}
+	ctx, cancel := context.WithTimeout(ctx, presenceTimeout)
+	defer cancel()
+	out, code, err := run(ctx, "find-generic-password", "-s", k.Service)
+	clear(out)
+	switch {
+	case code == securityItemNotFound:
+		return false, nil
+	case err != nil:
+		return false, fmt.Errorf("%w : trousseau, security a échoué (code %d)", ErrCredentialsDenied, code)
+	}
+	return true, nil
+}
+
 func runSecurity(ctx context.Context, args ...string) ([]byte, int, error) {
 	cmd := exec.CommandContext(ctx, "/usr/bin/security", args...)
 	out, err := cmd.Output()
@@ -130,6 +157,18 @@ type File struct {
 }
 
 func (f *File) Describe() string { return "fichier " + f.Path }
+
+// Present dit si le fichier existe, sans le lire.
+func (f *File) Present(context.Context) (bool, error) {
+	_, err := os.Stat(f.Path)
+	switch {
+	case errors.Is(err, fs.ErrNotExist):
+		return false, nil
+	case err != nil:
+		return false, fmt.Errorf("%w : %s", ErrCredentialsDenied, f.Path)
+	}
+	return true, nil
+}
 
 func (f *File) Read(context.Context) (Credentials, []string, error) {
 	data, err := os.ReadFile(f.Path)
@@ -152,16 +191,24 @@ func (f *File) Read(context.Context) (Credentials, []string, error) {
 	return creds, warnings, err
 }
 
-// credentialsPath : $CLAUDE_CONFIG_DIR/.credentials.json, sinon
-// ~/.claude/.credentials.json (%USERPROFILE%\.claude sous Windows).
+// ConfigDir : dossier de Claude Code, $CLAUDE_CONFIG_DIR, sinon ~/.claude
+// (%USERPROFILE%\.claude sous Windows). Créé au premier lancement.
+func ConfigDir() (string, error) {
+	if dir := os.Getenv("CLAUDE_CONFIG_DIR"); dir != "" {
+		return dir, nil
+	}
+	home, err := os.UserHomeDir()
+	if err != nil {
+		return "", fmt.Errorf("dossier personnel introuvable : %w", err)
+	}
+	return filepath.Join(home, ".claude"), nil
+}
+
+// credentialsPath : .credentials.json dans le dossier de Claude Code.
 func credentialsPath() (string, error) {
-	dir := os.Getenv("CLAUDE_CONFIG_DIR")
-	if dir == "" {
-		home, err := os.UserHomeDir()
-		if err != nil {
-			return "", fmt.Errorf("dossier personnel introuvable : %w", err)
-		}
-		dir = filepath.Join(home, ".claude")
+	dir, err := ConfigDir()
+	if err != nil {
+		return "", err
 	}
 	return filepath.Join(dir, ".credentials.json"), nil
 }

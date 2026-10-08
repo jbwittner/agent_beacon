@@ -233,3 +233,18 @@ func active(o *OpenCode) (map[string]int, error) {
 	scan, err := o.scan(nil)
 	return scan.counts, err
 }
+
+func TestOpenCodeRunningFromServiceFile(t *testing.T) {
+	o := &OpenCode{ServiceFile: filepath.Join(t.TempDir(), "service.json")}
+	if ok, err := o.Running(); ok || err != nil {
+		t.Errorf("sans fichier : %v, %v", ok, err)
+	}
+	o.ServiceFile = serviceFile(t, "http://127.0.0.1:1", 999999)
+	if ok, err := o.Running(); ok || err != nil {
+		t.Errorf("processus disparu : %v, %v", ok, err)
+	}
+	o.ServiceFile = serviceFile(t, "http://127.0.0.1:1", os.Getpid())
+	if ok, err := o.Running(); !ok || err != nil {
+		t.Errorf("service en marche : %v, %v", ok, err)
+	}
+}
