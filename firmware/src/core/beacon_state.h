@@ -11,7 +11,10 @@
  *  - un message quota remplace entièrement l'instantané du fournisseur (#4) ;
  *  - perte de liaison : les quotas sont effacés, rien n'est restauré à la
  *    reprise (#11) ;
- *  - à la reprise, « en attente de données » jusqu'au prochain quota (#11).
+ *  - à la reprise, « en attente de données » jusqu'au prochain quota (#11) ;
+ *  - notifications d'agents : une file, alimentée par les événements de
+ *    l'hôte (apparue, levée), vidée par un tap à la fois et à la perte de
+ *    liaison.
  *
  * Chaque fournisseur (Claude, Copilot) a son instantané et sa mesure prévue :
  * l'écran montre celui que l'utilisateur a choisi (#6).
@@ -87,6 +90,24 @@ struct PendingMeasure {
   }
 };
 
+// Notifications d'agents gardées au plus : au-delà, la moins prioritaire
+// (la dernière à s'afficher) est oubliée.
+constexpr size_t kNoticeQueueSize = 16;
+
+// Notification d'agent en file, datée par l'horloge locale.
+struct QueuedNotice {
+  Provider provider = Provider::Claude;  // écran de la session
+  Notice notice;
+  uint32_t receivedAtMs = 0;
+
+  // Durée de l'attente (ou depuis la fin du tour) à `nowMs`.
+  uint32_t since_s(uint32_t nowMs) const { return notice.sinceS + (nowMs - receivedAtMs) / 1000; }
+};
+
+// Vrai si `a` s'affiche avant `b` : sorte la plus urgente, puis la plus
+// ancienne.
+bool notice_before(const QueuedNotice &a, const QueuedNotice &b, uint32_t nowMs);
+
 class BeaconState {
  public:
   explicit BeaconState(uint32_t linkTimeoutMs = kLinkTimeoutMs) : linkTimeoutMs_(linkTimeoutMs) {}
@@ -105,6 +126,12 @@ class BeaconState {
   // Agents en cours pour l'outil du fournisseur, d'après la dernière ligne
   // de ce fournisseur.
   const AgentCount &agents(Provider provider) const { return agents_[(size_t)provider]; }
+  // Notifications d'agents en file : ajoutées quand l'hôte les pousse,
+  // retirées quand il les lève ou par un tap.
+  size_t notice_count() const { return noticeCount_; }
+  const QueuedNotice &notice(size_t i) const { return notices_[i]; }
+  // Tap sur l'écran de notification : retire celle de numéro `seq`.
+  void dismiss_notice(uint32_t seq);
 
   // Augmente à chaque changement d'état : permet à l'interface de ne
   // redessiner que si nécessaire.
@@ -112,6 +139,8 @@ class BeaconState {
 
  private:
   void forget_everything();
+  void add_notice(Provider provider, const Notice &notice, uint32_t nowMs);
+  void remove_notice(uint32_t seq);
 
   uint32_t linkTimeoutMs_;
   bool connected_ = false;
@@ -119,6 +148,8 @@ class BeaconState {
   ProviderQuotas quotas_[kProviderCount];
   PendingMeasure pending_[kProviderCount];
   AgentCount agents_[kProviderCount];
+  QueuedNotice notices_[kNoticeQueueSize];
+  size_t noticeCount_ = 0;
   uint32_t revision_ = 0;
 };
 

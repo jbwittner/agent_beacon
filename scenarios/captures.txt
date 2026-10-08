@@ -131,3 +131,43 @@
 @touch 240 240
 @wait 200
 @shot docs/captures/21-agents-copilot.bmp
+
+// --- Notifications d'agents ---
+// L'hôte pousse chaque notification une fois (notif) et sa levée
+// (notif_clear) ; le Beacon tient la file. Un agent attend l'utilisateur :
+// la notification remplace les quotas, avec l'identité du fournisseur de la
+// session (ici Claude, alors que Copilot est choisi). L'autorisation passe
+// avant le tour terminé de Copilot : « +1 ».
+{"quota":{"provider":"claude","test":false,"age_s":12,"next_in_s":420,"five_hour":{"used":0.62,"reset_in_s":5400},"seven_day":{"used":0.35,"reset_in_s":302400}},"agents":1,"notif":[{"kind":"permission","project":"agent_beacon","session":"agent-beacon-97","since_s":185,"seq":1001}]}
+{"quota":{"provider":"copilot","test":false,"age_s":30,"next_in_s":540,"month":{"used":0.3952,"reset_in_s":2037600,"count":2371,"limit":6000}},"agents":0,"notif":[{"kind":"done","project":"site-vitrine","session":"Refonte de la page d'accueil","since_s":40,"seq":1002}]}
+@wait 200
+@shot docs/captures/22-notif-autorisation.bmp
+
+// Autorisation donnée : levée. La session OpenCode repart puis pose une
+// question : son tour terminé est levé, la question apparaît.
+{"quota":{"provider":"claude","test":false,"age_s":12,"next_in_s":420,"five_hour":{"used":0.62,"reset_in_s":5400},"seven_day":{"used":0.35,"reset_in_s":302400}},"agents":1,"notif_clear":[1001]}
+{"quota":{"provider":"copilot","test":false,"age_s":30,"next_in_s":540,"month":{"used":0.3952,"reset_in_s":2037600,"count":2371,"limit":6000}},"agents":1,"notif":[{"kind":"question","project":"site-vitrine","session":"Refonte de la page d'accueil","since_s":20,"seq":1003}],"notif_clear":[1002]}
+@wait 200
+@shot docs/captures/23-notif-question.bmp
+
+// Question répondue, tour fini : en attente du prochain message.
+{"quota":{"provider":"copilot","test":false,"age_s":30,"next_in_s":540,"month":{"used":0.3952,"reset_in_s":2037600,"count":2371,"limit":6000}},"agents":0,"notif":[{"kind":"done","project":"site-vitrine","session":"Refonte de la page d'accueil","since_s":420,"seq":1004}],"notif_clear":[1003]}
+@wait 200
+@shot docs/captures/24-notif-termine.bmp
+
+// Tour en échec (OpenCode seulement) dans une autre session, avant le tour
+// terminé : « +1 ». Un titre trop long finit par « ... ».
+{"quota":{"provider":"copilot","test":false,"age_s":30,"next_in_s":540,"month":{"used":0.3952,"reset_in_s":2037600,"count":2371,"limit":6000}},"agents":0,"notif":[{"kind":"failed","project":"site-vitrine","session":"Migration du formulaire de contact vers la nouvelle API","since_s":75,"seq":1005}]}
+@wait 200
+@shot docs/captures/25-notif-echec.bmp
+
+// Un appui retire la notification affichée de la file : la suivante apparaît.
+@touch 240 240
+@wait 200
+@shot docs/captures/26-notif-suivante.bmp
+
+// Un autre appui retire la dernière : retour aux quotas du fournisseur
+// choisi, jusqu'à la prochaine notification poussée.
+@touch 240 240
+@wait 200
+@shot docs/captures/27-notif-masquee.bmp

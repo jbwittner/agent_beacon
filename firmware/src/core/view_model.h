@@ -46,6 +46,18 @@ enum class Screen : uint8_t {
   Status,   // message plein écran à la place des quotas (liaison)
   Quotas,   // Claude : deux anneaux, 5 h (extérieur) et 7 jours (intérieur)
   Monthly,  // Copilot : un anneau, le mois, avec le compte des crédits
+  Notification,  // un agent a besoin de l'utilisateur : à la place des quotas
+};
+
+// Screen::Notification : la notification la plus prioritaire de tous les
+// fournisseurs, en tête de la file.
+struct NotificationView {
+  NoticeKind kind = NoticeKind::Done;     // couleur de l'écran
+  char title[kViewTextSize] = {};         // « Autorisation demandée »
+  char project[kNoticeProjectSize] = {};  // vide : inconnu
+  char session[kNoticeSessionSize] = {};  // vide : inconnu
+  char since[kViewTextSize] = {};         // « depuis 3 min », « il y a 5 min »
+  char more[8] = {};                      // « +2 » : montrées aux taps suivants ; vide : aucune
 };
 
 struct ScreenView {
@@ -74,17 +86,31 @@ struct ScreenView {
   WindowView sevenDay;  // Screen::Quotas
   WindowView month;     // Screen::Monthly
 
+  NotificationView notification;  // Screen::Notification
+
   // Logo : animé et en couleur seulement quand des données sont là.
   bool logoActive = false;
 };
 
 // Construit la vue du fournisseur choisi par l'utilisateur (`selected`,
-// alterné au toucher). `nowMs` sert aux comptes à rebours.
+// alterné au toucher). `nowMs` sert aux comptes à rebours. Une notification
+// non masquée passe avant : elle porte l'identité de son fournisseur.
 ScreenView build_view(const BeaconState &state, Provider selected, uint32_t nowMs);
 
 // Fournisseur suivant, pour l'alternance au toucher (#6) : Claude → Copilot
 // → Claude.
 Provider next_provider(Provider provider);
+
+// Notification affichée : son fournisseur et son numéro.
+struct ShownNotice {
+  Provider provider = Provider::Claude;
+  uint32_t seq = 0;
+};
+
+// Vrai si l'écran de notification est affiché (`out` : laquelle) : un
+// toucher la retire de la file, et montre la suivante, plutôt que de changer
+// de fournisseur.
+bool shown_notice(const BeaconState &state, uint32_t nowMs, ShownNotice &out);
 
 // « 3 j 4 h », « 1 h 05 », « 12 min », « < 1 min ». Arrondi à l'inférieur :
 // on n'annonce jamais un reset plus tard qu'en réalité.

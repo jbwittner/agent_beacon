@@ -134,3 +134,42 @@ sortir l'en-tête de Claude du disque libre, au ras de l'anneau 7 jours.
 |---|---|
 | <img src="captures/20-agents-claude.png" width="240" alt="Agents Claude Code"> | **Deux sessions Claude Code** en train de travailler. |
 | <img src="captures/21-agents-copilot.png" width="240" alt="Agents OpenCode"> | **Une session OpenCode** active, sur l'écran Copilot. |
+
+## Notifications d'agents
+
+Quand une session Claude Code ou OpenCode a besoin de toi, la notification
+**remplace les quotas**, quel que soit le fournisseur choisi : logo, nom et
+pastille du fournisseur de la session, anneau extérieur plein dans la couleur
+de la notification, sans anneau intérieur ni bas d'écran (relevé par
+`beacon-host`, voir [hote.md](hote.md#notifications)).
+
+| Notification | Couleur | Temps |
+|---|---|---|
+| Autorisation demandée | orange | « depuis 3 min » |
+| Question posée | bleu | « depuis 3 min » |
+| Échec (OpenCode seulement) | rouge | « il y a 5 min » |
+| Tour terminé | vert | « il y a 5 min » |
+
+Sous le titre : le projet (dossier de la session), le nom ou le titre de la
+session, puis le temps écoulé (« à l'instant » sous une minute). Un texte trop
+long finit par « ... ». S'il y a plusieurs notifications, la plus urgente
+s'affiche (dans l'ordre du tableau, puis la plus ancienne) et une pastille
+« +N » compte celles qui suivent.
+
+Une autorisation ou une question disparaît dès que tu as répondu ; un tour
+terminé ou en échec, quand la session repart (l'hôte la lève). **Un appui**
+retire la notification affichée seulement : la suivante prend sa place, et
+après la dernière reviennent les quotas du fournisseur choisi. Une nouvelle
+notification (autre session, nouvelle attente) réaffiche l'écran ; celles
+déjà retirées ne reviennent pas. Sans notification à l'écran, l'appui change
+de fournisseur comme avant. Débranché ou redémarré, le Beacon oublie sa file :
+l'hôte ne renvoie rien.
+
+| | |
+|---|---|
+| <img src="captures/22-notif-autorisation.png" width="240" alt="Autorisation demandée"> | **Autorisation demandée** dans Claude Code alors que Copilot est choisi ; « +1 » : un tour terminé attend aussi côté Copilot. |
+| <img src="captures/23-notif-question.png" width="240" alt="Question posée"> | **Question posée** par OpenCode, à l'instant. |
+| <img src="captures/24-notif-termine.png" width="240" alt="Tour terminé"> | **Tour terminé** il y a 7 min : OpenCode attend ton prochain message. |
+| <img src="captures/25-notif-echec.png" width="240" alt="Échec"> | **Échec** du tour ; le titre de session trop long est coupé. « +1 » : le tour terminé d'une autre session suit. |
+| <img src="captures/26-notif-suivante.png" width="240" alt="Notification suivante"> | **Après un appui** : l'échec est retiré, le tour terminé s'affiche. |
+| <img src="captures/27-notif-masquee.png" width="240" alt="Notifications masquées"> | **Après un second appui** : plus rien à montrer, retour aux quotas de Copilot. |

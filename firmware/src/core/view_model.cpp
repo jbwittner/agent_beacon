@@ -43,6 +43,15 @@ constexpr const char *kRefreshing = "Maj : en cours";
 constexpr const char *kMeasuredAgo = "mesuré il y a %s";
 constexpr const char *kAgoRefreshIn = "il y a %s · Maj : %s";
 constexpr const char *kAgoRefreshing = "il y a %s · Maj : en cours";
+// Notifications d'agents.
+constexpr const char *kPermission = "Autorisation demandée";
+constexpr const char *kQuestion = "Question posée";
+constexpr const char *kFailed = "Échec";
+constexpr const char *kDone = "Tour terminé";
+constexpr const char *kWaitingFor = "depuis %s";  // attente en cours
+constexpr const char *kEndedAgo = "il y a %s";    // tour fini
+constexpr const char *kJustNow = "à l'instant";
+constexpr const char *kMore = "+%u";
 }  // namespace text
 
 void format_duration(uint32_t seconds, char *out, size_t size) {
@@ -234,7 +243,64 @@ void build_waiting_detail(const PendingMeasure &pending, uint32_t nowMs, char *o
   }
 }
 
+const char *notice_title(NoticeKind kind) {
+  switch (kind) {
+    case NoticeKind::Permission: return text::kPermission;
+    case NoticeKind::Question: return text::kQuestion;
+    case NoticeKind::Failed: return text::kFailed;
+    case NoticeKind::Done: return text::kDone;
+  }
+  return text::kDone;
+}
+
+// Notification à afficher : la première de la file selon notice_before
+// (sorte la plus urgente, puis la plus ancienne, puis l'ordre d'arrivée).
+// nullptr : file vide.
+const QueuedNotice *top_notice(const BeaconState &state, uint32_t nowMs) {
+  const QueuedNotice *best = nullptr;
+  for (size_t i = 0; i < state.notice_count(); i++) {
+    const QueuedNotice &candidate = state.notice(i);
+    if (best == nullptr || notice_before(candidate, *best, nowMs)) best = &candidate;
+  }
+  return best;
+}
+
+// Écran de notification : l'identité (logo, nom, pastille) du fournisseur
+// de la session, sans anneau intérieur ni pied.
+void build_notification(const BeaconState &state, const QueuedNotice &queued, uint32_t nowMs, ScreenView &view) {
+  const Notice &n = queued.notice;
+  NotificationView &out = view.notification;
+  view.screen = Screen::Notification;
+  view.provider = queued.provider;
+  view.innerRing = false;
+  view.logoActive = true;
+  out.kind = n.kind;
+  copy(out.title, sizeof(out.title), notice_title(n.kind));
+  copy(out.project, sizeof(out.project), n.project);
+  copy(out.session, sizeof(out.session), n.session);
+  const uint32_t since = queued.since_s(nowMs);
+  if (since < 60) {
+    copy(out.since, sizeof(out.since), text::kJustNow);
+  } else {
+    char duration[16];
+    format_duration(since, duration, sizeof(duration));
+    const bool waiting = n.kind == NoticeKind::Permission || n.kind == NoticeKind::Question;
+    snprintf(out.since, sizeof(out.since), waiting ? text::kWaitingFor : text::kEndedAgo, duration);
+  }
+  // « +N » : celles que les taps suivants montreront.
+  const size_t others = state.notice_count() - 1;
+  if (others > 0) snprintf(out.more, sizeof(out.more), text::kMore, (unsigned)others);
+}
+
 }  // namespace
+
+bool shown_notice(const BeaconState &state, uint32_t nowMs, ShownNotice &out) {
+  if (state.link() == LinkStatus::Disconnected) return false;
+  const QueuedNotice *top = top_notice(state, nowMs);
+  if (top == nullptr) return false;
+  out = {top->provider, top->notice.seq};
+  return true;
+}
 
 ScreenView build_view(const BeaconState &state, Provider selected, uint32_t nowMs) {
   ScreenView view;
@@ -246,6 +312,15 @@ ScreenView build_view(const BeaconState &state, Provider selected, uint32_t nowM
     view.screen = Screen::Status;
     copy(view.statusTitle, sizeof(view.statusTitle), text::kDisconnected);
     copy(view.statusDetail, sizeof(view.statusDetail), text::kNoInformation);
+    return view;
+  }
+
+  // Un agent attend l'utilisateur : sa notification passe avant les quotas
+  // du fournisseur choisi, jusqu'au tap.
+  if (const QueuedNotice *top = top_notice(state, nowMs)) {
+    copy(view.providerName, sizeof(view.providerName), provider_name(top->provider));
+    build_agents(state.agents(top->provider), view.agents, sizeof(view.agents));
+    build_notification(state, *top, nowMs, view);
     return view;
   }
 

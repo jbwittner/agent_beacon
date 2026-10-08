@@ -45,7 +45,9 @@ class BeaconScreen {
   void build_month_view(lv_obj_t *parent);
   void build_footer(lv_obj_t *parent);
   void build_status_view(lv_obj_t *parent);
+  void build_notification_view(lv_obj_t *parent);
   void render_identity(const ScreenView &view);
+  void render_notification(const NotificationView &view);
   void render_footer(const ScreenView &view);
   void render_window(WindowWidgets &widgets, const WindowView &view);
   static uint32_t arc_color(const WindowWidgets &widgets, Tone tone);
@@ -78,6 +80,14 @@ class BeaconScreen {
   lv_obj_t *statusView_ = nullptr;
   lv_obj_t *statusTitle_ = nullptr;
   lv_obj_t *statusDetail_ = nullptr;
+
+  // Notification d'agent : l'anneau extérieur plein, dans sa couleur.
+  lv_obj_t *notificationView_ = nullptr;
+  lv_obj_t *noticeTitle_ = nullptr;
+  lv_obj_t *noticeProject_ = nullptr;
+  lv_obj_t *noticeSession_ = nullptr;
+  lv_obj_t *noticeSince_ = nullptr;
+  lv_obj_t *noticeMore_ = nullptr;  // « +2 » : autres notifications
 };
 
 }  // namespace beacon

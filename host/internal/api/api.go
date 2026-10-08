@@ -91,7 +91,7 @@ func (s *Server) Handler() http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("PUT /v1/quota", s.putQuota)
 	mux.HandleFunc("GET /v1/status", s.status)
-	return localOnly(mux)
+	return LocalOnly(mux)
 }
 
 // QuotaResponse : réponse à PUT /v1/quota.
@@ -122,7 +122,7 @@ func (s *Server) putQuota(w http.ResponseWriter, r *http.Request) {
 	for _, warning := range warnings {
 		s.Log.Printf("API : %s", warning)
 	}
-	line, state, _ := protocol.Message(snap.Provider, snap, now, s.MaxAge, time.Time{}, nil)
+	line, state, _ := protocol.Message(snap.Provider, snap, now, s.MaxAge, time.Time{}, protocol.Extra{})
 	if warnings == nil {
 		warnings = []string{}
 	}
@@ -148,7 +148,7 @@ func (s *Server) status(w http.ResponseWriter, _ *http.Request) {
 	out := StatusResponse{Link: s.Monitor.Status(), Quotas: map[string]QuotaStatus{}}
 	for provider, store := range s.Stores {
 		snap := store.Current()
-		line, state, _ := protocol.Message(provider, snap, now, s.MaxAge, time.Time{}, nil)
+		line, state, _ := protocol.Message(provider, snap, now, s.MaxAge, time.Time{}, protocol.Extra{})
 		status := QuotaStatus{State: stateCode(state), Snapshot: snap, NextLine: line}
 		if snap != nil {
 			age := int64(snap.Age(now) / time.Second)
@@ -170,10 +170,10 @@ func stateCode(state protocol.State) string {
 	}
 }
 
-// localOnly refuse les requêtes dont l'en-tête Host n'est pas local : une
+// LocalOnly refuse les requêtes dont l'en-tête Host n'est pas local : une
 // page web ouverte dans un navigateur ne peut pas viser l'API en faisant
 // pointer un nom de domaine vers 127.0.0.1 (DNS rebinding).
-func localOnly(next http.Handler) http.Handler {
+func LocalOnly(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		host, _, err := net.SplitHostPort(r.Host)
 		if err != nil {

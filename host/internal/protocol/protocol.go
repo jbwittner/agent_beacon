@@ -18,7 +18,7 @@ import (
 const Version = 5
 
 // MaxLineBytes : au-delà, le Beacon ignore la ligne entière.
-const MaxLineBytes = 511
+const MaxLineBytes = 1535
 
 // MaxResetIn : le Beacon rejette un reset_in_s plus lointain (un mois de
 // Copilot dure jusqu'à 31 jours).
@@ -77,16 +77,20 @@ type wireCopilot struct {
 }
 
 type wireMessage struct {
-	Quota  any  `json:"quota"`
-	Agents *int `json:"agents,omitempty"`
+	Quota      any           `json:"quota"`
+	Agents     *int          `json:"agents,omitempty"`
+	Notif      []*wireNotice `json:"notif,omitempty"`
+	NotifClear []uint32      `json:"notif_clear,omitempty"`
 }
 
 // wireHeartbeat : battement d'un fournisseur encore sans mesure, avec
 // l'échéance de sa première mesure si elle est prévue.
 type wireHeartbeat struct {
-	Provider string `json:"provider"`
-	NextInS  *int64 `json:"next_in_s,omitempty"`
-	Agents   *int   `json:"agents,omitempty"`
+	Provider   string        `json:"provider"`
+	NextInS    *int64        `json:"next_in_s,omitempty"`
+	Agents     *int          `json:"agents,omitempty"`
+	Notif      []*wireNotice `json:"notif,omitempty"`
+	NotifClear []uint32      `json:"notif_clear,omitempty"`
 }
 
 // Message rend la ligne à émettre à `now` pour `provider` (sans retour à la
@@ -105,18 +109,21 @@ type wireHeartbeat struct {
 // valeur ancienne), et, si `next` est connu, `next_in_s`, le temps avant la
 // prochaine mesure prévue (minuteur à l'écran).
 //
-// `agents`, s'il est connu, part à la racine de la ligne, quelle qu'elle soit :
-// agents en cours sur le PC pour ce fournisseur (sessions Claude Code pour
-// Claude, sessions OpenCode sur un modèle Copilot pour Copilot).
+// `extra` part à la racine de la ligne, quelle qu'elle soit : `agents`, s'il
+// est connu, agents en cours sur le PC pour ce fournisseur (sessions Claude
+// Code pour Claude, sessions OpenCode sur un modèle Copilot pour Copilot), et
+// `notif` et `notif_clear`, les notifications d'agents de ce fournisseur
+// apparues et levées depuis sa ligne précédente.
 //
 // `notes` signale les adaptations faites (reset trop lointain).
-func Message(provider string, snap *quota.Snapshot, now time.Time, maxAge time.Duration, next time.Time, agents *int) (line string, state State, notes []string) {
+func Message(provider string, snap *quota.Snapshot, now time.Time, maxAge time.Duration, next time.Time, extra Extra) (line string, state State, notes []string) {
+	notif := wireNotices(extra.Notices, now)
 	if snap == nil {
-		heartbeat := wireHeartbeat{Provider: provider, Agents: agents}
+		heartbeat := wireHeartbeat{Provider: provider, Agents: extra.Agents, Notif: notif, NotifClear: extra.Cleared}
 		if !next.IsZero() {
 			heartbeat.NextInS = seconds(next.Round(0).Sub(now.Round(0)))
 		}
-		return marshal(heartbeat), NoData, nil
+		return fit(func() any { return heartbeat }, notif), NoData, nil
 	}
 	header := wireHeader{Provider: provider, Test: snap.Test}
 	if !next.IsZero() {
@@ -147,16 +154,38 @@ func Message(provider string, snap *quota.Snapshot, now time.Time, maxAge time.D
 		claude.SevenDay = win("seven_day", snap.SevenDay)
 		body = claude
 	}
-	return marshal(wireMessage{body, agents}), state, notes
+	return fit(func() any { return wireMessage{body, extra.Agents, notif, extra.Cleared} }, notif), state, notes
 }
 
-// marshal : une dizaine de champs bornés ne peut pas atteindre 511 octets ;
-// si cela arrivait, mieux vaut s'arrêter que d'envoyer une ligne ignorée.
-func marshal(v any) string {
+// fit : les textes des notifications sont les seuls champs de longueur
+// variable. Une ligne trop longue (guillemets échappés) les perd, de la
+// dernière notification à la première, la session avant le projet, plutôt
+// que d'être ignorée par le Beacon. Sans eux, MaxNotices et MaxNoticeClears
+// tiennent toujours (voir les tests).
+func fit(build func() any, notif []*wireNotice) string {
+	data := encode(build())
+	for i := len(notif) - 1; i >= 0 && len(data) > MaxLineBytes; i-- {
+		notif[i].Session = ""
+		if data = encode(build()); len(data) > MaxLineBytes {
+			notif[i].Project = ""
+			data = encode(build())
+		}
+	}
+	return checked(data)
+}
+
+func encode(v any) []byte {
 	data, err := json.Marshal(v)
 	if err != nil {
 		panic(err) // structure fixe : impossible
 	}
+	return data
+}
+
+// checked : sans notification, une dizaine de champs bornés reste loin de la
+// limite ; si cela arrivait, mieux vaut s'arrêter que d'envoyer une ligne
+// ignorée.
+func checked(data []byte) string {
 	if len(data) > MaxLineBytes {
 		panic(fmt.Sprintf("ligne de %d octets, limite %d", len(data), MaxLineBytes))
 	}
@@ -198,11 +227,13 @@ func window(key string, w *quota.Window, now time.Time, notes []string) (*wireWi
 // la source ne peut pas les lire tant que l'utilisateur n'a pas agi (#14) :
 // le Beacon affiche un état dédié (« En veille » pour un jeton Claude
 // expiré). Les fenêtres sont à null : un firmware qui ignore `status` les
-// grise, sans rien inventer. `agents` : comme pour Message.
-func UnavailableLine(provider string, status quota.Status, agents *int) string {
+// grise, sans rien inventer. `extra` : comme pour Message.
+func UnavailableLine(provider string, status quota.Status, extra Extra, now time.Time) string {
 	header := wireHeader{Provider: provider, Status: string(status)}
+	var body any = wireClaude{wireHeader: header}
 	if provider == quota.Copilot {
-		return marshal(wireMessage{wireCopilot{wireHeader: header}, agents})
+		body = wireCopilot{wireHeader: header}
 	}
-	return marshal(wireMessage{wireClaude{wireHeader: header}, agents})
+	notif := wireNotices(extra.Notices, now)
+	return fit(func() any { return wireMessage{body, extra.Agents, notif, extra.Cleared} }, notif)
 }

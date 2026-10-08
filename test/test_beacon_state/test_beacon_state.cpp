@@ -3,6 +3,7 @@
  * Lancer : pio test -e test
  */
 #include <string.h>
+#include <initializer_list>
 #include <unity.h>
 #include "core/beacon_state.h"
 
@@ -260,6 +261,130 @@ void test_agents_are_forgotten_on_link_loss() {
   TEST_ASSERT_FALSE(s.agents(Provider::Claude).known);
 }
 
+// --- Notifications d'agents ---------------------------------------------------
+
+// Ajoute une notification apparue à la ligne `m`.
+static Message with_notice(Message m, NoticeKind kind, uint32_t seq, uint32_t sinceS = 0) {
+  Notice &n = m.notices.items[m.notices.count++];
+  n.kind = kind;
+  n.seq = seq;
+  n.sinceS = sinceS;
+  strcpy(n.project, "agent_beacon");
+  return m;
+}
+
+// Ajoute une notification levée à la ligne `m`.
+static Message with_clear(Message m, uint32_t seq) {
+  m.cleared.seqs[m.cleared.count++] = seq;
+  return m;
+}
+
+static Message copilot_heartbeat() {
+  Message m;
+  m.pendingProvider = Provider::Copilot;
+  return m;
+}
+
+// Numéros en file, dans l'ordre.
+static void assert_queue(const BeaconState &s, std::initializer_list<uint32_t> seqs) {
+  TEST_ASSERT_EQUAL(seqs.size(), s.notice_count());
+  size_t i = 0;
+  for (uint32_t seq : seqs) TEST_ASSERT_EQUAL_UINT32(seq, s.notice(i++).notice.seq);
+}
+
+void test_pushed_notices_are_queued() {
+  BeaconState s;
+  s.on_message(with_notice(with_notice(heartbeat(), NoticeKind::Done, 5), NoticeKind::Done, 6), 0);
+  s.on_message(with_notice(copilot_heartbeat(), NoticeKind::Permission, 7), 0);
+  assert_queue(s, {5, 6, 7});
+  TEST_ASSERT_EQUAL(Provider::Claude, s.notice(0).provider);
+  TEST_ASSERT_EQUAL(Provider::Copilot, s.notice(2).provider);
+  TEST_ASSERT_EQUAL(NoticeKind::Permission, s.notice(2).notice.kind);
+
+  // Une ligne sans événement ne change rien : la carte garde sa file.
+  const uint32_t revision = s.revision();
+  s.on_message(heartbeat(), 1000);
+  s.on_message(copilot_heartbeat(), 1000);
+  assert_queue(s, {5, 6, 7});
+  TEST_ASSERT_EQUAL(revision, s.revision());
+
+  // Un numéro déjà en file n'est pas ajouté deux fois.
+  s.on_message(with_notice(heartbeat(), NoticeKind::Done, 6), 2000);
+  assert_queue(s, {5, 6, 7});
+}
+
+void test_cleared_notices_leave_the_queue() {
+  BeaconState s;
+  s.on_message(with_notice(with_notice(heartbeat(), NoticeKind::Question, 5), NoticeKind::Done, 6), 0);
+  uint32_t revision = s.revision();
+  // Levée sur n'importe quelle ligne : le numéro suffit. Inconnu : rien.
+  s.on_message(with_clear(with_clear(copilot_heartbeat(), 5), 99), 1000);
+  assert_queue(s, {6});
+  TEST_ASSERT_NOT_EQUAL(revision, s.revision());
+  revision = s.revision();
+  s.on_message(with_clear(heartbeat(), 99), 2000);
+  TEST_ASSERT_EQUAL(revision, s.revision());
+  // Levée et nouvelle sur la même ligne (une attente remplacée).
+  s.on_message(with_notice(with_clear(heartbeat(), 6), NoticeKind::Permission, 7), 3000);
+  assert_queue(s, {7});
+}
+
+void test_notice_time_counts_up_locally() {
+  BeaconState s;
+  s.on_message(with_notice(heartbeat(), NoticeKind::Question, 1, 120), 1000);
+  TEST_ASSERT_EQUAL(120, s.notice(0).since_s(1000));
+  TEST_ASSERT_EQUAL(185, s.notice(0).since_s(66000));
+}
+
+void test_dismissal_removes_one_notice() {
+  BeaconState s;
+  s.on_message(with_notice(with_notice(heartbeat(), NoticeKind::Permission, 10), NoticeKind::Done, 8), 0);
+  const uint32_t revision = s.revision();
+  s.dismiss_notice(10);
+  TEST_ASSERT_NOT_EQUAL(revision, s.revision());
+  assert_queue(s, {8});
+  // Un numéro inconnu : rien ne change.
+  const uint32_t after = s.revision();
+  s.dismiss_notice(10);
+  TEST_ASSERT_EQUAL(after, s.revision());
+  assert_queue(s, {8});
+}
+
+void test_full_queue_forgets_the_last_to_show() {
+  BeaconState s;
+  // File pleine : une question puis des tours terminés de plus en plus
+  // récents.
+  s.on_message(with_notice(heartbeat(), NoticeKind::Question, 1, 0), 0);
+  for (uint32_t i = 2; i <= kNoticeQueueSize; i++) {
+    s.on_message(with_notice(heartbeat(), NoticeKind::Done, i, 1000 - i), 0);
+  }
+  TEST_ASSERT_EQUAL(kNoticeQueueSize, s.notice_count());
+  // Une autorisation arrive : le tour terminé le plus récent part.
+  s.on_message(with_notice(heartbeat(), NoticeKind::Permission, 100, 0), 0);
+  TEST_ASSERT_EQUAL(kNoticeQueueSize, s.notice_count());
+  bool newestDone = false, permission = false;
+  for (size_t i = 0; i < s.notice_count(); i++) {
+    newestDone = newestDone || s.notice(i).notice.seq == kNoticeQueueSize;
+    permission = permission || s.notice(i).notice.seq == 100;
+  }
+  TEST_ASSERT_FALSE(newestDone);
+  TEST_ASSERT_TRUE(permission);
+  // Un tour terminé encore plus récent : c'est lui qui part.
+  const uint32_t revision = s.revision();
+  s.on_message(with_notice(heartbeat(), NoticeKind::Done, 200, 0), 0);
+  TEST_ASSERT_EQUAL(revision, s.revision());
+}
+
+void test_notices_are_forgotten_on_link_loss() {
+  BeaconState s;
+  s.on_message(with_notice(heartbeat(), NoticeKind::Permission, 10), 0);
+  TEST_ASSERT_TRUE(s.tick(kLinkTimeoutMs + 1));
+  TEST_ASSERT_EQUAL(0, s.notice_count());
+  // L'hôte ne les renvoie pas : rien à la reprise.
+  s.on_message(heartbeat(), kLinkTimeoutMs + 2);
+  TEST_ASSERT_EQUAL(0, s.notice_count());
+}
+
 int main() {
   UNITY_BEGIN();
   RUN_TEST(test_starts_disconnected);
@@ -281,5 +406,11 @@ int main() {
   RUN_TEST(test_agents_are_kept_per_provider);
   RUN_TEST(test_agents_change_revision_only_when_they_change);
   RUN_TEST(test_agents_are_forgotten_on_link_loss);
+  RUN_TEST(test_pushed_notices_are_queued);
+  RUN_TEST(test_cleared_notices_leave_the_queue);
+  RUN_TEST(test_notice_time_counts_up_locally);
+  RUN_TEST(test_dismissal_removes_one_notice);
+  RUN_TEST(test_full_queue_forgets_the_last_to_show);
+  RUN_TEST(test_notices_are_forgotten_on_link_loss);
   return UNITY_END();
 }

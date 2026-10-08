@@ -79,10 +79,10 @@ static void announce_ready() {
 // ---------------------------------------------------------------------------
 
 // Tampon de réception USB : 256 octets par défaut. L'hôte envoie une ligne
-// par fournisseur d'un coup (jusqu'à 511 octets chacune) pendant que loop()
+// par fournisseur d'un coup (jusqu'à 1 535 octets chacune) pendant que loop()
 // dessine l'écran : au-delà, les octets sont perdus et la ligne tronquée est
 // ignorée (« InvalidInput »).
-constexpr size_t kSerialRxBufferSize = 4096;
+constexpr size_t kSerialRxBufferSize = 8192;
 
 void setup() {
   Serial.setRxBufferSize(kSerialRxBufferSize);  // avant begin()

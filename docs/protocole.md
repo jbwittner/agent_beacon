@@ -16,7 +16,7 @@ des deux côtés et leurs tests : Beacon (`firmware/src/core/protocol.cpp`,
 |---|---|
 | Liaison | USB CDC (port série virtuel), 115 200 bauds |
 | Trame | une ligne = un objet JSON, terminée par `\n` (`\r\n` accepté) |
-| Taille | 511 octets maximum par ligne, sans le retour à la ligne ; une ligne plus longue est ignorée en entier |
+| Taille | 1 535 octets maximum par ligne, sans le retour à la ligne ; une ligne plus longue est ignorée en entier |
 | Encodage | UTF-8 |
 
 ## Hôte → Beacon
@@ -151,6 +151,64 @@ inconnu (pas de pastille). Entier de 0 à 999 ; autre valeur : inconnu, signalé
 
 Protocole **inchangé (v5)** : un firmware plus ancien ignore la clé.
 
+### Notifications : `notif`, `notif_clear`
+
+Les **notifications d'agents** (une session qui attend l'utilisateur ou qui
+vient de finir son tour, relevée par l'hôte, voir
+[hote.md](hote.md#notifications)) sont des **événements** : l'hôte pousse
+chacun **une seule fois**, sur la prochaine ligne de son fournisseur, et
+c'est le Beacon qui tient la file.
+
+```json
+{"quota":{"provider":"claude","test":false,"age_s":12,"five_hour":{"used":0.62,"reset_in_s":5400},"seven_day":{"used":0.35,"reset_in_s":302400}},"agents":1,"notif":[{"kind":"permission","project":"agent_beacon","session":"agent-beacon-97","since_s":185,"seq":1791464230}]}
+{"provider":"copilot","notif":[{"kind":"question","project":"site-vitrine","session":"Refonte de la page d'accueil","since_s":0,"seq":1791464231}],"notif_clear":[1791464100]}
+```
+
+`notif` : notifications **apparues** depuis la ligne précédente du
+fournisseur, 4 au plus par ligne.
+
+| Champ | Valeur |
+|---|---|
+| `kind` | `permission` (autorisation demandée), `question` (question posée), `failed` (tour en échec), `done` (tour terminé) ; dans cet ordre de priorité |
+| `project` | facultatif : dossier de la session, nom seul ; au plus 40 octets UTF-8 |
+| `session` | facultatif : nom (Claude Code) ou titre (OpenCode) de la session ; au plus 60 octets UTF-8 |
+| `since_s` | secondes depuis le début de l'attente (`permission`, `question`) ou la fin du tour (`failed`, `done`), calculées à l'envoi ; 32 jours au plus |
+| `seq` | entier de 1 à 4 294 967 295, **propre** à la notification. L'hôte numérote chaque nouvelle notification par un nombre plus grand que les précédents, même après un redémarrage (heure Unix au départ) : une nouvelle attente de la même session a un autre numéro |
+
+`notif_clear` : `seq` des notifications **levées** depuis la ligne
+précédente (autorisation accordée, question répondue, session repartie ou
+fermée, fin oubliée après 12 h), 16 au plus par ligne. Une attente
+remplacée par une autre dans la même session donne une levée et une
+apparition sur la même ligne.
+
+Le fournisseur est déterminé comme pour `agents`. Une ligne sans ces clés ne
+change rien à la file. Un événement n'est **jamais renvoyé** : perdu en
+route (ligne ignorée, carte débranchée ou redémarrée), il est perdu. Une
+notification apparue puis levée avant de partir ne part pas du tout ; au-delà
+des limites par ligne, la suite part sur les lignes suivantes, envoyées
+aussitôt. `project` et `session` ne contiennent que de l'ASCII et du Latin-1
+(l'hôte remplace le reste par `?`) ; le Beacon les coupe sans couper un
+caractère ; une ligne trop longue perd les textes des dernières
+notifications. Pas un tableau : clé ignorée (`notif n'est pas un tableau`,
+`notif_clear n'est pas un tableau`). Élément invalide (`kind` inconnu, `seq`
+hors bornes) : cet élément ignoré, les autres gardés, signalé
+(`notif.kind inconnu`, `notif.seq invalide`, `notif_clear : numero
+invalide`). Au-delà des limites : ignorés, signalé.
+
+Le Beacon ajoute chaque notification apparue à sa file (16 au plus ; un
+`seq` déjà en file n'est pas ajouté deux fois ; file pleine : la dernière à
+s'afficher est oubliée) et en retire chaque `seq` levé. Tant que la file
+n'est pas vide, il affiche la plus prioritaire, tous fournisseurs confondus
+(sorte, puis la plus ancienne), **à la place des quotas**, avec le logo et
+le nom de son fournisseur ; « +N » dit combien d'autres suivent. Un appui la
+retire de la file : la suivante s'affiche aussitôt, et ainsi de suite
+jusqu'aux quotas. Sans écran de notification, l'appui change de fournisseur
+comme avant. File vidée à la perte de liaison : l'hôte ne renvoie rien.
+
+Protocole **inchangé (v5)** : un firmware plus ancien ignore les clés ; une
+ligne de plus de 511 octets (limite avant les notifications) y est ignorée
+en entier.
+
 ### Battement
 
 Tout objet JSON valide, même vide, prouve que la liaison est vivante. L'hôte
@@ -186,7 +244,7 @@ l'hôte peut afficher pour la mise au point mais ne doit pas interpréter.
 | `# ok` | message compris entièrement |
 | `# partiellement ignore : …` | message valide dont une partie a été ignorée (le détail suit) |
 | `# ligne ignoree : …` | JSON illisible ou qui n'est pas un objet |
-| `# ligne trop longue, ignoree` | plus de 511 octets |
+| `# ligne trop longue, ignoree` | plus de 1 535 octets |
 | `# liaison perdue : quotas effaces` | aucun message depuis 30 s |
 
 ## Liaison
@@ -200,6 +258,7 @@ l'autre (#6). Hors « Déconnecté », l'écran décrit le fournisseur affiché.
 | En attente de données | messages reçus, mais aucun `quota` du fournisseur affiché depuis la (re)connexion | « En attente de données » — « Mesure dans … » si son dernier battement annonce `next_in_s` |
 | Actif | au moins un `quota` du fournisseur affiché depuis la (re)connexion | quotas |
 | Quotas illisibles | dernier `quota` du fournisseur affiché reçu avec un `status` | état dédié (voir `status`) |
+| Notification | la file des notifications poussées (`notif`) n'est pas vide | la plus prioritaire, à la place de tout le reste (voir `notif`) |
 
 À la perte de liaison, le Beacon **oublie** les quotas de tous les
 fournisseurs. Rien n'est restauré à la reprise : il faut de nouveaux messages
@@ -235,7 +294,7 @@ un hôte v2 reste compris tel quel.
 | `{"qweek":0.35}` | `"seven_day":{"used":0.35}` dans le même `quota` |
 | `{"reset":"14:30"}` (heure locale, 5 h seulement) | `"reset_in_s"` dans chaque fenêtre |
 | champs appliqués un par un | instantané complet par fournisseur |
-| `alert`, `clear`, réponse `{"t":"ack"}` | retirés pour l'instant (ignorés s'ils sont envoyés) |
+| `alert`, `clear`, réponse `{"t":"ack"}` | remplacés par `notif` et `notif_clear` (événements poussés, file tenue par la carte, retirés au tap sans réponse à l'hôte) ; ignorés s'ils sont envoyés |
 
 Le Beacon logue `# partiellement ignore : ancien format q5h/qweek/reset ignore, …`
 quand il reçoit les anciennes clés de quotas.

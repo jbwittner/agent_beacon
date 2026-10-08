@@ -1,6 +1,7 @@
 /* Tests du protocole : découpage en lignes et décodage JSON.
  * Lancer : pio test -e test
  */
+#include <stdio.h>
 #include <string.h>
 #include <unity.h>
 #include "core/protocol.h"
@@ -349,6 +350,158 @@ void test_invalid_agents_are_unknown() {
   }
 }
 
+// --- Notifications d'agents (clé `notif` à la racine) ------------------------
+
+void test_notices_follow_the_line_provider() {
+  Message m;
+  TEST_ASSERT_EQUAL(ParseStatus::Ok,
+                    parse("{\"provider\":\"copilot\",\"notif\":[{\"kind\":\"permission\",\"project\":\"agent_beacon\","
+                          "\"session\":\"agent-beacon-97\",\"since_s\":185,\"seq\":1791464230},"
+                          "{\"kind\":\"done\",\"since_s\":20,\"seq\":1791464100}]}",
+                          m));
+  TEST_ASSERT_EQUAL(2, m.notices.count);
+  const Notice &first = m.notices.items[0];
+  TEST_ASSERT_EQUAL(NoticeKind::Permission, first.kind);
+  TEST_ASSERT_EQUAL_STRING("agent_beacon", first.project);
+  TEST_ASSERT_EQUAL_STRING("agent-beacon-97", first.session);
+  TEST_ASSERT_EQUAL(185, first.sinceS);
+  TEST_ASSERT_EQUAL_UINT32(1791464230u, first.seq);
+  TEST_ASSERT_EQUAL(NoticeKind::Done, m.notices.items[1].kind);
+  TEST_ASSERT_EQUAL_UINT32(1791464100u, m.notices.items[1].seq);
+  TEST_ASSERT_EQUAL(Provider::Copilot, m.pendingProvider);
+  TEST_ASSERT_EQUAL_STRING("", m.diagnostic);
+
+  // Sur une ligne quota, textes facultatifs ; sorte par sorte.
+  const char *kinds[] = {"question", "failed", "done"};
+  const NoticeKind expected[] = {NoticeKind::Question, NoticeKind::Failed, NoticeKind::Done};
+  for (size_t i = 0; i < 3; i++) {
+    char line[160];
+    snprintf(line, sizeof(line),
+             "{\"quota\":{\"provider\":\"claude\",\"five_hour\":null,\"seven_day\":null},"
+             "\"notif\":[{\"kind\":\"%s\",\"since_s\":0,\"seq\":4294967295}]}",
+             kinds[i]);
+    TEST_ASSERT_EQUAL(ParseStatus::Ok, parse(line, m));
+    TEST_ASSERT_EQUAL_MESSAGE(1, m.notices.count, line);
+    TEST_ASSERT_EQUAL_MESSAGE(expected[i], m.notices.items[0].kind, line);
+    TEST_ASSERT_EQUAL_STRING("", m.notices.items[0].project);
+    TEST_ASSERT_EQUAL_UINT32(4294967295u, m.notices.items[0].seq);
+  }
+
+  // Absente ou vide : aucune.
+  TEST_ASSERT_EQUAL(ParseStatus::Ok, parse("{\"provider\":\"claude\"}", m));
+  TEST_ASSERT_EQUAL(0, m.notices.count);
+  TEST_ASSERT_EQUAL(ParseStatus::Ok, parse("{\"provider\":\"claude\",\"notif\":[]}", m));
+  TEST_ASSERT_EQUAL(0, m.notices.count);
+  TEST_ASSERT_EQUAL_STRING("", m.diagnostic);
+}
+
+void test_invalid_notices_are_ignored() {
+  // Pas un tableau : rien.
+  const char *lines[] = {"{\"notif\":3}", "{\"notif\":{\"kind\":\"done\",\"seq\":1}}"};
+  for (const char *line : lines) {
+    Message m;
+    TEST_ASSERT_EQUAL(ParseStatus::Ok, parse(line, m));
+    TEST_ASSERT_EQUAL_MESSAGE(0, m.notices.count, line);
+    TEST_ASSERT_NOT_NULL_MESSAGE(strstr(m.diagnostic, "notif"), line);
+  }
+  // Un élément invalide est ignoré, les autres restent.
+  const char *items[] = {
+      "3",
+      "{\"kind\":\"alarme\",\"seq\":1}",
+      "{\"seq\":1}",
+      "{\"kind\":\"done\"}",
+      "{\"kind\":\"done\",\"seq\":0}",
+      "{\"kind\":\"done\",\"seq\":4294967296}",
+      "{\"kind\":\"done\",\"seq\":-5}",
+      "{\"kind\":\"done\",\"seq\":1.5}",
+  };
+  for (const char *item : items) {
+    char line[160];
+    snprintf(line, sizeof(line), "{\"notif\":[%s,{\"kind\":\"question\",\"seq\":7}]}", item);
+    Message m;
+    TEST_ASSERT_EQUAL(ParseStatus::Ok, parse(line, m));
+    TEST_ASSERT_EQUAL_MESSAGE(1, m.notices.count, line);
+    TEST_ASSERT_EQUAL_UINT32_MESSAGE(7, m.notices.items[0].seq, line);
+    TEST_ASSERT_NOT_NULL_MESSAGE(strstr(m.diagnostic, "notif"), line);
+  }
+  // Durée invalide : la notification reste, sans durée.
+  Message m;
+  parse("{\"notif\":[{\"kind\":\"done\",\"since_s\":-1,\"seq\":1}]}", m);
+  TEST_ASSERT_EQUAL(1, m.notices.count);
+  TEST_ASSERT_EQUAL(0, m.notices.items[0].sinceS);
+  TEST_ASSERT_NOT_NULL(strstr(m.diagnostic, "notif.since_s invalide"));
+}
+
+void test_notices_beyond_the_limit_are_ignored() {
+  char line[400] = "{\"notif\":[";
+  for (size_t i = 0; i < kMaxNotices + 2; i++) {
+    char item[40];
+    snprintf(item, sizeof(item), "%s{\"kind\":\"done\",\"seq\":%u}", i == 0 ? "" : ",", (unsigned)(i + 1));
+    strcat(line, item);
+  }
+  strcat(line, "]}");
+  Message m;
+  TEST_ASSERT_EQUAL(ParseStatus::Ok, parse(line, m));
+  TEST_ASSERT_EQUAL(kMaxNotices, m.notices.count);
+  TEST_ASSERT_EQUAL_UINT32(kMaxNotices, m.notices.items[kMaxNotices - 1].seq);
+  TEST_ASSERT_NOT_NULL(strstr(m.diagnostic, "trop de notifications"));
+}
+
+void test_notice_clears() {
+  Message m;
+  TEST_ASSERT_EQUAL(ParseStatus::Ok, parse("{\"provider\":\"claude\",\"notif_clear\":[1791464230,7]}", m));
+  TEST_ASSERT_EQUAL(2, m.cleared.count);
+  TEST_ASSERT_EQUAL_UINT32(1791464230u, m.cleared.seqs[0]);
+  TEST_ASSERT_EQUAL_UINT32(7, m.cleared.seqs[1]);
+  TEST_ASSERT_EQUAL_STRING("", m.diagnostic);
+
+  // Absente : aucune.
+  TEST_ASSERT_EQUAL(ParseStatus::Ok, parse("{\"provider\":\"claude\"}", m));
+  TEST_ASSERT_EQUAL(0, m.cleared.count);
+
+  // Pas un tableau : rien ; numéro invalide : ignoré, les autres gardés.
+  parse("{\"notif_clear\":5}", m);
+  TEST_ASSERT_EQUAL(0, m.cleared.count);
+  TEST_ASSERT_NOT_NULL(strstr(m.diagnostic, "notif_clear"));
+  parse("{\"notif_clear\":[0,-1,1.5,4294967296,\"3\",null,9]}", m);
+  TEST_ASSERT_EQUAL(1, m.cleared.count);
+  TEST_ASSERT_EQUAL_UINT32(9, m.cleared.seqs[0]);
+  TEST_ASSERT_NOT_NULL(strstr(m.diagnostic, "notif_clear : numero invalide"));
+
+  // Au-delà de la limite : ignorés.
+  char line[400] = "{\"notif_clear\":[";
+  for (size_t i = 0; i < kMaxNoticeClears + 2; i++) {
+    char item[16];
+    snprintf(item, sizeof(item), "%s%u", i == 0 ? "" : ",", (unsigned)(i + 1));
+    strcat(line, item);
+  }
+  strcat(line, "]}");
+  parse(line, m);
+  TEST_ASSERT_EQUAL(kMaxNoticeClears, m.cleared.count);
+  TEST_ASSERT_NOT_NULL(strstr(m.diagnostic, "trop de numeros"));
+}
+
+void test_notice_texts_are_truncated_on_character_boundaries() {
+  // 62 « a » puis « é » (2 octets) : le tampon de 64 octets ne garde que
+  // les « a », jamais un demi-caractère.
+  char session[80] = {};
+  memset(session, 'a', 62);
+  strcat(session, "\xC3\xA9xyz");
+  char line[200];
+  snprintf(line, sizeof(line), "{\"notif\":[{\"kind\":\"done\",\"session\":\"%s\",\"project\":7,\"seq\":1}]}", session);
+  Message m;
+  TEST_ASSERT_EQUAL(ParseStatus::Ok, parse(line, m));
+  TEST_ASSERT_EQUAL(1, m.notices.count);
+  TEST_ASSERT_EQUAL(62, strlen(m.notices.items[0].session));
+  TEST_ASSERT_EQUAL_STRING("", m.notices.items[0].project);  // pas une chaîne
+}
+
+void test_notice_ignored_with_unknown_provider() {
+  Message m;
+  parse("{\"provider\":\"gemini\",\"notif\":[{\"kind\":\"done\",\"seq\":1}]}", m);
+  TEST_ASSERT_EQUAL(0, m.notices.count);
+}
+
 int main() {
   UNITY_BEGIN();
   RUN_TEST(test_line_is_returned_at_newline);
@@ -380,5 +533,11 @@ int main() {
   RUN_TEST(test_heartbeat_names_its_provider);
   RUN_TEST(test_agents_follow_the_line_provider);
   RUN_TEST(test_invalid_agents_are_unknown);
+  RUN_TEST(test_notices_follow_the_line_provider);
+  RUN_TEST(test_invalid_notices_are_ignored);
+  RUN_TEST(test_notices_beyond_the_limit_are_ignored);
+  RUN_TEST(test_notice_texts_are_truncated_on_character_boundaries);
+  RUN_TEST(test_notice_ignored_with_unknown_provider);
+  RUN_TEST(test_notice_clears);
   return UNITY_END();
 }

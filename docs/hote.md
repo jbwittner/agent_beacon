@@ -103,6 +103,7 @@ le Beacon affiche « En attente de données ».
 |---|---|---|
 | `-test-api` | fermée | ouvre l'API de test, **à la place** des quotas réels |
 | `-test-api-addr <hôte:port>` | `127.0.0.1:7341` | adresse de l'API ; boucle locale obligatoire |
+| `-ui-addr <hôte:port>` | `127.0.0.1:7342` | adresse du [tableau de bord](#tableau-de-bord) ; boucle locale obligatoire ; `-ui-addr ""` le ferme |
 | `-interval <durée>` | `10m` | intervalle entre deux requêtes chez Anthropic (±10 %) ; au moins `1m` |
 | `-copilot-interval <durée>` | `2m` | intervalle entre deux requêtes chez GitHub (±10 %) ; au moins `1m` |
 | `-port <chemin>` | détecté | port série du Beacon ; `-` = sortie standard (voir plus bas) |
@@ -358,9 +359,109 @@ de test comprise : ce ne sont pas des quotas.
   autre. Ajouter un fournisseur au Beacon : ajouter sa ligne à la table.
   Une session illisible fait échouer le relevé (0, journalisé) plutôt que
   de donner un compte partiel.
-- Pourquoi pas un plugin OpenCode : l'API de plugins d'OpenCode 2.x (bêta)
-  n'expose pas les événements de session, et les plugins 1.x ne sont plus
-  chargés.
+- Pourquoi pas un plugin OpenCode : rien à installer côté OpenCode, et l'API
+  de plugins 2.x est encore en bêta (les plugins 1.x ne sont plus chargés).
+  Les événements de session y existent (`ctx.event.subscribe`, flux
+  `GET /api/event` du service), mais le relevé du service suffit (voir
+  [Notifications](#notifications)).
+
+## Notifications
+
+Au même relevé (toutes les 2 s), `beacon-host` suit ce que les sessions
+attendent de l'utilisateur et **pousse** au Beacon un événement quand une
+notification apparaît (`notif`) et quand elle est levée (`notif_clear`), une
+seule fois chacun, sur la prochaine ligne du fournisseur (voir
+[protocole.md](protocole.md#notifications--notif-notif_clear)) ; la carte tient
+la file :
+
+| Notification | Claude Code (fichier de session) | OpenCode 2.x (service local) |
+|---|---|---|
+| Autorisation demandée | `status: "waiting"`, `waitingFor` = `permission prompt`, `sandbox request` ou `worker request` | demande en attente dans `GET <url>/api/session/<id>/permission` |
+| Question posée | `status: "waiting"`, toute autre `waitingFor` (`input needed`, `dialog open`, `goal proposal`, valeur inconnue) | formulaire en attente dans `GET <url>/api/session/<id>/form` |
+| Tour terminé | passage de `busy` à `idle` (ou `shell`) vu par l'hôte | session qui sort de `/api/session/active`, `outcome: "succeeded"` |
+| Échec | — (Claude Code ne l'écrit pas) | même chose, `outcome: "failed"` ; `"interrupted"` (Échap) : rien |
+
+- **Texte** : projet = nom du dossier (`cwd` pour Claude Code,
+  `location.directory` pour OpenCode), session = `name` (Claude Code, souvent
+  automatique : « agent-beacon-97 ») ou `title` (OpenCode). Durée depuis
+  `statusUpdatedAt` (Claude Code), `time.idle` (fin de tour OpenCode), ou le
+  premier relevé qui a vu l'attente (OpenCode ne date pas ses demandes).
+- **Fin** : une autorisation ou une question disparaît dès que la session ne
+  l'attend plus ; un tour terminé ou en échec, quand la session repart, se
+  ferme (fichier supprimé, processus mort, session OpenCode supprimée) ou
+  après **12 h** (`noticeRetention` : une session OpenCode n'est jamais
+  fermée). Un tour qui finit juste après une attente (refus, Échap) ne donne
+  rien : l'utilisateur était là.
+- **Au démarrage** : une session déjà au repos ne donne pas de « tour
+  terminé » ; seules les fins vues par l'hôte comptent. Les attentes en cours
+  sont vues tout de suite.
+- **Claude Code** : seules les sessions interactives (`kind` absent ou
+  `"interactive"`) ; `claude -p` et le SDK n'attendent personne.
+- **OpenCode** : la demande d'un sous-agent est celle de sa session racine
+  (titre et dossier de la racine) ; un sous-agent ne donne jamais de fin.
+  Mêmes fournisseurs que le comptage (`openCodeProviders`). Relevé borné à
+  1,5 s en tout (3 requêtes par session en cours, une par session finie
+  suivie). En erreur, aucun événement OpenCode : le suivi est gardé, les
+  notifications restent sur le Beacon ; au retour, ni fausse fin ni nouveau
+  numéro.
+- **Numéro** (`seq`) : chaque nouvelle notification prend un numéro plus grand
+  (heure Unix au départ, puis +1) ; sa levée le reprend.
+- **Envoi** : chaque événement part une fois, jamais renvoyé (ligne perdue,
+  carte débranchée ou redémarrée : perdu). Apparue puis levée avant l'envoi :
+  rien ne part. Au plus 4 apparues et 16 levées par ligne, le reste sur les
+  lignes suivantes, envoyées aussitôt ; 16 apparues et 32 levées gardées au
+  plus en attente (Beacon débranché), les plus anciennes oubliées. Ce que le
+  Beacon retire au tap ne regarde que lui.
+- **Logs** : une ligne par notification qui apparaît ou disparaît :
+
+```
+notification Claude : autorisation demandée, agent_beacon (agent-beacon-97)
+notification Claude levée : agent_beacon (agent-beacon-97)
+notification Copilot : tour terminé, site-vitrine (Refonte de la page d'accueil)
+```
+
+- Pourquoi un relevé plutôt que le flux d'événements OpenCode
+  (`GET /api/event`) : autorisations et questions sont des **états** qu'on
+  relit sans risque, qui survivent à un redémarrage de l'hôte ; le flux est
+  volatil (événements perdus pendant une déconnexion) et demanderait sa
+  propre reconnexion. Une attente de moins de 2 s, c'est que l'utilisateur
+  était déjà là. Pas de hook Claude Code non plus (décision JB du
+  2026-10-08) : rien à installer, mais l'outil en attente (« Bash :
+  git push ») n'est pas connu.
+
+## Tableau de bord
+
+Une page web locale montre ce que le Beacon affiche, sans la carte :
+
+```bash
+./dev.sh ui                   # ouvre http://127.0.0.1:7342 dans le navigateur
+```
+
+- une carte par fournisseur : anneaux et pourcentages, reset (durée et
+  heure), crédits Copilot, pastille des agents en cours, bandeau « données de
+  test », heure de la mesure et prochaine mesure ;
+- les écrans d'état du Beacon (« En attente de données », « En veille »…),
+  avec en plus l'erreur de la dernière mesure (réseau, 429…), que le Beacon ne
+  montre pas ;
+- l'état de la liaison : Beacon connecté (port, version du firmware) ou non.
+
+Ouverte par défaut, avec ou sans `-test-api`, carte branchée ou non. La page
+relit `GET /v1/state` toutes les 2 s ; textes, couleurs et remplissages y sont
+déjà calculés par `beacon-host` (`internal/dashboard`, testé), avec les mêmes
+règles que l'écran du Beacon : seuils 80 % / 95 % sur le pourcentage arrondi,
+mesure de plus de 20 min grisée, fenêtre absente ou reset atteint sans valeur.
+Thème clair ou sombre selon le système. Seulement l'état actuel : pas
+d'historique.
+
+Si le port est déjà pris, `beacon-host` le journalise et continue sans tableau
+de bord : le Beacon reste alimenté.
+
+Sécurité : comme l'API de test, boucle locale uniquement (adresse refusée
+sinon) et en-tête `Host` vérifié (403 sinon). Lecture seule : aucune requête
+ne change ce qu'envoie `beacon-host`. Aucun secret : seulement les valeurs
+envoyées au Beacon et les messages d'erreur déjà journalisés. La page ne
+charge rien d'ailleurs (`Content-Security-Policy`) et place les données en
+texte, jamais en HTML.
 
 ## API de test
 
@@ -384,7 +485,8 @@ pour le parcours réel.
 
 ### Sécurité
 
-- **Fermée par défaut** : sans `-test-api`, aucun port n'est ouvert.
+- **Fermée par défaut** : sans `-test-api`, elle n'écoute pas (seul le
+  [tableau de bord](#tableau-de-bord), en lecture seule, est ouvert).
 - **Boucle locale uniquement** : `-test-api-addr` refuse toute adresse autre
   que `127.0.0.1`, `::1` ou `localhost` ; seuls les programmes de cet
   ordinateur peuvent l'appeler.
@@ -607,7 +709,8 @@ protocole est vérifiée.
 Les logs de `beacon-host` vont sur la sortie d'erreur, horodatés :
 
 ```
-beacon-host 2026/10/08 14:00:00 API de test ouverte : http://127.0.0.1:7341 (PUT /v1/quota, GET /v1/status)
+beacon-host 2026/10/08 14:00:00 tableau de bord sur http://127.0.0.1:7342
+beacon-host 2026/10/08 14:00:00 API de test sur http://127.0.0.1:7341
 beacon-host 2026/10/08 14:00:00 source : API de test http://127.0.0.1:7341 ; mesure périmée après 5m0s ; émission toutes les 10s
 beacon-host 2026/10/08 14:00:00 liaison ouverte : /dev/cu.usbmodem1101
 beacon-host 2026/10/08 14:00:01 < # pret (protocole 5, firmware 46783bf4)
@@ -726,7 +829,7 @@ dans `main.go`, sans toucher à `link`.
 | `claude` | identifiants : lecture seule, ms ou s, champs absents, JSON corrompu, trousseau absent ou refusé, permissions, aucune erreur ne cite le secret ; requête : URL et en-têtes, 401/403/429/5xx/délai distincts, corps limité, certificat invalide et redirection refusés sans envoi du jeton ; réponse : pourcentages, fractions et fuseaux, zéro mesuré, fenêtre null/absente/invalide, reset invalide, clés en plus ignorées ; cycle du jeton : marge de 60 s (59/60/61 s), jeton relu expiré sans requête (relu chaque minute), 401 puis succès, second 401 sans troisième appel, 403, reprise après renouvellement |
 | `copilot` | identifiants d'OpenCode : `github-copilot.refresh` seul, absent / sans jeton / JSON corrompu, permissions, jeton jamais affiché ; requête : en-têtes, 401/403/404/429/403 limité/5xx, redirection refusée ; réponse Business réelle (2 371 / 6 000, reset minuit UTC), dépassement, quota absent / illimité / pourcentage seul, reset illisible ; mesure : jeton lu une fois, absent sans requête, 401 relu une fois puis refusé et relu à la mesure suivante, 403/404 refusés, 5xx passagère |
 | `poll` | erreur réseau sans rajeunir la mesure, mêmes valeurs sans émission anticipée, attente après 429, `Refresh` jamais bloqué par une requête, échéance planifiée (intervalle, ±10 %, backoff jusqu'à 30 min, `Retry-After` nul ignoré, identifiants relus chaque minute sans requête), état gardé au redémarrage (échéance, backoff, dernière mesure avec compteurs ; ancien fichier de Claude relu ; aucune requête avant l'échéance ; fichier illisible ignoré ; jamais de donnée de test) |
-| `protocol` | lignes identiques aux exemples de `protocole.md` (Claude, Copilot), lignes `status`, battement nommant son fournisseur, compteurs, `age_s` et `next_in_s` (arrondis, jamais négatifs, absents sans échéance), `null` pour l'inconnu, `0` mesuré ≠ absent, `reset_in_s` décroissant, péremption, reset passé/lointain, taille ≤ 511 octets |
+| `protocol` | lignes identiques aux exemples de `protocole.md` (Claude, Copilot), lignes `status`, battement nommant son fournisseur, compteurs, `age_s` et `next_in_s` (arrondis, jamais négatifs, absents sans échéance), `null` pour l'inconnu, `0` mesuré ≠ absent, `reset_in_s` décroissant, péremption, reset passé/lointain, taille ≤ 1 535 octets avec 4 notifications apparues et 16 levées au pire, textes retirés d'une ligne trop longue |
 | `feed` | une ligne par fournisseur (Group), logs préfixés du fournisseur, envoi immédiat d'un nouvel instantané, du passage à « périmé », d'un blocage, de son changement de motif et de la reprise, d'une nouvelle échéance (sans log) ; erreur passagère sans blocage ; erreurs journalisées une fois |
 | `link` | attente de `# pret`, émission sans `# pret` après délai, battement, renvoi au redémarrage de la carte, reprise après débranchement, sortie standard, état exposé, source relue sans carte branchée |
 | `api` | dépôt en donnée de test dans le magasin du fournisseur, ligne rendue, avertissements, refus (400, 405, 404, 413), état, refus d'un `Host` non local |

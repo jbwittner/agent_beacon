@@ -1,0 +1,239 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Agent Beacon</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Ccircle cx='16' cy='16' r='12' fill='none' stroke='%232F2F2D' stroke-width='6'/%3E%3Cpath d='M16 4a12 12 0 0 1 11.4 15.7' fill='none' stroke='%235DCAA5' stroke-width='6'/%3E%3C/svg%3E">
+<style>
+/* Couleurs de l'écran du Beacon (firmware/src/ui/theme.h). */
+:root {
+  --bg: #111111;
+  --card: #1A1A19;
+  --border: #2A2A28;
+  --track: #2F2F2D;
+  --text: #F1EFE8;
+  --muted: #888780;
+  --absent: #5F5E5A;
+  --five-hour: #5DCAA5;
+  --seven-day: #85B7EB;
+  --month: #A371F7;
+  --warning: #F2C94C;
+  --critical: #E5484D;
+  --badge: #D3D1C7;
+  --badge-text: #111111;
+  --claude: #D85A30;
+  --copilot: #C875D1;
+  --ok: #5DCAA5;
+  color-scheme: dark;
+}
+@media (prefers-color-scheme: light) {
+  :root {
+    --bg: #F4F3EE;
+    --card: #FFFFFF;
+    --border: #E2E0D8;
+    --track: #E6E4DC;
+    --text: #1C1C1A;
+    --muted: #6E6D67;
+    --absent: #A9A79F;
+    --five-hour: #1F9E76;
+    --seven-day: #3F7FC4;
+    --month: #8146E0;
+    --warning: #C99A06;
+    --critical: #D3383E;
+    --badge: #2F2F2D;
+    --badge-text: #F4F3EE;
+    --ok: #1F9E76;
+    color-scheme: light;
+  }
+}
+* { box-sizing: border-box; }
+body {
+  margin: 0;
+  background: var(--bg);
+  color: var(--text);
+  font: 15px/1.4 -apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, sans-serif;
+  -webkit-font-smoothing: antialiased;
+}
+main { max-width: 980px; margin: 0 auto; padding: 28px 16px 40px; }
+header { display: flex; align-items: center; justify-content: space-between; gap: 16px; flex-wrap: wrap; margin-bottom: 20px; }
+h1 { font-size: 20px; font-weight: 600; margin: 0; letter-spacing: -0.01em; }
+.link { display: flex; align-items: center; gap: 8px; color: var(--muted); font-size: 13px; min-width: 0; }
+.link .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--absent); flex: none; }
+.link.connected .dot { background: var(--ok); }
+.link strong { color: var(--text); font-weight: 500; }
+.link span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.offline {
+  display: none; margin-bottom: 16px; padding: 10px 14px; border-radius: 10px;
+  border: 1px solid var(--critical); color: var(--text); font-size: 14px;
+}
+body.unreachable .offline { display: block; }
+body.unreachable .cards { opacity: .45; }
+.cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 420px), 1fr)); gap: 16px; }
+.card { background: var(--card); border: 1px solid var(--border); border-radius: 16px; padding: 20px; min-width: 0; }
+.card-head { display: flex; align-items: center; gap: 10px; margin-bottom: 18px; }
+.logo { width: 12px; height: 12px; border-radius: 3px; flex: none; }
+.claude .logo { background: var(--claude); }
+.copilot .logo { background: var(--copilot); }
+.name { font-size: 18px; font-weight: 600; }
+.agents {
+  min-width: 22px; height: 22px; padding: 0 7px; border-radius: 11px;
+  background: var(--badge); color: var(--badge-text);
+  font-size: 13px; font-weight: 700; display: inline-flex; align-items: center; justify-content: center;
+}
+.test {
+  margin-left: auto; padding: 2px 8px; border-radius: 6px;
+  background: var(--badge); color: var(--badge-text); font-size: 12px; font-weight: 600;
+}
+.body { display: flex; align-items: center; gap: 24px; }
+.dial { width: 168px; height: 168px; flex: none; }
+.dial circle { fill: none; }
+.dial .track { stroke: var(--track); }
+.dial .arc { stroke-linecap: round; transform: rotate(-90deg); transform-origin: 50% 50%; }
+.windows { display: grid; gap: 14px; min-width: 0; flex: 1; }
+.caption { color: var(--muted); font-size: 13px; }
+.value { font-size: 34px; font-weight: 600; line-height: 1.1; font-variant-numeric: tabular-nums; letter-spacing: -0.02em; }
+.reset, .count { color: var(--muted); font-size: 13px; font-variant-numeric: tabular-nums; }
+.count { color: var(--text); }
+.status { flex: 1; }
+.status-title { font-size: 20px; font-weight: 600; }
+.status-detail { color: var(--muted); margin-top: 4px; }
+.foot { display: flex; flex-wrap: wrap; gap: 4px 12px; margin-top: 18px; color: var(--muted); font-size: 13px; }
+.error { margin-top: 10px; color: var(--warning); font-size: 13px; overflow-wrap: anywhere; }
+.empty { color: var(--muted); }
+
+/* Couleur d'une fenêtre : la sienne, sauf seuils, mesure ancienne ou valeur absente. */
+.k-five_hour { --c: var(--five-hour); }
+.k-seven_day { --c: var(--seven-day); }
+.k-month { --c: var(--month); }
+.t-warning { --c: var(--warning); }
+.t-critical { --c: var(--critical); }
+.t-stale, .t-absent { --c: var(--absent); }
+.arc { stroke: var(--c); }
+.window .value { color: var(--c); }
+.window.t-stale .value, .window.t-absent .value { color: var(--absent); }
+
+@media (max-width: 520px) {
+  .body { flex-direction: column; align-items: flex-start; }
+  .dial { align-self: center; }
+}
+</style>
+</head>
+<body>
+<main>
+  <header>
+    <h1>Agent Beacon</h1>
+    <div class="link" id="link"><div class="dot"></div><span></span></div>
+  </header>
+  <div class="offline">beacon-host ne répond pas : valeurs figées depuis la dernière réponse.</div>
+  <div class="cards" id="cards"><p class="empty">Chargement…</p></div>
+</main>
+<script>
+"use strict";
+// La page ne décide de rien : textes, couleurs et remplissages viennent de
+// beacon-host (GET /v1/state), relu toutes les 2 s.
+const POLL_MS = 2000;
+const SVG = "http://www.w3.org/2000/svg";
+
+function el(tag, className, text) {
+  const node = document.createElement(tag);
+  if (className) node.className = className;
+  if (text) node.textContent = text;
+  return node;
+}
+
+function svg(tag, attrs) {
+  const node = document.createElementNS(SVG, tag);
+  for (const [k, v] of Object.entries(attrs)) node.setAttribute(k, v);
+  return node;
+}
+
+// Anneaux comme sur le Beacon : première fenêtre à l'extérieur.
+function dial(windows) {
+  const root = svg("svg", { class: "dial", viewBox: "0 0 168 168", "aria-hidden": "true" });
+  const rings = windows.length ? windows : [null];
+  rings.forEach((w, i) => {
+    const width = i === 0 ? 14 : 11;
+    const r = 84 - 8 - i * 22;
+    root.append(svg("circle", { class: "track", cx: 84, cy: 84, r, "stroke-width": width }));
+    if (!w || w.arc <= 0) return;
+    const length = 2 * Math.PI * r;
+    root.append(svg("circle", {
+      class: `arc k-${w.key} t-${w.tone}`, cx: 84, cy: 84, r, "stroke-width": width,
+      "stroke-dasharray": length, "stroke-dashoffset": length * (1 - w.arc / 100),
+    }));
+  });
+  return root;
+}
+
+function card(p) {
+  const node = el("section", `card ${p.provider}`);
+  const head = el("div", "card-head");
+  head.append(el("div", "logo"), el("div", "name", p.name));
+  if (p.agents) {
+    const badge = el("div", "agents", p.agents);
+    badge.title = "agents en cours";
+    head.append(badge);
+  }
+  if (p.test) head.append(el("div", "test", "données de test"));
+  node.append(head);
+
+  const body = el("div", "body");
+  if (p.status) {
+    const status = el("div", "status");
+    status.append(el("div", "status-title", p.status.title), el("div", "status-detail", p.status.detail));
+    body.append(dial([]), status);
+  } else {
+    const list = el("div", "windows");
+    for (const w of p.windows) {
+      const item = el("div", `window k-${w.key} t-${w.tone}`);
+      item.append(el("div", "caption", w.caption), el("div", "value", w.value));
+      if (w.count) item.append(el("div", "count", w.count));
+      item.append(el("div", "reset", w.reset));
+      list.append(item);
+    }
+    body.append(dial(p.windows), list);
+  }
+  node.append(body);
+
+  const foot = el("div", "foot");
+  for (const text of [p.measured, p.footer]) if (text) foot.append(el("span", "", text));
+  if (foot.childElementCount) node.append(foot);
+  if (p.error) node.append(el("div", "error", p.error));
+  return node;
+}
+
+function render(page) {
+  const link = document.getElementById("link");
+  link.classList.toggle("connected", page.link.connected);
+  const label = link.querySelector("span");
+  label.replaceChildren(el("strong", "", page.link.title));
+  if (page.link.detail) label.append(" · " + page.link.detail);
+
+  const cards = document.getElementById("cards");
+  cards.replaceChildren(...page.providers.map(card));
+  if (!page.providers.length) cards.append(el("p", "empty", "Démarrage de beacon-host…"));
+
+  // Onglet : « Claude 62 % · Copilot 40 % ».
+  const parts = page.providers.map(p => {
+    const w = p.windows.find(w => w.tone !== "absent");
+    return p.name + " " + (p.status ? p.status.title : w ? w.value : "--");
+  });
+  document.title = parts.length ? parts.join(" · ") : "Agent Beacon";
+}
+
+async function poll() {
+  try {
+    const response = await fetch("/v1/state", { cache: "no-store" });
+    if (!response.ok) throw new Error(response.status);
+    render(await response.json());
+    document.body.classList.remove("unreachable");
+  } catch {
+    document.body.classList.add("unreachable");
+  }
+  setTimeout(poll, POLL_MS);
+}
+poll();
+</script>
+</body>
+</html>

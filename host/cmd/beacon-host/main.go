@@ -34,6 +34,7 @@ import (
 	"forgejo.wittner.tech/jbwittner/agent_beacon/host/internal/api"
 	"forgejo.wittner.tech/jbwittner/agent_beacon/host/internal/claude"
 	"forgejo.wittner.tech/jbwittner/agent_beacon/host/internal/copilot"
+	"forgejo.wittner.tech/jbwittner/agent_beacon/host/internal/dashboard"
 	"forgejo.wittner.tech/jbwittner/agent_beacon/host/internal/feed"
 	"forgejo.wittner.tech/jbwittner/agent_beacon/host/internal/link"
 	"forgejo.wittner.tech/jbwittner/agent_beacon/host/internal/poll"
@@ -67,6 +68,7 @@ func run(args []string) error {
 	flags.Usage = func() { usage(flags.Output(), flags) }
 	testAPI := flags.Bool("test-api", false, "ouvre l'API de test (quotas d'essai, état de la liaison) à la place des quotas réels ; fermée par défaut")
 	testAPIAddr := flags.String("test-api-addr", api.DefaultAddr, "adresse d'écoute de l'API de test (boucle locale uniquement)")
+	uiAddr := flags.String("ui-addr", dashboard.DefaultAddr, "adresse du tableau de bord dans le navigateur (boucle locale uniquement) ; vide : fermé")
 	portPath := flags.String("port", "", "port série du Beacon (détecté si absent), ou - pour la sortie standard")
 	interval := flags.Duration("interval", poll.DefaultInterval, "intervalle entre deux mesures des quotas Claude")
 	copilotInterval := flags.Duration("copilot-interval", copilot.DefaultInterval, "intervalle entre deux mesures des crédits Copilot")
@@ -96,6 +98,13 @@ func run(args []string) error {
 		if !*testAPI && *maxAge <= value {
 			return fmt.Errorf("-max-age %s : doit dépasser %s %s, sinon chaque mesure serait envoyée comme périmée", *maxAge, name, value)
 		}
+	}
+
+	if err := checkLoopback("-test-api-addr", *testAPIAddr); *testAPI && err != nil {
+		return err
+	}
+	if err := checkLoopback("-ui-addr", *uiAddr); *uiAddr != "" && err != nil {
+		return err
 	}
 
 	if *check {
@@ -132,11 +141,19 @@ func run(args []string) error {
 	if err != nil {
 		return err
 	}
-	feeds := feed.Group{Agents: counter}
+	feeds := feed.Group{Agents: counter, Latest: &feed.Latest{}}
+	if *uiAddr != "" {
+		// Le tableau de bord est un plus : sans lui (port pris), le Beacon
+		// reste alimenté.
+		board := &dashboard.Server{Latest: feeds.Latest, Monitor: monitor, Now: time.Now}
+		if err := serve(ctx, "tableau de bord", *uiAddr, board.Handler(), logger); err != nil {
+			logger.Printf("%v ; le Beacon reste alimenté", err)
+		}
+	}
 	if *testAPI {
 		stores := api.NewStores()
 		server := &api.Server{Stores: stores, Monitor: monitor, MaxAge: *maxAge, Log: logger, Now: time.Now}
-		if err := serve(ctx, *testAPIAddr, server.Handler(), logger); err != nil {
+		if err := serve(ctx, "API de test", *testAPIAddr, server.Handler(), logger); err != nil {
 			return err
 		}
 		feeds.Feeds = []*feed.Feed{
@@ -189,18 +206,24 @@ func measured(provider string, meter poll.Meter, interval time.Duration) (*poll.
 	return &poll.Source{Meter: meter, Provider: provider, Interval: interval, Now: time.Now, StatePath: statePath}, nil
 }
 
-// serve ouvre l'API de test sur la boucle locale, jusqu'à l'annulation de ctx.
-func serve(ctx context.Context, addr string, handler http.Handler, logger *log.Logger) error {
+// checkLoopback refuse une adresse d'écoute hors de la boucle locale.
+func checkLoopback(flag, addr string) error {
 	host, _, err := net.SplitHostPort(addr)
 	if err != nil {
-		return fmt.Errorf("-test-api-addr %q : %w", addr, err)
+		return fmt.Errorf("%s %q : %w", flag, addr, err)
 	}
 	if !api.IsLoopback(host) {
-		return fmt.Errorf("-test-api-addr %q : l'API de test n'écoute que sur la boucle locale (127.0.0.1, ::1, localhost)", addr)
+		return fmt.Errorf("%s %q : boucle locale uniquement (127.0.0.1, ::1, localhost)", flag, addr)
 	}
+	return nil
+}
+
+// serve ouvre un serveur HTTP local (adresse vérifiée par checkLoopback),
+// jusqu'à l'annulation de ctx.
+func serve(ctx context.Context, name, addr string, handler http.Handler, logger *log.Logger) error {
 	listener, err := net.Listen("tcp", addr)
 	if err != nil {
-		return fmt.Errorf("API de test : %w", err)
+		return fmt.Errorf("%s : %w", name, err)
 	}
 	server := &http.Server{Handler: handler, ReadHeaderTimeout: 5 * time.Second}
 	go func() {
@@ -211,10 +234,10 @@ func serve(ctx context.Context, addr string, handler http.Handler, logger *log.L
 	}()
 	go func() {
 		if err := server.Serve(listener); err != nil && !errors.Is(err, http.ErrServerClosed) {
-			logger.Printf("API de test arrêtée : %v", err)
+			logger.Printf("%s : %v", name, err)
 		}
 	}()
-	logger.Printf("API de test ouverte : http://%s (PUT /v1/quota, GET /v1/status)", listener.Addr())
+	logger.Printf("%s sur http://%s", name, listener.Addr())
 	return nil
 }
 

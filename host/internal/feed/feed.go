@@ -38,8 +38,8 @@ type Feed struct {
 	blocked  quota.Status // non vide : la source attend une action de l'utilisateur
 	next     time.Time    // dernière échéance de mesure transmise
 	notes    string
-	measured time.Time // date de la dernière mesure journalisée
-	agents   *int      // agents en cours pour ce fournisseur ; nil : non compté
+	measured time.Time      // date de la dernière mesure journalisée
+	extra    protocol.Extra // agents en cours et notifications de ce fournisseur
 }
 
 // New prépare le feed de `provider` ; `maxAge` est l'âge au-delà duquel une
@@ -119,9 +119,9 @@ func (f *Feed) Line(now time.Time) string {
 // sur toute mesure, même récente.
 func (f *Feed) message(now time.Time) (string, protocol.State, []string) {
 	if f.blocked != "" {
-		return protocol.UnavailableLine(f.provider, f.blocked, f.agents), protocol.Unavailable, nil
+		return protocol.UnavailableLine(f.provider, f.blocked, f.extra, now), protocol.Unavailable, nil
 	}
-	return protocol.Message(f.provider, f.src.Current(), now, f.maxAge, f.src.NextAt(), f.agents)
+	return protocol.Message(f.provider, f.src.Current(), now, f.maxAge, f.src.NextAt(), f.extra)
 }
 
 func (f *Feed) logState(state protocol.State, now time.Time) {
@@ -179,22 +179,27 @@ func describeWindow(w *quota.Window) string {
 	return text
 }
 
-// Agents : le compte des agents en cours sur le PC (agents.Counter).
+// Agents : le compte des agents en cours sur le PC et leurs notifications
+// (agents.Counter).
 type Agents interface {
 	Refresh(now time.Time) (changed bool)
 	Busy(provider string) int
+	// TakeNotices : les événements de notification de `provider` pour sa
+	// prochaine ligne, oubliés une fois rendus.
+	TakeNotices(provider string) (added []protocol.Notice, cleared []uint32)
 }
 
 // Group émet les lignes de plusieurs fournisseurs ensemble (link.Feed) : à
 // chaque émission, une ligne par fournisseur, dans l'ordre donné, avec les
-// agents en cours de son outil si Agents est fourni.
+// agents en cours de son outil et ses notifications si Agents est fourni.
 type Group struct {
 	Feeds  []*Feed
-	Agents Agents // nil : pas de clé `agents`
+	Agents Agents  // nil : pas de clé `agents`
+	Latest *Latest // facultatif : état publié à chaque relecture (tableau de bord)
 }
 
 // Refresh relit toutes les sources et le compte des agents ; vrai si l'un a
-// changé.
+// changé (une notification qui apparaît part tout de suite).
 func (g Group) Refresh(now time.Time) bool {
 	changed := false
 	for _, f := range g.Feeds {
@@ -203,19 +208,35 @@ func (g Group) Refresh(now time.Time) bool {
 	if g.Agents != nil {
 		changed = g.Agents.Refresh(now) || changed
 	}
+	if g.Latest != nil {
+		reports := make([]Report, len(g.Feeds))
+		for i, f := range g.Feeds {
+			reports[i] = f.report(g.busy(f.provider))
+		}
+		g.Latest.set(reports, now)
+	}
 	return changed
 }
 
-// Lines rend la ligne de chaque fournisseur.
+// Lines rend la ligne de chaque fournisseur, à envoyer : les événements de
+// notification qu'elle porte ne repartiront pas.
 func (g Group) Lines(now time.Time) []string {
 	lines := make([]string, len(g.Feeds))
 	for i, f := range g.Feeds {
-		f.agents = nil
+		f.extra = protocol.Extra{Agents: g.busy(f.provider)}
 		if g.Agents != nil {
-			busy := g.Agents.Busy(f.provider)
-			f.agents = &busy
+			f.extra.Notices, f.extra.Cleared = g.Agents.TakeNotices(f.provider)
 		}
 		lines[i] = f.Line(now)
 	}
 	return lines
+}
+
+// busy : agents en cours pour `provider` ; nil sans comptage.
+func (g Group) busy(provider string) *int {
+	if g.Agents == nil {
+		return nil
+	}
+	busy := g.Agents.Busy(provider)
+	return &busy
 }

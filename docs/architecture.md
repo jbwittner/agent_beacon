@@ -39,7 +39,7 @@ firmware/
     ├── core/                logique pure (C++, ArduinoJson) — testée
     │   ├── model.h            types : fournisseur, fenêtre, instantané
     │   ├── protocol.*         lignes série → Message (docs/protocole.md)
-    │   ├── beacon_state.*     liaison + derniers quotas et agents, temps en paramètre
+    │   ├── beacon_state.*     liaison + derniers quotas, agents et notifications, temps en paramètre
     │   └── view_model.*       état → ce que l'écran doit montrer (textes, gris)
     ├── app/                 colle
     │   ├── app.*              boucle : octets → état → rendu
@@ -59,7 +59,7 @@ scenarios/                   scénarios rejouables, simulateur ou carte (capture
 test/                        tests Unity de core/ (pio test -e test)
 tools/gen_fonts.sh           régénère ui/fonts/
 host/                        outils du PC en Go : docs/hote.md
-  cmd/beacon-host/             alimente le Beacon (protocole v5, quotas Claude et Copilot ou API de test, agents en cours)
+  cmd/beacon-host/             alimente le Beacon (protocole v5, quotas Claude et Copilot ou API de test, agents en cours et leurs notifications)
   cmd/beacon-send/             rejoue un scénario sur la carte (./dev.sh send)
   cmd/sim-port/                simulateur derrière un port série virtuel (./dev.sh sim-port)
 docs/                        protocole, écran, décisions, architecture, hôte
@@ -78,8 +78,13 @@ docs/                        protocole, écran, décisions, architecture, hôte
    valeurs grisées. **Toutes les décisions d'affichage sont là**, et donc
    testées.
 . Un appui sur l'écran (`LV_EVENT_CLICKED` sur l'écran, aucun objet n'est
-   cliquable) appelle `on_touch()` dans `app/` : le fournisseur choisi passe
-   au suivant (`next_provider`) et l'écran est redessiné tout de suite.
+   cliquable) appelle `on_touch()` dans `app/` : si une notification est
+   affichée (`shown_notice`), celle-là seule est retirée de la file par son
+   numéro (`dismiss_notice`) et la suivante s'affiche ; sinon le fournisseur
+   choisi passe au suivant (`next_provider`). L'écran est redessiné tout de
+   suite. Tant que la file n'est pas vide, sa notification la plus
+   prioritaire passe avant tout le reste dans `build_view`
+   (`Screen::Notification`).
 
 ## Règles à respecter
 

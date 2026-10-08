@@ -10,8 +10,9 @@
 
 namespace beacon {
 
-// Longueur maximale d'une ligne, sans le retour à la ligne.
-constexpr size_t kMaxLineLength = 511;
+// Longueur maximale d'une ligne, sans le retour à la ligne : les quotas et
+// jusqu'à kMaxNotices notifications avec leurs textes.
+constexpr size_t kMaxLineLength = 1535;
 
 // Accumule les caractères reçus jusqu'à une fin de ligne (\n ou \r).
 // Une ligne trop longue est jetée entière, jusqu'à sa fin de ligne : on ne
@@ -60,6 +61,13 @@ struct Message {
   // `agents` à la racine : agents en cours pour le fournisseur de la ligne
   // (`quota.provider`, sinon `provider` à la racine). Absent : inconnu.
   AgentCount agents;
+
+  // `notif` à la racine : notifications d'agents apparues, du même
+  // fournisseur que `agents`. Absente : aucune.
+  NoticeList notices;
+  // `notif_clear` à la racine : numéros des notifications levées. Absente :
+  // aucune.
+  NoticeClears cleared;
 
   // Explication lisible quand tout ou partie de la ligne a été ignorée
   // (champ invalide, ancien format…). Vide si tout a été compris.

@@ -38,9 +38,15 @@ void render_now() {
   gLastRenderMs = now;
 }
 
-// Appui bref sur l'écran : fournisseur suivant, affiché tout de suite.
+// Appui bref sur l'écran : retire la notification affichée de la file (la
+// suivante apparaît), sinon fournisseur suivant ; affiché tout de suite.
 void on_touch() {
-  gSelected = next_provider(gSelected);
+  ShownNotice shown;
+  if (shown_notice(gState, platform_now_ms(), shown)) {
+    gState.dismiss_notice(shown.seq);
+  } else {
+    gSelected = next_provider(gSelected);
+  }
   render_now();
 }
 

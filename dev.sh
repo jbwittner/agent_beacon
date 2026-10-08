@@ -36,6 +36,7 @@ Usage : ./dev.sh <commande> [arguments...]
   host <options>     compile et lance beacon-host, le programme du PC qui alimente
                      le Beacon ; Ctrl-C arrête. Quotas Claude réels ; -test-api les remplace
                      par l'API de test (fermée par défaut)
+  ui                 ouvre le tableau de bord de beacon-host (http://127.0.0.1:7342) dans le navigateur
   host-test          tests du programme du PC (Go)
   install [options]  installe beacon-host comme service (macOS seulement) : lancé à l'ouverture de
                      session, relancé s'il plante ; relancer pour mettre à jour. Les options
@@ -282,6 +283,11 @@ case "$cmd" in
     build_go beacon-host
     pause_service  # lancé à la main, il remplace le service le temps de l'essai
     "$GO_BIN/beacon-host" "$@"
+    ;;
+  ui)
+    # Servi par beacon-host (service ou ./dev.sh host) : rien ne répond s'il ne tourne pas.
+    curl -s -o /dev/null http://127.0.0.1:7342/v1/state || echo "beacon-host ne répond pas : ./dev.sh status, ou ./dev.sh install pour le mettre à jour" >&2
+    open http://127.0.0.1:7342/ 2>/dev/null || xdg-open http://127.0.0.1:7342/
     ;;
   install)   service_install "$@" ;;
   uninstall) service_uninstall ;;

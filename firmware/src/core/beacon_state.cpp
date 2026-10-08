@@ -27,6 +27,9 @@ void BeaconState::on_message(const Message &message, uint32_t nowMs) {
       agents = message.agents;
       revision_++;
     }
+    // Ses notifications : les événements de l'hôte s'appliquent à la file.
+    for (size_t i = 0; i < message.cleared.count; i++) remove_notice(message.cleared.seqs[i]);
+    for (size_t i = 0; i < message.notices.count; i++) add_notice(provider, message.notices.items[i], nowMs);
   }
 
   if (message.hasQuota) {
@@ -76,12 +79,51 @@ const ProviderQuotas &BeaconState::quotas(Provider provider) const {
   return quotas_[(size_t)provider];
 }
 
+bool notice_before(const QueuedNotice &a, const QueuedNotice &b, uint32_t nowMs) {
+  if (a.notice.kind != b.notice.kind) return a.notice.kind < b.notice.kind;
+  return a.since_s(nowMs) > b.since_s(nowMs);
+}
+
+void BeaconState::add_notice(Provider provider, const Notice &notice, uint32_t nowMs) {
+  for (size_t i = 0; i < noticeCount_; i++) {
+    if (notices_[i].notice.seq == notice.seq) return;  // déjà en file
+  }
+  const QueuedNotice added = {provider, notice, nowMs};
+  if (noticeCount_ < kNoticeQueueSize) {
+    notices_[noticeCount_++] = added;
+  } else {
+    // File pleine : la dernière à s'afficher est oubliée, la nouvelle
+    // comprise.
+    size_t last = 0;
+    for (size_t i = 1; i < noticeCount_; i++) {
+      if (notice_before(notices_[last], notices_[i], nowMs)) last = i;
+    }
+    if (notice_before(notices_[last], added, nowMs)) return;
+    notices_[last] = added;
+  }
+  revision_++;
+}
+
+void BeaconState::remove_notice(uint32_t seq) {
+  for (size_t i = 0; i < noticeCount_; i++) {
+    if (notices_[i].notice.seq != seq) continue;
+    for (size_t j = i + 1; j < noticeCount_; j++) notices_[j - 1] = notices_[j];
+    noticeCount_--;
+    revision_++;
+    return;
+  }
+}
+
+void BeaconState::dismiss_notice(uint32_t seq) { remove_notice(seq); }
+
 // #11 : après une perte de liaison, rien de ce qui a été reçu avant ne doit
 // réapparaître comme actuel.
 void BeaconState::forget_everything() {
   for (ProviderQuotas &q : quotas_) q = ProviderQuotas();
   for (PendingMeasure &p : pending_) p = PendingMeasure();
   for (AgentCount &a : agents_) a = AgentCount();
+  // Les notifications aussi : l'hôte ne les renvoie pas.
+  noticeCount_ = 0;
   revision_++;
 }
 

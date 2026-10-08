@@ -22,6 +22,13 @@ constexpr uint32_t kTestBadgeText = 0x111111;
 // Pastille des agents en cours, à côté du nom : neutre aussi.
 constexpr uint32_t kAgentsBadge = 0xF1EFE8;
 constexpr uint32_t kAgentsBadgeText = 0x111111;
+// Notifications d'agents : écran et anneau extérieur dans la couleur de la
+// sorte. Orange et rouge disent l'urgence ; bleu et vert reprennent les
+// couleurs calmes des fenêtres.
+constexpr uint32_t kNoticePermission = 0xF2994A;  // autorisation demandée
+constexpr uint32_t kNoticeQuestion = 0x85B7EB;    // question posée
+constexpr uint32_t kNoticeFailed = 0xE5484D;      // échec
+constexpr uint32_t kNoticeDone = 0x5DCAA5;        // tour terminé
 constexpr uint32_t kClaudeLogo = 0xD85A30;   // logo Claude (la mascotte de Claude Code)
 // Logo Copilot : couleurs de la mascotte de Copilot CLI.
 constexpr uint32_t kCopilotHead = 0xC875D1;     // tête et oreilles

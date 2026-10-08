@@ -63,4 +63,43 @@ struct AgentCount {
   uint16_t busy = 0;   // sessions en train de travailler
 };
 
+// Sorte de notification d'agent, par priorité décroissante (l'ordre compte).
+enum class NoticeKind : uint8_t {
+  Permission,  // autorisation demandée
+  Question,    // question posée
+  Failed,      // tour en échec
+  Done,        // tour terminé
+};
+
+// Tailles des textes d'une notification, terminateur compris (l'hôte envoie
+// au plus 40 et 60 octets).
+constexpr size_t kNoticeProjectSize = 48;
+constexpr size_t kNoticeSessionSize = 64;
+
+// Notification d'agent apparue (un élément de la clé `notif`).
+struct Notice {
+  NoticeKind kind = NoticeKind::Done;
+  char project[kNoticeProjectSize] = {};  // dossier de la session ; vide : inconnu
+  char session[kNoticeSessionSize] = {};  // nom ou titre de la session ; vide : inconnu
+  uint32_t sinceS = 0;  // durée de l'attente (ou depuis la fin) à l'émission
+  uint32_t seq = 0;     // numéro propre à cette notification : la levée la désigne par lui
+};
+
+// Par ligne, au plus : notifications apparues (`notif`) et levées
+// (`notif_clear`). L'hôte n'en envoie pas plus.
+constexpr size_t kMaxNotices = 4;
+constexpr size_t kMaxNoticeClears = 16;
+
+// Notifications apparues d'une ligne, dans l'ordre de l'hôte.
+struct NoticeList {
+  Notice items[kMaxNotices];
+  uint8_t count = 0;  // 0 : aucune
+};
+
+// Numéros des notifications levées d'une ligne.
+struct NoticeClears {
+  uint32_t seqs[kMaxNoticeClears] = {};
+  uint8_t count = 0;  // 0 : aucune
+};
+
 }  // namespace beacon

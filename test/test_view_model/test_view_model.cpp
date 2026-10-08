@@ -507,6 +507,187 @@ void test_agents_badge_on_status_screens() {
   TEST_ASSERT_EQUAL_STRING("", build_view(s, Provider::Claude, kLinkTimeoutMs + 1).agents);
 }
 
+// --- Notifications d'agents ---------------------------------------------------
+
+// Ajoute une notification à la ligne `m`, après celles qu'elle a déjà.
+static Message add_notice(Message m, NoticeKind kind, uint32_t seq, uint32_t sinceS) {
+  const bool claude = m.pendingProvider == Provider::Claude;
+  Notice &n = m.notices.items[m.notices.count++];
+  n.kind = kind;
+  n.seq = seq;
+  n.sinceS = sinceS;
+  strcpy(n.project, claude ? "agent_beacon" : "site-vitrine");
+  strcpy(n.session, claude ? "agent-beacon-97" : "Refonte de la page d'accueil");
+  return m;
+}
+
+static Message notice_line(Provider provider, NoticeKind kind, uint32_t seq, uint32_t sinceS) {
+  Message m;
+  m.pendingProvider = provider;
+  return add_notice(m, kind, seq, sinceS);
+}
+
+void test_notification_titles() {
+  const NoticeKind kinds[] = {NoticeKind::Permission, NoticeKind::Question, NoticeKind::Failed, NoticeKind::Done};
+  const char *titles[] = {"Autorisation demandée", "Question posée", "Échec", "Tour terminé"};
+  for (size_t i = 0; i < 4; i++) {
+    BeaconState s;
+    s.on_message(notice_line(Provider::Claude, kinds[i], 1, 0), 0);
+    const ScreenView v = build_view(s, Provider::Claude, 0);
+    TEST_ASSERT_EQUAL(Screen::Notification, v.screen);
+    TEST_ASSERT_EQUAL(kinds[i], v.notification.kind);
+    TEST_ASSERT_EQUAL_STRING(titles[i], v.notification.title);
+    TEST_ASSERT_EQUAL_STRING("agent_beacon", v.notification.project);
+    TEST_ASSERT_EQUAL_STRING("agent-beacon-97", v.notification.session);
+    TEST_ASSERT_EQUAL_STRING("", v.notification.more);
+  }
+}
+
+void test_notification_shows_its_provider() {
+  // Copilot choisi ou non : la notification porte l'identité de sa session.
+  BeaconState s;
+  s.on_message(quota_message(), 0);
+  Message m = notice_line(Provider::Copilot, NoticeKind::Question, 1, 0);
+  m.agents.known = true;
+  m.agents.busy = 2;
+  s.on_message(m, 0);
+  const ScreenView v = build_view(s, Provider::Claude, 0);
+  TEST_ASSERT_EQUAL(Screen::Notification, v.screen);
+  TEST_ASSERT_EQUAL(Provider::Copilot, v.provider);
+  TEST_ASSERT_EQUAL_STRING("Copilot", v.providerName);
+  TEST_ASSERT_EQUAL_STRING("2", v.agents);
+  TEST_ASSERT_FALSE(v.innerRing);
+  TEST_ASSERT_TRUE(v.logoActive);
+  TEST_ASSERT_EQUAL_STRING("", v.refresh);
+}
+
+void test_notification_priority() {
+  // Autorisation (Copilot) avant tour terminé (Claude), même plus récente.
+  BeaconState s;
+  s.on_message(notice_line(Provider::Claude, NoticeKind::Done, 1, 600), 0);
+  s.on_message(notice_line(Provider::Copilot, NoticeKind::Permission, 2, 10), 0);
+  ScreenView v = build_view(s, Provider::Claude, 0);
+  TEST_ASSERT_EQUAL(Provider::Copilot, v.provider);
+  TEST_ASSERT_EQUAL(NoticeKind::Permission, v.notification.kind);
+  TEST_ASSERT_EQUAL_STRING("+1", v.notification.more);
+
+  // Même sorte : la plus ancienne, d'un fournisseur à l'autre…
+  BeaconState t;
+  t.on_message(notice_line(Provider::Claude, NoticeKind::Question, 1, 60), 0);
+  t.on_message(notice_line(Provider::Copilot, NoticeKind::Question, 2, 300), 0);
+  TEST_ASSERT_EQUAL(Provider::Copilot, build_view(t, Provider::Claude, 0).provider);
+
+  // … et dans la liste d'un fournisseur, quel que soit son ordre.
+  BeaconState u;
+  u.on_message(add_notice(notice_line(Provider::Claude, NoticeKind::Done, 1, 60), NoticeKind::Question, 2, 5), 0);
+  TEST_ASSERT_EQUAL(NoticeKind::Question, build_view(u, Provider::Claude, 0).notification.kind);
+}
+
+void test_notification_more_counts_the_next_ones() {
+  BeaconState s;
+  s.on_message(add_notice(notice_line(Provider::Claude, NoticeKind::Permission, 1, 0), NoticeKind::Done, 3, 0), 0);
+  s.on_message(notice_line(Provider::Copilot, NoticeKind::Done, 2, 0), 0);
+  TEST_ASSERT_EQUAL_STRING("+2", build_view(s, Provider::Claude, 0).notification.more);
+  // Une retirée ne compte plus.
+  s.dismiss_notice(1);
+  TEST_ASSERT_EQUAL_STRING("+1", build_view(s, Provider::Claude, 0).notification.more);
+}
+
+void test_notification_elapsed_time() {
+  BeaconState s;
+  s.on_message(notice_line(Provider::Claude, NoticeKind::Permission, 1, 30), 0);
+  TEST_ASSERT_EQUAL_STRING("à l'instant", build_view(s, Provider::Claude, 0).notification.since);
+  TEST_ASSERT_EQUAL_STRING("depuis 3 min", build_view(s, Provider::Claude, 150000).notification.since);
+
+  BeaconState t;
+  t.on_message(notice_line(Provider::Claude, NoticeKind::Done, 1, 3900), 0);
+  TEST_ASSERT_EQUAL_STRING("il y a 1 h 05", build_view(t, Provider::Claude, 0).notification.since);
+  BeaconState u;
+  u.on_message(notice_line(Provider::Claude, NoticeKind::Failed, 1, 300), 0);
+  TEST_ASSERT_EQUAL_STRING("il y a 5 min", build_view(u, Provider::Claude, 0).notification.since);
+}
+
+void test_notification_without_texts() {
+  BeaconState s;
+  Message m = notice_line(Provider::Claude, NoticeKind::Done, 1, 0);
+  m.notices.items[0].project[0] = '\0';
+  m.notices.items[0].session[0] = '\0';
+  s.on_message(m, 0);
+  const ScreenView v = build_view(s, Provider::Claude, 0);
+  TEST_ASSERT_EQUAL(Screen::Notification, v.screen);
+  TEST_ASSERT_EQUAL_STRING("", v.notification.project);
+  TEST_ASSERT_EQUAL_STRING("", v.notification.session);
+}
+
+void test_notification_over_status_screens() {
+  // En attente de données…
+  BeaconState s;
+  s.on_message(notice_line(Provider::Claude, NoticeKind::Question, 1, 0), 0);
+  TEST_ASSERT_EQUAL(Screen::Notification, build_view(s, Provider::Claude, 0).screen);
+  // … et quotas illisibles.
+  Message expired = quota_message();
+  expired.quota.status = SourceStatus::TokenExpired;
+  expired.notices = notice_line(Provider::Claude, NoticeKind::Question, 1, 0).notices;
+  BeaconState t;
+  t.on_message(expired, 0);
+  TEST_ASSERT_EQUAL(Screen::Notification, build_view(t, Provider::Claude, 0).screen);
+}
+
+void test_touch_dismisses_one_notification_at_a_time() {
+  BeaconState s;
+  s.on_message(quota_message(), 0);
+  s.on_message(add_notice(notice_line(Provider::Claude, NoticeKind::Done, 4, 0), NoticeKind::Done, 5, 0), 0);
+  s.on_message(notice_line(Provider::Copilot, NoticeKind::Permission, 6, 0), 0);
+
+  // Tap après tap : chacune à son tour, la plus urgente d'abord.
+  const uint32_t expected[] = {6, 4, 5};
+  for (uint32_t seq : expected) {
+    ShownNotice shown;
+    TEST_ASSERT_TRUE(shown_notice(s, 0, shown));
+    TEST_ASSERT_EQUAL_UINT32(seq, shown.seq);
+    TEST_ASSERT_EQUAL(seq == 6 ? Provider::Copilot : Provider::Claude, shown.provider);
+    TEST_ASSERT_EQUAL(Screen::Notification, build_view(s, Provider::Claude, 0).screen);
+    s.dismiss_notice(shown.seq);
+  }
+  // File vide : retour au fournisseur choisi.
+  ShownNotice none;
+  TEST_ASSERT_FALSE(shown_notice(s, 0, none));
+  TEST_ASSERT_EQUAL(Screen::Quotas, build_view(s, Provider::Claude, 0).screen);
+  TEST_ASSERT_EQUAL(Provider::Claude, build_view(s, Provider::Claude, 0).provider);
+
+  // Une nouvelle poussée réaffiche l'écran, seule.
+  s.on_message(notice_line(Provider::Claude, NoticeKind::Question, 7, 0), 1000);
+  ShownNotice next;
+  TEST_ASSERT_TRUE(shown_notice(s, 1000, next));
+  TEST_ASSERT_EQUAL_UINT32(7, next.seq);
+  TEST_ASSERT_EQUAL_STRING("", build_view(s, Provider::Claude, 1000).notification.more);
+}
+
+void test_notification_cleared_by_the_host() {
+  // Répondue sur le PC : l'hôte la lève, la suivante s'affiche sans tap.
+  BeaconState s;
+  s.on_message(quota_message(), 0);
+  s.on_message(add_notice(notice_line(Provider::Claude, NoticeKind::Permission, 1, 0), NoticeKind::Done, 2, 0), 0);
+  TEST_ASSERT_EQUAL(NoticeKind::Permission, build_view(s, Provider::Claude, 0).notification.kind);
+  Message cleared;
+  cleared.pendingProvider = Provider::Claude;
+  cleared.cleared.seqs[cleared.cleared.count++] = 1;
+  s.on_message(cleared, 1000);
+  const ScreenView v = build_view(s, Provider::Claude, 1000);
+  TEST_ASSERT_EQUAL(NoticeKind::Done, v.notification.kind);
+  TEST_ASSERT_EQUAL_STRING("", v.notification.more);
+}
+
+void test_no_notification_when_disconnected() {
+  BeaconState s;
+  ShownNotice shown;
+  TEST_ASSERT_FALSE(shown_notice(s, 0, shown));
+  s.on_message(notice_line(Provider::Claude, NoticeKind::Permission, 1, 0), 0);
+  s.tick(kLinkTimeoutMs + 1);
+  TEST_ASSERT_EQUAL(Screen::Status, build_view(s, Provider::Claude, kLinkTimeoutMs + 1).screen);
+  TEST_ASSERT_FALSE(shown_notice(s, kLinkTimeoutMs + 1, shown));
+}
+
 int main() {
   UNITY_BEGIN();
   RUN_TEST(test_format_duration);
@@ -548,5 +729,15 @@ int main() {
   RUN_TEST(test_agents_badge_shows_busy_count);
   RUN_TEST(test_agents_badge_belongs_to_its_provider);
   RUN_TEST(test_agents_badge_on_status_screens);
+  RUN_TEST(test_notification_titles);
+  RUN_TEST(test_notification_shows_its_provider);
+  RUN_TEST(test_notification_priority);
+  RUN_TEST(test_notification_more_counts_the_next_ones);
+  RUN_TEST(test_notification_elapsed_time);
+  RUN_TEST(test_notification_without_texts);
+  RUN_TEST(test_notification_over_status_screens);
+  RUN_TEST(test_touch_dismisses_one_notification_at_a_time);
+  RUN_TEST(test_notification_cleared_by_the_host);
+  RUN_TEST(test_no_notification_when_disconnected);
   return UNITY_END();
 }

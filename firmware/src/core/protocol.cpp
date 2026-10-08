@@ -181,6 +181,109 @@ void parse_agents(JsonVariantConst json, Message &out) {
   add_diagnostic(out, "agents invalide");
 }
 
+// Copie `src` dans `dst` (taille `size`, terminateur compris) sans couper un
+// caractère UTF-8 en deux. Pas une chaîne : texte vide.
+void copy_utf8(char *dst, size_t size, const char *src) {
+  dst[0] = '\0';
+  if (src == nullptr) return;
+  size_t n = strlen(src);
+  if (n >= size) {
+    n = size - 1;
+    // Recule tant que l'octet suivant la coupe continue un caractère.
+    while (n > 0 && ((uint8_t)src[n] & 0xC0) == 0x80) n--;
+  }
+  memcpy(dst, src, n);
+  dst[n] = '\0';
+}
+
+bool parse_notice_kind(const char *name, NoticeKind &out) {
+  if (name == nullptr) return false;
+  static const struct {
+    const char *name;
+    NoticeKind kind;
+  } kKinds[] = {
+      {"permission", NoticeKind::Permission},
+      {"question", NoticeKind::Question},
+      {"failed", NoticeKind::Failed},
+      {"done", NoticeKind::Done},
+  };
+  for (const auto &k : kKinds) {
+    if (strcmp(name, k.name) == 0) {
+      out = k.kind;
+      return true;
+    }
+  }
+  return false;
+}
+
+// Un élément de `notif`. Invalide (sorte inconnue d'un hôte plus récent,
+// numéro hors bornes) : rend false, avec un avertissement.
+bool parse_notice(JsonVariantConst json, Notice &notice, Message &out) {
+  if (!json.is<JsonObjectConst>()) {
+    add_diagnostic(out, "notif : element qui n'est pas un objet");
+    return false;
+  }
+  if (!parse_notice_kind(json["kind"].as<const char *>(), notice.kind)) {
+    add_diagnostic(out, "notif.kind inconnu");
+    return false;
+  }
+  JsonVariantConst seq = json["seq"];
+  const double s = seq.as<double>();
+  if (!seq.is<double>() || s < 1.0 || s > 4294967295.0 || s != (double)(uint32_t)s) {
+    add_diagnostic(out, "notif.seq invalide");
+    return false;
+  }
+  notice.seq = (uint32_t)s;
+  bool sinceKnown = false;
+  parse_seconds(json["since_s"], "notif.since_s", sinceKnown, notice.sinceS, out);
+  copy_utf8(notice.project, sizeof(notice.project), json["project"].as<const char *>());
+  copy_utf8(notice.session, sizeof(notice.session), json["session"].as<const char *>());
+  return true;
+}
+
+// `notif` : tableau des notifications apparues depuis la ligne précédente ;
+// absente, aucune. Un élément invalide est ignoré avec un avertissement,
+// les autres restent : rien n'est inventé. Au-delà de kMaxNotices, ignorés.
+void parse_notices(JsonVariantConst json, Message &out) {
+  if (json.isNull()) return;
+  if (!json.is<JsonArrayConst>()) {
+    add_diagnostic(out, "notif n'est pas un tableau");
+    return;
+  }
+  NoticeList &list = out.notices;
+  for (JsonVariantConst item : json.as<JsonArrayConst>()) {
+    if (list.count == kMaxNotices) {
+      add_diagnostic(out, "notif : trop de notifications, suivantes ignorees");
+      return;
+    }
+    Notice notice;
+    if (parse_notice(item, notice, out)) list.items[list.count++] = notice;
+  }
+}
+
+// `notif_clear` : tableau des numéros des notifications levées ; absente,
+// aucune. Même traitement des éléments invalides.
+void parse_clears(JsonVariantConst json, Message &out) {
+  if (json.isNull()) return;
+  if (!json.is<JsonArrayConst>()) {
+    add_diagnostic(out, "notif_clear n'est pas un tableau");
+    return;
+  }
+  NoticeClears &clears = out.cleared;
+  for (JsonVariantConst item : json.as<JsonArrayConst>()) {
+    if (clears.count == kMaxNoticeClears) {
+      add_diagnostic(out, "notif_clear : trop de numeros, suivants ignores");
+      return;
+    }
+    const double s = item.as<double>();
+    if (!item.is<double>() || s < 1.0 || s > 4294967295.0 || s != (double)(uint32_t)s) {
+      add_diagnostic(out, "notif_clear : numero invalide");
+      continue;
+    }
+    clears.seqs[clears.count++] = (uint32_t)s;
+  }
+}
+
 void parse_quota(JsonVariantConst json, Message &out) {
   if (!json.is<JsonObjectConst>()) {
     add_diagnostic(out, "quota n'est pas un objet");
@@ -251,6 +354,8 @@ ParseStatus parse_message(const char *json, size_t length, Message &out) {
     return ParseStatus::Ok;
   }
   parse_agents(root["agents"], out);
+  parse_notices(root["notif"], out);
+  parse_clears(root["notif_clear"], out);
   parse_seconds(root["next_in_s"], "next_in_s", out.nextKnown, out.nextInS, out);
 
   return ParseStatus::Ok;

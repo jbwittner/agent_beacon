@@ -9,6 +9,7 @@ import (
 	"testing"
 	"time"
 
+	"forgejo.wittner.tech/jbwittner/agent_beacon/host/internal/protocol"
 	"forgejo.wittner.tech/jbwittner/agent_beacon/host/internal/quota"
 )
 
@@ -198,9 +199,12 @@ func TestGroupSendsOneLinePerProvider(t *testing.T) {
 	}
 }
 
-// fakeAgents : compte fixe par fournisseur, changement signalé une fois.
+// fakeAgents : compte fixe par fournisseur et événements de notification
+// pris une fois, changement signalé une fois.
 type fakeAgents struct {
 	busy    map[string]int
+	added   map[string][]protocol.Notice
+	cleared map[string][]uint32
 	changed bool
 }
 
@@ -211,6 +215,13 @@ func (a *fakeAgents) Refresh(time.Time) bool {
 }
 
 func (a *fakeAgents) Busy(provider string) int { return a.busy[provider] }
+
+func (a *fakeAgents) TakeNotices(provider string) ([]protocol.Notice, []uint32) {
+	added, cleared := a.added[provider], a.cleared[provider]
+	delete(a.added, provider)
+	delete(a.cleared, provider)
+	return added, cleared
+}
 
 func TestGroupSendsAgentsPerProvider(t *testing.T) {
 	claude := &fakeSource{}
@@ -231,6 +242,31 @@ func TestGroupSendsAgentsPerProvider(t *testing.T) {
 		t.Error("changement des agents non signalé")
 	}
 	if lines := group.Lines(t0); !strings.HasSuffix(lines[1], `"agents":1}`) {
+		t.Errorf("Copilot : %s", lines[1])
+	}
+}
+
+func TestGroupSendsNoticeEventsOnce(t *testing.T) {
+	logger := log.New(&bytes.Buffer{}, "", 0)
+	counter := &fakeAgents{busy: map[string]int{}}
+	group := Group{Feeds: []*Feed{New(&fakeSource{}, quota.Claude, "Claude", time.Hour, logger), New(&fakeSource{}, quota.Copilot, "Copilot", time.Hour, logger)}, Agents: counter}
+	group.Refresh(t0)
+
+	// Des événements partent tout de suite, sur la ligne de leur
+	// fournisseur seulement.
+	counter.added = map[string][]protocol.Notice{quota.Copilot: {{Kind: protocol.NoticeQuestion, Project: "beacon", Since: t0, Seq: 9}}}
+	counter.cleared = map[string][]uint32{quota.Copilot: {8}}
+	counter.changed = true
+	if !group.Refresh(t0.Add(time.Second)) {
+		t.Error("notification non signalée")
+	}
+	want := []string{`{"provider":"claude","agents":0}`, `{"provider":"copilot","agents":0,"notif":[{"kind":"question","project":"beacon","since_s":5,"seq":9}],"notif_clear":[8]}`}
+	if lines := group.Lines(t0.Add(5 * time.Second)); !slices.Equal(lines, want) {
+		t.Errorf("lignes %v\nattendu %v", lines, want)
+	}
+
+	// Une seule fois : la ligne suivante ne les porte plus.
+	if lines := group.Lines(t0); strings.Contains(lines[1], "notif") {
 		t.Errorf("Copilot : %s", lines[1])
 	}
 }
@@ -257,5 +293,31 @@ func TestEveryMeasureIsLogged(t *testing.T) {
 	f.Refresh(t0.Add(2*time.Minute + time.Second))
 	if logs.Len() != 0 {
 		t.Errorf("rien attendu :\n%s", logs.String())
+	}
+}
+
+func TestGroupPublishesReports(t *testing.T) {
+	snap := &quota.Snapshot{Provider: quota.Claude, AcquiredAt: t0, FiveHour: &quota.Window{Used: 0.5}}
+	claude := &fakeSource{snap: snap, changed: true, next: t0.Add(10 * time.Minute)}
+	copilot := &fakeSource{err: blocked(quota.NoCredentials)}
+	logger := log.New(&bytes.Buffer{}, "", 0)
+	counter := &fakeAgents{busy: map[string]int{quota.Claude: 2}}
+	latest := &Latest{}
+	group := Group{Feeds: []*Feed{New(claude, quota.Claude, "Claude", time.Hour, logger), New(copilot, quota.Copilot, "Copilot", time.Hour, logger)}, Agents: counter, Latest: latest}
+
+	if reports, _ := latest.Get(); reports != nil {
+		t.Fatalf("rien avant la première relecture : %+v", reports)
+	}
+	group.Refresh(t0)
+	reports, at := latest.Get()
+	if len(reports) != 2 || !at.Equal(t0) {
+		t.Fatalf("relecture du %s : %+v", at, reports)
+	}
+	c, p := reports[0], reports[1]
+	if c.Provider != quota.Claude || c.State != protocol.Fresh || c.Snapshot != snap || !c.NextAt.Equal(t0.Add(10*time.Minute)) || c.Agents == nil || *c.Agents != 2 {
+		t.Errorf("Claude : %+v", c)
+	}
+	if p.Provider != quota.Copilot || p.Status != quota.NoCredentials || p.Error == "" || p.Agents == nil || *p.Agents != 0 {
+		t.Errorf("Copilot : %+v", p)
 	}
 }

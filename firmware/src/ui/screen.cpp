@@ -34,6 +34,14 @@ constexpr int kStatusGap = 16;
 // L'en-tête de Claude doit rester dans le disque libre (rayon 190 px) : pas
 // de place pour un mot en plus.
 constexpr int kAgentsBadgeSize = 28;
+// Notification : sans anneau intérieur, le disque libre a un rayon de
+// ~210 px ; à ces hauteurs, une ligne de kNoticeTextWidth y tient.
+constexpr int kNoticeTitleY = -56;
+constexpr int kNoticeProjectY = -12;
+constexpr int kNoticeSessionY = 26;
+constexpr int kNoticeSinceY = 64;
+constexpr int kNoticeMoreY = kRefreshY;
+constexpr int kNoticeTextWidth = 340;  // au-delà, « ... »
 
 // Logo Claude : un pixel du dessin = 4 × 8 px (64 × 40 au total).
 constexpr uint8_t kClaudePixelWidth = 4;
@@ -170,6 +178,7 @@ void BeaconScreen::build(lv_obj_t *screen) {
   build_month_view(screen);
   build_footer(screen);
   build_status_view(screen);
+  build_notification_view(screen);
 }
 
 void BeaconScreen::build_quota_view(lv_obj_t *parent) {
@@ -226,14 +235,42 @@ void BeaconScreen::build_status_view(lv_obj_t *parent) {
   statusDetail_ = make_label(column, &beacon_font_20, theme::kMuted, 0);
 }
 
+void BeaconScreen::build_notification_view(lv_obj_t *parent) {
+  notificationView_ = make_layer(parent);
+
+  // Une ligne chacun, coupée par « ... » : un titre de session long ne
+  // déborde jamais du disque.
+  auto line = [&](const lv_font_t *font, uint32_t color, int y) {
+    lv_obj_t *label = make_label(notificationView_, font, color, y);
+    lv_label_set_long_mode(label, LV_LABEL_LONG_DOT);
+    lv_obj_set_width(label, kNoticeTextWidth);
+    return label;
+  };
+  noticeTitle_ = line(&beacon_font_28, theme::kNoticeDone, kNoticeTitleY);
+  noticeProject_ = line(&beacon_font_28, theme::kText, kNoticeProjectY);
+  noticeSession_ = line(&beacon_font_20, theme::kMuted, kNoticeSessionY);
+  noticeSince_ = line(&beacon_font_20, theme::kMuted, kNoticeSinceY);
+
+  // « +2 » : pastille comme celle des agents.
+  noticeMore_ = make_label(notificationView_, &beacon_font_20, theme::kAgentsBadgeText, kNoticeMoreY);
+  lv_obj_set_style_bg_color(noticeMore_, lv_color_hex(theme::kAgentsBadge), 0);
+  lv_obj_set_style_bg_opa(noticeMore_, LV_OPA_COVER, 0);
+  lv_obj_set_style_radius(noticeMore_, LV_RADIUS_CIRCLE, 0);
+  lv_obj_set_style_min_width(noticeMore_, kAgentsBadgeSize, 0);
+  lv_obj_set_style_pad_hor(noticeMore_, 9, 0);
+  lv_obj_set_style_pad_ver(noticeMore_, 2, 0);
+}
+
 // --- Rendu -------------------------------------------------------------------------
 
 void BeaconScreen::render(const ScreenView &view) {
   const bool status = view.screen == Screen::Status;
+  const bool notification = view.screen == Screen::Notification;
   set_visible(quotaView_, view.screen == Screen::Quotas);
   set_visible(monthView_, view.screen == Screen::Monthly);
-  set_visible(footer_, !status);
+  set_visible(footer_, !status && !notification);
   set_visible(statusView_, status);
+  set_visible(notificationView_, notification);
   set_visible(sevenDay_.arc, view.innerRing);
   render_identity(view);
 
@@ -252,8 +289,31 @@ void BeaconScreen::render(const ScreenView &view) {
       render_window(fiveHour_, WindowView());
       render_window(sevenDay_, WindowView());
       break;
+    case Screen::Notification:
+      render_notification(view.notification);
+      break;
   }
-  if (!status) render_footer(view);
+  if (!status && !notification) render_footer(view);
+}
+
+// Couleur de la sorte : titre et anneau extérieur, plein.
+void BeaconScreen::render_notification(const NotificationView &view) {
+  uint32_t color = theme::kNoticeDone;
+  switch (view.kind) {
+    case NoticeKind::Permission: color = theme::kNoticePermission; break;
+    case NoticeKind::Question: color = theme::kNoticeQuestion; break;
+    case NoticeKind::Failed: color = theme::kNoticeFailed; break;
+    case NoticeKind::Done: color = theme::kNoticeDone; break;
+  }
+  lv_arc_set_value(fiveHour_.arc, 100);
+  set_arc_color(fiveHour_.arc, color);
+  set_text(noticeTitle_, view.title);
+  set_text_color(noticeTitle_, color);
+  set_text(noticeProject_, view.project);
+  set_text(noticeSession_, view.session);
+  set_text(noticeSince_, view.since);
+  set_visible(noticeMore_, view.more[0] != '\0');
+  set_text(noticeMore_, view.more);
 }
 
 // En-tête : le logo du fournisseur affiché, animé seulement avec des données.

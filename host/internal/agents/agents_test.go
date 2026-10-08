@@ -159,12 +159,12 @@ func TestOpenCodeSessionsGoToTheirModelProvider(t *testing.T) {
 func TestOpenCodeServiceAbsentIsNotAnError(t *testing.T) {
 	// Fichier absent : service jamais lancé.
 	o := &OpenCode{ServiceFile: filepath.Join(t.TempDir(), "service.json")}
-	if n, err := o.Active(); len(n) != 0 || err != nil {
+	if n, err := active(o); len(n) != 0 || err != nil {
 		t.Errorf("sans fichier : %v, %v", n, err)
 	}
 	// Processus du service disparu (arrêt brutal) : fichier ignoré.
 	o.ServiceFile = serviceFile(t, "http://127.0.0.1:1", 999999)
-	if n, err := o.Active(); len(n) != 0 || err != nil {
+	if n, err := active(o); len(n) != 0 || err != nil {
 		t.Errorf("service mort : %v, %v", n, err)
 	}
 	// Service arrêté entre-temps : connexion refusée.
@@ -172,7 +172,7 @@ func TestOpenCodeServiceAbsentIsNotAnError(t *testing.T) {
 	url := server.URL
 	server.Close()
 	o.ServiceFile = serviceFile(t, url, os.Getpid())
-	if n, err := o.Active(); len(n) != 0 || err != nil {
+	if n, err := active(o); len(n) != 0 || err != nil {
 		t.Errorf("connexion refusée : %v, %v", n, err)
 	}
 }
@@ -194,7 +194,7 @@ func TestOpenCodeErrorsNeverLeakThePassword(t *testing.T) {
 
 	// Adresse hors de la boucle locale : rien n'est envoyé.
 	c.OpenCode.ServiceFile = serviceFile(t, "http://example.com:49374", os.Getpid())
-	if n, err := c.OpenCode.Active(); len(n) != 0 || err == nil || strings.Contains(err.Error(), password) {
+	if n, err := active(c.OpenCode); len(n) != 0 || err == nil || strings.Contains(err.Error(), password) {
 		t.Errorf("hors boucle locale : %v, %v", n, err)
 	}
 
@@ -210,14 +210,14 @@ func TestOpenCodeErrorsNeverLeakThePassword(t *testing.T) {
 func TestOpenCodeBadResponses(t *testing.T) {
 	oc := &fakeOpenCode{active: `pas du json`}
 	o := &OpenCode{ServiceFile: serviceFile(t, oc.serve(t).URL, os.Getpid())}
-	if n, err := o.Active(); len(n) != 0 || err == nil {
+	if n, err := active(o); len(n) != 0 || err == nil {
 		t.Errorf("liste illisible : %v, %v", n, err)
 	}
 	// Session illisible : relevé en erreur, rien de compté plutôt qu'un
 	// compte partiel.
 	oc.active = `{"data":{"ses_a":{"type":"running"},"ses_b":{"type":"running"}}}`
 	oc.sessions = map[string]string{"ses_a": session("github-copilot", ""), "ses_b": `pas du json`}
-	if n, err := o.Active(); len(n) != 0 || err == nil {
+	if n, err := active(o); len(n) != 0 || err == nil {
 		t.Errorf("session illisible : %v, %v", n, err)
 	}
 }
@@ -226,4 +226,10 @@ func TestProcessAlive(t *testing.T) {
 	if !processAlive(os.Getpid()) {
 		t.Error("le processus du test devrait être vivant")
 	}
+}
+
+// active : le compte d'un relevé OpenCode.
+func active(o *OpenCode) (map[string]int, error) {
+	scan, err := o.scan(nil)
+	return scan.counts, err
 }
