@@ -4,7 +4,9 @@ Contrat entre l'ordinateur hôte et le Beacon. Il est partagé par le lot 1
 ([#12](https://forgejo.wittner.tech/jbwittner/agent_beacon/issues/12), réception
 et affichage) et le lot 2 ([#13](https://forgejo.wittner.tech/jbwittner/agent_beacon/issues/13),
 émission côté hôte). Toute évolution se fait ici d'abord, puis dans le code
-(`firmware/src/core/protocol.cpp`) et ses tests (`test/test_protocol`).
+des deux côtés et leurs tests : Beacon (`firmware/src/core/protocol.cpp`,
+`test/test_protocol`) et hôte (`host/internal/protocol`, voir
+[hote.md](hote.md)).
 
 ## Transport
 
@@ -109,7 +111,16 @@ la reprise : il faut un nouveau message `quota` (#11).
 Le Beacon logue `# partiellement ignore : ancien format q5h/qweek/reset ignore, …`
 quand il reçoit les anciennes clés de quotas.
 
-## Essayer sans hôte
+## Essayer
+
+L'hôte de référence est `beacon-host` ([hote.md](hote.md)) :
+
+```bash
+./dev.sh host -test-api            # vers la carte ; quotas d'essai par l'API de test (Bruno, curl)
+./dev.sh host -test-api -port -    # lignes affichées sur la sortie standard
+```
+
+### Sans hôte
 
 Le simulateur accepte exactement ces lignes sur son entrée standard :
 

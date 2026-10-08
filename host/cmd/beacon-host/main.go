@@ -1,0 +1,186 @@
+// beacon-host : programme du PC qui alimente le Beacon par USB (#13).
+//
+// Il envoie au Beacon les quotas connus du PC selon le protocole série v2 :
+// un message au moins toutes les 10 s, recalculé à chaque fois, renvoyé dès
+// que la carte redémarre, et repris automatiquement après un débranchement.
+// Documentation : docs/hote.md.
+//
+// La récupération réelle des quotas Claude viendra avec #14. D'ici là, seuls
+// des quotas d'essai peuvent être injectés, par l'API de test, qui n'est
+// ouverte qu'à la demande (-test-api) :
+//
+//	beacon-host                          battements seuls (Beacon « En attente de données »)
+//	beacon-host -test-api                + API de test sur 127.0.0.1:7341
+//	beacon-host -test-api -port -        lignes sur la sortie standard, sans carte
+package main
+
+import (
+	"context"
+	"errors"
+	"flag"
+	"fmt"
+	"io"
+	"log"
+	"net"
+	"net/http"
+	"os"
+	"os/signal"
+	"strings"
+	"syscall"
+	"time"
+
+	"forgejo.wittner.tech/jbwittner/agent_beacon/host/internal/api"
+	"forgejo.wittner.tech/jbwittner/agent_beacon/host/internal/feed"
+	"forgejo.wittner.tech/jbwittner/agent_beacon/host/internal/link"
+	"forgejo.wittner.tech/jbwittner/agent_beacon/host/internal/serialport"
+)
+
+// DefaultMaxAge : âge au-delà duquel une mesure n'est plus affichée comme
+// actuelle. Le lot 3 (#14) prévoit une mesure par minute : 5 minutes laissent
+// passer quelques échecs de récupération sans afficher de valeur dépassée.
+const DefaultMaxAge = 5 * time.Minute
+
+func main() {
+	log.SetFlags(log.Ltime)
+	log.SetPrefix("beacon-host ")
+	if err := run(os.Args[1:]); err != nil {
+		log.Print(err)
+		os.Exit(1)
+	}
+}
+
+func run(args []string) error {
+	flags := flag.NewFlagSet("beacon-host", flag.ContinueOnError)
+	flags.Usage = func() { usage(flags.Output(), flags) }
+	testAPI := flags.Bool("test-api", false, "ouvre l'API de test (quotas d'essai, état de la liaison) ; fermée par défaut")
+	testAPIAddr := flags.String("test-api-addr", api.DefaultAddr, "adresse d'écoute de l'API de test (boucle locale uniquement)")
+	portPath := flags.String("port", "", "port série du Beacon (détecté si absent), ou - pour la sortie standard")
+	maxAge := flags.Duration("max-age", DefaultMaxAge, "âge au-delà duquel une mesure est envoyée comme absente")
+	heartbeat := flags.Duration("heartbeat", link.Defaults.Heartbeat, "intervalle maximal entre deux émissions (le Beacon coupe après 30 s)")
+	verbose := flags.Bool("v", false, "journalise chaque ligne envoyée et reçue")
+	if err := flags.Parse(args); err != nil {
+		if errors.Is(err, flag.ErrHelp) {
+			return nil
+		}
+		return err
+	}
+	if flags.NArg() > 0 {
+		return fmt.Errorf("argument inattendu : %s", flags.Arg(0))
+	}
+	if *heartbeat <= 0 || *heartbeat >= 30*time.Second {
+		return fmt.Errorf("-heartbeat %s : doit être entre 0 et 30 s (délai de perte du Beacon)", *heartbeat)
+	}
+	if *maxAge <= 0 {
+		return fmt.Errorf("-max-age %s : doit être positif", *maxAge)
+	}
+
+	// Les logs vont sur la sortie d'erreur : avec -port -, la sortie
+	// standard ne porte que les lignes du protocole.
+	logger := log.Default()
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
+
+	// Seule source de quotas tant que #14 n'est pas fait : l'API de test.
+	// Fermée, le magasin reste vide et seuls des battements partent.
+	store := &api.Store{}
+	monitor := &link.Monitor{}
+	source := "aucune source de quotas (récupération Claude : #14)"
+	if *testAPI {
+		server := &api.Server{Store: store, Monitor: monitor, MaxAge: *maxAge, Log: logger, Now: time.Now}
+		if err := serve(ctx, *testAPIAddr, server.Handler(), logger); err != nil {
+			return err
+		}
+		source = "API de test http://" + *testAPIAddr
+	}
+	logger.Printf("source : %s ; mesure périmée après %s ; émission toutes les %s", source, *maxAge, *heartbeat)
+
+	err := link.Run(ctx, link.Config{Heartbeat: *heartbeat, Verbose: *verbose, Log: logger, Monitor: monitor},
+		opener(*portPath, logger), feed.New(store, "API de test", *maxAge, logger))
+	logger.Print("arrêt")
+	return err
+}
+
+// serve ouvre l'API de test sur la boucle locale, jusqu'à l'annulation de ctx.
+func serve(ctx context.Context, addr string, handler http.Handler, logger *log.Logger) error {
+	host, _, err := net.SplitHostPort(addr)
+	if err != nil {
+		return fmt.Errorf("-test-api-addr %q : %w", addr, err)
+	}
+	if !api.IsLoopback(host) {
+		return fmt.Errorf("-test-api-addr %q : l'API de test n'écoute que sur la boucle locale (127.0.0.1, ::1, localhost)", addr)
+	}
+	listener, err := net.Listen("tcp", addr)
+	if err != nil {
+		return fmt.Errorf("API de test : %w", err)
+	}
+	server := &http.Server{Handler: handler, ReadHeaderTimeout: 5 * time.Second}
+	go func() {
+		<-ctx.Done()
+		shutdown, cancel := context.WithTimeout(context.Background(), time.Second)
+		defer cancel()
+		server.Shutdown(shutdown)
+	}()
+	go func() {
+		if err := server.Serve(listener); err != nil && !errors.Is(err, http.ErrServerClosed) {
+			logger.Printf("API de test arrêtée : %v", err)
+		}
+	}()
+	logger.Printf("API de test ouverte : http://%s (PUT /v1/quota, GET /v1/status)", listener.Addr())
+	return nil
+}
+
+// opener choisit la liaison : sortie standard, port imposé, ou détection
+// à chaque tentative (la carte peut changer de nom en étant rebranchée).
+func opener(path string, logger *log.Logger) link.Opener {
+	switch path {
+	case "-":
+		return func() (link.Endpoint, error) {
+			return link.Endpoint{Port: newStdout(), Name: "sortie standard"}, nil
+		}
+	case "":
+		return func() (link.Endpoint, error) {
+			found, others, err := serialport.Detect()
+			if err != nil {
+				return link.Endpoint{}, err
+			}
+			if len(others) > 0 {
+				logger.Printf("plusieurs cartes : %s retenue, ignorées : %s", found, strings.Join(others, ", "))
+			}
+			port, err := serialport.Open(found)
+			return link.Endpoint{Port: port, Name: found, Serial: true}, err
+		}
+	default:
+		return func() (link.Endpoint, error) {
+			port, err := serialport.Open(path)
+			return link.Endpoint{Port: port, Name: path, Serial: true}, err
+		}
+	}
+}
+
+// stdout : écrit sur la sortie standard ; la lecture attend la fermeture
+// (rien ne revient d'un pipe vers le simulateur).
+type stdout struct{ closed chan struct{} }
+
+func newStdout() *stdout { return &stdout{closed: make(chan struct{})} }
+
+func (s *stdout) Write(p []byte) (int, error) { return os.Stdout.Write(p) }
+func (s *stdout) Read([]byte) (int, error) {
+	<-s.closed
+	return 0, io.EOF
+}
+func (s *stdout) Close() error {
+	close(s.closed)
+	return nil
+}
+
+func usage(w io.Writer, flags *flag.FlagSet) {
+	fmt.Fprint(w, `Usage : beacon-host [options]
+
+Alimente le Beacon par USB (protocole série v2). Tourne jusqu'à Ctrl-C ;
+reprend seul après un débranchement. Sans -test-api, aucune source de quotas
+n'existe encore (#14) : seuls des battements partent.
+
+Options :
+`)
+	flags.PrintDefaults()
+}

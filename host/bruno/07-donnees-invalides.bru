@@ -1,0 +1,38 @@
+meta {
+  name: Fenêtre invalide
+  type: http
+  seq: 7
+}
+
+put {
+  url: {{baseUrl}}/v1/quota
+  body: json
+  auth: none
+}
+
+body:json {
+  {
+    "provider": "claude",
+    "five_hour": {"used": -0.1, "reset_in_s": 5400},
+    "seven_day": {"used": 0.35, "reset_in_s": 302400}
+  }
+}
+
+assert {
+  res.status: eq 200
+  res.body.warnings: length 1
+}
+
+tests {
+  test("seule la fenêtre invalide devient absente", function () {
+    const body = res.getBody();
+    expect(body.warnings[0]).to.contain("five_hour.used invalide");
+    expect(body.line).to.contain('"five_hour":null');
+    expect(body.line).to.contain('"seven_day":{"used":0.35,');
+  });
+}
+
+docs {
+  `used` négatif : la fenêtre 5 h part absente (avertissement dans la
+  réponse et les logs), la fenêtre 7 jours est gardée.
+}

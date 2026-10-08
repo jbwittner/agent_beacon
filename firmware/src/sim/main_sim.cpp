@@ -11,6 +11,11 @@
  *                           h       battement toutes les 10 s (oui/non)
  *                           q, Échap  quitter
  *
+ *   program --passif      fenêtre, mais le simulateur n'envoie rien de lui-même
+ *                         (ni quotas au hasard, ni battement) : c'est l'hôte
+ *                         qui alimente l'écran, comme pour la vraie carte.
+ *                         Utilisé par host/cmd/sim-port (./dev.sh sim-port).
+ *
  *   program --headless    sans fenêtre, avec une horloge virtuelle : lit un
  *                         scénario complet sur stdin, le rejoue aussi vite que
  *                         possible, puis s'arrête. Sert à valider l'interface
@@ -317,6 +322,8 @@ void platform_send_line(const char *line) {
 
 int main(int argc, char **argv) {
   gHeadless = argc > 1 && strcmp(argv[1], "--headless") == 0;
+  const bool passive = argc > 1 && strcmp(argv[1], "--passif") == 0;
+  if (passive) gHeartbeat = false;
 
   compute_round_mask();
   if (!gHeadless) open_window();
@@ -326,7 +333,7 @@ int main(int argc, char **argv) {
 
   beacon::app_init();
   beacon::platform_send_line("# pret (protocole 2)");
-  if (!gHeadless) {
+  if (!gHeadless && !passive) {
     beacon::platform_send_line(
         "# simulateur : JSON ou @commande sur stdin ; espace quotas, p partiels, "
         "h battement, q quitter");

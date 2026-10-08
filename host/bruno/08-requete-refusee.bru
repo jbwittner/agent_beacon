@@ -1,0 +1,27 @@
+meta {
+  name: Requête refusée
+  type: http
+  seq: 8
+}
+
+put {
+  url: {{baseUrl}}/v1/quota
+  body: json
+  auth: none
+}
+
+body:json {
+  {
+    "provider": "openai",
+    "five_hour": {"used": 0.5}
+  }
+}
+
+assert {
+  res.status: eq 400
+  res.body.error: contains non pris en charge
+}
+
+docs {
+  Fournisseur inconnu : rien n'est déposé, l'instantané précédent reste.
+}

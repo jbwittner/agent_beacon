@@ -1,0 +1,34 @@
+meta {
+  name: Fenêtre 7 jours absente
+  type: http
+  seq: 3
+}
+
+put {
+  url: {{baseUrl}}/v1/quota
+  body: json
+  auth: none
+}
+
+body:json {
+  {
+    "provider": "claude",
+    "five_hour": {"used": 0.62, "reset_in_s": 5400},
+    "seven_day": null
+  }
+}
+
+assert {
+  res.status: eq 200
+  res.body.state: eq fresh
+}
+
+tests {
+  test("fenêtre inconnue envoyée à null, jamais à 0", function () {
+    expect(res.getBody().line).to.contain('"seven_day":null');
+  });
+}
+
+docs {
+  Fenêtre inconnue : le Beacon la grise, « donnée absente ».
+}

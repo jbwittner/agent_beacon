@@ -1,0 +1,16 @@
+docs {
+  # API de test de beacon-host
+
+  Injecte des quotas **d'essai** dans `beacon-host`, qui les envoie au Beacon
+  (toujours avec `test: true` : bandeau « données de test » à l'écran), et lit
+  l'état de la liaison.
+
+  L'API est fermée par défaut. La lancer avec :
+
+  ```
+  ./dev.sh host -test-api
+  ```
+
+  Environnement `local` : `http://127.0.0.1:7341`. Format des instantanés et
+  règles : `docs/hote.md`.
+}

@@ -1,0 +1,298 @@
+// Package link tient la liaison avec le Beacon : ouverture du port, attente
+// du démarrage de la carte, émission régulière et reprise après coupure.
+//
+// Le contenu des lignes ne le concerne pas : il le demande à un Feed.
+package link
+
+import (
+	"bufio"
+	"context"
+	"errors"
+	"io"
+	"log"
+	"strings"
+	"sync"
+	"time"
+)
+
+// Endpoint est une liaison ouverte.
+type Endpoint struct {
+	Port io.ReadWriteCloser
+	Name string
+	// Serial : vrai port série vers une carte. Faux pour la sortie standard
+	// (simulateur branché par un pipe) : pas d'attente de « # pret » et pas
+	// de reprise, la fin du pipe arrête le programme.
+	Serial bool
+}
+
+// Opener ouvre la liaison ; appelé à nouveau après chaque coupure.
+type Opener func() (Endpoint, error)
+
+// Feed fournit les lignes à émettre.
+type Feed interface {
+	// Refresh relit la source ; vrai si l'instantané a changé et doit
+	// partir sans attendre le prochain battement.
+	Refresh(now time.Time) bool
+	// Line rend la ligne à émettre maintenant, sans retour à la ligne.
+	Line(now time.Time) string
+}
+
+// Config règle les délais. Les valeurs nulles prennent celles de Defaults.
+type Config struct {
+	Heartbeat    time.Duration // émission au moins aussi fréquente (Beacon : perte après 30 s)
+	Poll         time.Duration // fréquence de relecture de la source
+	ReadyTimeout time.Duration // attente de « # pret » après ouverture
+	RetryDelay   time.Duration // pause avant de rouvrir après échec ou coupure
+	Verbose      bool          // journalise aussi chaque ligne envoyée et chaque « # ok »
+	Log          *log.Logger
+	Now          func() time.Time
+	Monitor      *Monitor // facultatif : état consultable de la liaison
+}
+
+// Status est l'état de la liaison à un instant donné.
+type Status struct {
+	Connected  bool      `json:"connected"`
+	Port       string    `json:"port,omitempty"`
+	Board      string    `json:"board,omitempty"`     // dernière annonce « # pret » de la carte
+	LastLine   string    `json:"last_line,omitempty"` // dernière ligne envoyée
+	LastSentAt time.Time `json:"last_sent_at,omitzero"`
+	Acks       int       `json:"acks"`               // « # ok » reçus depuis l'ouverture du port
+	LastLog    string    `json:"last_log,omitempty"` // dernier autre log de la carte
+}
+
+// Monitor tient l'état de la liaison, lisible depuis une autre goroutine
+// (l'API de test).
+type Monitor struct {
+	mu     sync.Mutex
+	status Status
+}
+
+// Status rend une copie de l'état courant.
+func (m *Monitor) Status() Status {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	return m.status
+}
+
+func (m *Monitor) update(change func(*Status)) {
+	if m == nil {
+		return
+	}
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	change(&m.status)
+}
+
+// Defaults : émission toutes les 10 s comme demandé par le protocole ;
+// la carte met environ 1 s à démarrer après l'ouverture du port.
+var Defaults = Config{
+	Heartbeat:    10 * time.Second,
+	Poll:         time.Second,
+	ReadyTimeout: 4 * time.Second,
+	RetryDelay:   2 * time.Second,
+}
+
+func (c Config) withDefaults() Config {
+	if c.Heartbeat <= 0 {
+		c.Heartbeat = Defaults.Heartbeat
+	}
+	if c.Poll <= 0 {
+		c.Poll = Defaults.Poll
+	}
+	if c.ReadyTimeout <= 0 {
+		c.ReadyTimeout = Defaults.ReadyTimeout
+	}
+	if c.RetryDelay <= 0 {
+		c.RetryDelay = Defaults.RetryDelay
+	}
+	if c.Log == nil {
+		c.Log = log.Default()
+	}
+	if c.Now == nil {
+		c.Now = time.Now
+	}
+	return c
+}
+
+// Run maintient la liaison jusqu'à l'annulation de ctx : ouvre, émet,
+// rouvre après une coupure. Ne rend une erreur que si la liaison n'est pas
+// un port série (sortie standard fermée).
+func Run(ctx context.Context, cfg Config, open Opener, feed Feed) error {
+	cfg = cfg.withDefaults()
+	lastOpenErr := ""
+	for ctx.Err() == nil {
+		ep, err := open()
+		if err != nil {
+			// Une carte débranchée échoue toutes les 2 s : on ne le dit qu'une fois.
+			if err.Error() != lastOpenErr {
+				cfg.Log.Printf("en attente du Beacon : %v", err)
+				lastOpenErr = err.Error()
+			}
+			sleep(ctx, cfg.RetryDelay)
+			continue
+		}
+		lastOpenErr = ""
+		cfg.Log.Printf("liaison ouverte : %s", ep.Name)
+		cfg.Monitor.update(func(s *Status) { *s = Status{Connected: true, Port: ep.Name} })
+
+		err = (&session{cfg: cfg, ep: ep, feed: feed}).run(ctx)
+		ep.Port.Close()
+		cfg.Monitor.update(func(s *Status) { s.Connected = false })
+		if ctx.Err() != nil {
+			break
+		}
+		if !ep.Serial {
+			return err
+		}
+		cfg.Log.Printf("liaison coupée (%v) : nouvelle tentative dans %s", err, cfg.RetryDelay)
+		sleep(ctx, cfg.RetryDelay)
+	}
+	return nil
+}
+
+type session struct {
+	cfg      Config
+	ep       Endpoint
+	feed     Feed
+	lastSent time.Time
+}
+
+func (s *session) run(ctx context.Context) error {
+	lines := make(chan string)
+	readErr := make(chan error, 1)
+	done := make(chan struct{})
+	defer close(done) // libère le lecteur, débloqué par la fermeture du port
+	go readLines(s.ep.Port, lines, readErr, done)
+
+	if s.ep.Serial {
+		// Sur macOS, ouvrir le port redémarre la carte : ce qui serait
+		// envoyé avant « # pret » serait perdu. Une carte qui ne redémarre
+		// pas ne l'annonce pas : on émet quand même après le délai.
+		if err := s.waitReady(ctx, lines, readErr); err != nil {
+			return err
+		}
+	}
+
+	s.feed.Refresh(s.cfg.Now())
+	if err := s.send(); err != nil {
+		return err
+	}
+
+	poll := time.NewTicker(s.cfg.Poll)
+	defer poll.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return nil
+		case err := <-readErr:
+			return err
+		case line := <-lines:
+			if s.handle(line) {
+				// La carte a redémarré (bouton reset, rebranchement) : elle a
+				// tout oublié, on lui renvoie l'état courant sans attendre.
+				if err := s.send(); err != nil {
+					return err
+				}
+			}
+		case <-poll.C:
+			now := s.cfg.Now()
+			changed := s.feed.Refresh(now)
+			if changed || now.Sub(s.lastSent) >= s.cfg.Heartbeat {
+				if err := s.send(); err != nil {
+					return err
+				}
+			}
+		}
+	}
+}
+
+func (s *session) waitReady(ctx context.Context, lines <-chan string, readErr <-chan error) error {
+	timeout := time.NewTimer(s.cfg.ReadyTimeout)
+	defer timeout.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return ctx.Err()
+		case err := <-readErr:
+			return err
+		case line := <-lines:
+			if s.handle(line) {
+				return nil
+			}
+		case <-timeout.C:
+			s.cfg.Log.Printf("pas de « # pret » après %s : émission quand même", s.cfg.ReadyTimeout)
+			return nil
+		}
+	}
+}
+
+func (s *session) send() error {
+	now := s.cfg.Now()
+	line := s.feed.Line(now)
+	if _, err := io.WriteString(s.ep.Port, line+"\n"); err != nil {
+		return err
+	}
+	s.lastSent = now
+	s.cfg.Monitor.update(func(st *Status) { st.LastLine, st.LastSentAt = line, now })
+	if s.cfg.Verbose {
+		s.cfg.Log.Printf("> %s", line)
+	}
+	return nil
+}
+
+// handle journalise une ligne reçue ; rend vrai pour l'annonce « # pret ».
+// Le Beacon n'envoie que des logs (lignes en « # ») : ils sont affichés,
+// jamais interprétés au-delà du démarrage. Le reste (messages de la ROM au
+// démarrage, écho du simulateur) n'est montré qu'en mode verbeux.
+func (s *session) handle(line string) bool {
+	switch {
+	case line == "# ok":
+		s.cfg.Monitor.update(func(st *Status) { st.Acks++ })
+		if s.cfg.Verbose {
+			s.cfg.Log.Printf("< %s", line)
+		}
+	case strings.HasPrefix(line, "# pret"):
+		s.cfg.Log.Printf("< %s", line)
+		s.cfg.Monitor.update(func(st *Status) { st.Board = line })
+		if !strings.Contains(line, "protocole 2") {
+			s.cfg.Log.Printf("attention : ce programme parle le protocole 2, le Beacon annonce autre chose")
+		}
+		return true
+	case strings.HasPrefix(line, "#"):
+		s.cfg.Log.Printf("< %s", line)
+		s.cfg.Monitor.update(func(st *Status) { st.LastLog = line })
+	case line != "" && s.cfg.Verbose:
+		s.cfg.Log.Printf("< (hors protocole) %s", line)
+	}
+	return false
+}
+
+// readLines découpe ce que la carte envoie en lignes, jusqu'à une erreur
+// (port fermé ou débranché).
+func readLines(r io.Reader, lines chan<- string, readErr chan<- error, done <-chan struct{}) {
+	reader := bufio.NewReader(r)
+	for {
+		line, err := reader.ReadString('\n')
+		if err != nil {
+			if errors.Is(err, io.EOF) {
+				err = errors.New("fin de flux")
+			}
+			readErr <- err // canal à une place : ne bloque jamais
+			return
+		}
+		select {
+		case lines <- strings.TrimRight(line, "\r\n"):
+		case <-done:
+			return
+		}
+	}
+}
+
+func sleep(ctx context.Context, d time.Duration) {
+	t := time.NewTimer(d)
+	defer t.Stop()
+	select {
+	case <-ctx.Done():
+	case <-t.C:
+	}
+}

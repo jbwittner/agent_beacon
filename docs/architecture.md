@@ -1,5 +1,8 @@
 # Architecture du firmware
 
+Ce document décrit le firmware du Beacon. Le programme du PC qui l'alimente
+(`host/`, en Go) a sa propre documentation : [hote.md](hote.md).
+
 ## Vue d'ensemble
 
 Le même code tourne sur trois cibles :
@@ -54,8 +57,11 @@ firmware/
 scenarios/                   scénarios rejouables, simulateur ou carte (captures, parcours)
 test/                        tests Unity de core/ (pio test -e test)
 tools/gen_fonts.sh           régénère ui/fonts/
-tools/beacon_send.py         joue le rôle de l'hôte : envoie un scénario à la carte
-docs/                        protocole, écran, décisions, architecture
+host/                        outils du PC en Go : docs/hote.md
+  cmd/beacon-host/             alimente le Beacon (protocole v2, API de test)
+  cmd/beacon-send/             rejoue un scénario sur la carte (./dev.sh send)
+  cmd/sim-port/                simulateur derrière un port série virtuel (./dev.sh sim-port)
+docs/                        protocole, écran, décisions, architecture, hôte
 ```
 
 ## Flux de données
@@ -160,6 +166,9 @@ Le modèle est prévu pour plusieurs fournisseurs (Copilot, #5) :
 | `./dev.sh shots` | régénère les captures de `docs/captures/` |
 | `./dev.sh build` | la carte compile |
 | `./dev.sh send scenarios/parcours.txt` | même parcours sur la vraie carte, en temps réel |
+| `./dev.sh host-test` | programme du PC : lecture des quotas, protocole, liaison, API ([hote.md](hote.md#tests)) |
+| `./dev.sh api-test` | collection Bruno contre un `beacon-host -test-api` lancé |
+| `./dev.sh sim-port` + `./dev.sh host -test-api` | chaîne complète PC → simulateur par un port série virtuel |
 
 Les scénarios (`scenarios/`) sont des fichiers texte : une ligne JSON par
 message, plus des commandes `@wait`, `@shot`, `@touch` et `@quit` (détail
@@ -184,6 +193,12 @@ message de démarrage `# pret (protocole 2, firmware xxxxxxxx)` doit porter la
 même empreinte que `./dev.sh version` (sinon : `./dev.sh upload`). Le
 simulateur, lui, annonce simplement `# pret (protocole 2)`.
 
-Le port est détecté (`/dev/cu.usbmodem*`) ; `--port` pour le forcer. Le
-moniteur série (`./dev.sh monitor`) et `send` ne peuvent pas ouvrir le port
-en même temps : `send` affiche lui-même les logs de la carte.
+Le port est détecté par son identifiant USB (Espressif, VID `303A`) ;
+`-port` pour le forcer, `-shot-pause 2s` pour changer la pause sur chaque
+`@shot`. Le moniteur série (`./dev.sh monitor`), `send` et `beacon-host` ne
+peuvent pas ouvrir le port en même temps : chacun affiche lui-même les logs de
+la carte.
+
+Sans carte, `./dev.sh sim-port` donne un port virtuel relié au simulateur :
+`./dev.sh send -port /dev/ttys… scenarios/parcours.txt` y rejoue le scénario
+en temps réel.

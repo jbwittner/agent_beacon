@@ -3,6 +3,7 @@
 Firmware pour l'écran rond **Waveshare ESP32-S3-Touch-LCD-2.1** (480 × 480,
 tactile). Il affiche les quotas Claude (fenêtres 5 h et 7 jours, part utilisée,
 temps avant reset), envoyés par l'ordinateur hôte sur le port série USB.
+Le programme de l'ordinateur, `beacon-host` (Go, dans `host/`), est inclus.
 
 <img src="docs/captures/03-quotas.png" width="280" alt="Vue des quotas Claude">
 
@@ -16,7 +17,8 @@ installer soi-même.
 | [PlatformIO](https://platformio.org/) Core (`pio`) | tout compiler | toutes | extension VS Code pioarduino, ou `brew install platformio` |
 | Outils en ligne de commande Xcode (`clang`) | compiler pour le Mac | `test`, `sim`, `scenario`, `shots` | `xcode-select --install` |
 | SDL2 (`sdl2-config`) | fenêtre et rendu du simulateur | `sim`, `scenario`, `shots` | `brew install sdl2` |
-| Node.js (`npx`) | régénérer les polices | `tools/gen_fonts.sh` | `brew install node` |
+| Node.js (`npx`) | régénérer les polices, rejouer la collection Bruno | `tools/gen_fonts.sh`, `api-test` | `brew install node` |
+| [Go](https://go.dev/) 1.27 ou plus | outils du PC (`beacon-host`, `beacon-send`, `sim-port`) | `host`, `send`, `sim-port`, `host-test`, `all` | `brew install go` |
 
 Si seule l'extension VS Code est installée, ajouter `pio` au `PATH` :
 
@@ -34,11 +36,17 @@ Le reste est **téléchargé automatiquement** au premier usage :
   (versions figées), Unity pour les tests, et la plateforme ESP32 pioarduino
   (Arduino-ESP32 3.x) avec sa chaîne de compilation — celle-ci suit la
   dernière version `stable`, elle n'est pas figée ;
-- par `npx`, à la régénération des polices : `lv_font_conv@1.5.2` (figée).
+- par `npx` : `lv_font_conv@1.5.2` à la régénération des polices, et
+  `@usebruno/cli@4.2.1` pour `./dev.sh api-test` (versions figées) ;
+- par Go, selon `host/go.mod` (versions figées, sommes dans `host/go.sum`) :
+  `go.bug.st/serial` (port série), `github.com/creack/pty` et
+  `golang.org/x/term` (port virtuel du simulateur), `golang.org/x/sys`.
 
-Déjà présents sans rien installer : pyserial, dans le Python de PlatformIO
-(`./dev.sh send`) ; `sips` (captures en PNG) et `shasum` (`./dev.sh version`),
-fournis avec macOS.
+Déjà présents sans rien installer : `sips` (captures en PNG) et `shasum`
+(`./dev.sh version`), fournis avec macOS.
+
+Les outils du PC (`beacon-host`, `beacon-send`, `sim-port`) sont tous en Go,
+dans `host/cmd/` ; le reste de l'outillage est en shell.
 
 ## Utilisation
 
@@ -52,7 +60,19 @@ fournis avec macOS.
 ./dev.sh help       # toutes les commandes
 ```
 
-Envoyer des quotas à la carte (ou au simulateur), une ligne JSON par message :
+Alimenter le Beacon depuis l'ordinateur (jusqu'à Ctrl-C ; détail dans
+[docs/hote.md](docs/hote.md)). La récupération réelle des quotas Claude
+arrive avec #14 ; d'ici là, des quotas d'essai s'injectent par l'API de test,
+fermée par défaut :
+
+```bash
+./dev.sh host -test-api    # API de test sur http://127.0.0.1:7341 (collection Bruno : host/bruno)
+./dev.sh api-test          # rejoue la collection Bruno contre ce beacon-host
+./dev.sh sim-port          # sans carte : simulateur derrière un port virtuel (puis host -port …)
+```
+
+Ou envoyer des messages à la main (`./dev.sh send`, ou le simulateur), une
+ligne JSON par message :
 
 ```json
 {"quota":{"provider":"claude","five_hour":{"used":0.62,"reset_in_s":5400},"seven_day":{"used":0.35,"reset_in_s":302400}}}
@@ -65,4 +85,5 @@ Envoyer des quotas à la carte (ou au simulateur), une ligne JSON par message :
 | [docs/protocole.md](docs/protocole.md) | protocole série v2 : contrat avec l'hôte |
 | [docs/ecran.md](docs/ecran.md) | chaque état de l'écran, avec captures |
 | [docs/architecture.md](docs/architecture.md) | organisation du code, règles, recettes de modification |
-| [docs/decisions.md](docs/decisions.md) | choix faits pour #12 et points à valider |
+| [docs/hote.md](docs/hote.md) | programme du PC `beacon-host` : lancement, API de test, émission, tests |
+| [docs/decisions.md](docs/decisions.md) | choix faits pour #12 et #13, points à valider |

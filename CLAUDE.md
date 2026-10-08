@@ -6,7 +6,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 Agent Beacon: firmware for a Waveshare ESP32-S3-Touch-LCD-2.1 (round 480×480 ST7701 RGB panel, CST820 touch, 8 MB OPI PSRAM, 16 MB flash). A host computer pushes Claude quota snapshots over USB serial; the board renders them with LVGL. Scope is currently **Claude quotas only** — no session alerts, no other tools/providers. Code comments, UI strings and docs are in French — keep that convention. Serial logs stay ASCII.
 
-Detailed docs live in `docs/` (French): `protocole.md` (serial contract, shared with the host side), `architecture.md` (layers, rules, how-to recipes), `ecran.md` (every screen state with simulator captures), `decisions.md` (choices awaiting product validation).
+Detailed docs live in `docs/` (French): `protocole.md` (serial contract, shared with the host side), `architecture.md` (layers, rules, how-to recipes), `ecran.md` (every screen state with simulator captures), `hote.md` (beacon-host, the PC program), `decisions.md` (choices awaiting product validation).
 
 ## Commands
 
@@ -19,14 +19,18 @@ PlatformIO project; `platformio.ini` at the repo root, sources under `firmware/`
 ./dev.sh sim              # SDL2 simulator window (env sim), JSON lines on stdin
 ./dev.sh scenario <file>  # replay a scenario headless (virtual clock), shots in .pio/captures/
 ./dev.sh shots            # regenerate docs/captures/*.png from scenarios/captures.txt
-./dev.sh send [file]      # play a scenario on the real board over USB (tools/beacon_send.py, pio's python+pyserial); no file = interactive
+./dev.sh send [file]      # play a scenario on the real board over USB (Go, host/cmd/beacon-send); no file = interactive
 ./dev.sh version          # sha256[:8] of last built ELF; must match "# pret (protocole 2, firmware xxxxxxxx)" from the board
+./dev.sh host -test-api   # build + run beacon-host (Go PC program, foreground, Ctrl-C); -test-api opens the local test API (closed by default), -port - for stdout
+./dev.sh api-test         # replay the Bruno collection host/bruno (npx @usebruno/cli) against a running `host -test-api`
+./dev.sh host-test        # go vet + go test of host/ (extra args go to go test, e.g. -race)
+./dev.sh sim-port         # simulator (--passif) behind a pty (Go, host/cmd/sim-port): prints a port path for `host -port` / `send -port`
 ./tools/gen_fonts.sh      # regenerate firmware/src/ui/fonts (needs npx + a prior pio run)
 ```
 
 Library versions are pinned on purpose (`lvgl@8.3.10`, `ArduinoJson@7.4.2`) — LVGL code is v8 API, don't use v9 calls.
 
-After any UI change: run `./dev.sh shots` and look at the PNGs; after any logic change: `./dev.sh test`. Validate with the simulator before the board.
+After any UI change: run `./dev.sh shots` and look at the PNGs; after any logic change: `./dev.sh test`; after any `host/` change: `./dev.sh host-test`. Validate with the simulator before the board.
 
 ## Architecture
 
@@ -37,7 +41,9 @@ Layers under `firmware/src/` (include paths are rooted there: `#include "core/pr
 - `app/` — glue: `app_feed(char)`, `app_tick()` (re-renders on `revision()` change or every second for countdowns). Platforms implement `platform_now_ms()` / `platform_send_line()` (`app/platform.h`).
 - `board/` — `main.cpp` (setup/loop) + `drivers/` = Waveshare `01_LVGL_Arduino` demo drivers, kept unchanged (moved, not edited; they include each other by bare filename).
 - `sim/` — `main_sim.cpp` (window mode, or `--headless` with virtual clock reading a scenario from stdin; `@wait/@shot/@touch/@quit` directives).
-- `scenarios/` (repo root) — scenario files shared by the simulator (`@shot` = capture) and the board via `tools/beacon_send.py` (`@shot` = pause, `@touch` ignored).
+- `scenarios/` (repo root) — scenario files shared by the simulator (`@shot` = capture) and the board via `beacon-send` (`@shot` = pause, `@touch` ignored).
+
+Host side (`host/`, Go module, own `go.mod`, Go ≥ 1.27). **All PC-side tools are Go (`host/cmd/beacon-host`, `beacon-send`, `sim-port`), shell otherwise — no Python.** `beacon-host` pushes protocol-v2 lines to the board. No real quota source until #14; with `-test-api` a loopback-only HTTP API (`PUT /v1/quota` → always `test: true`, `GET /v1/status`; Host header checked) feeds test snapshots; Bruno collection in `host/bruno/`. Without it, heartbeats only. Packages under `internal/`: `quota` (snapshot with absolute times + `ParseTest`), `api` (Store = feed.Source, handlers), `protocol` (snapshot → line; `reset_in_s` recomputed per send; older than `-max-age` 5 min → both windows `null`), `feed` (source+protocol, logs each change once), `link` (wait `# pret` ≤4 s, send every 10 s + immediately on change/stale/`# pret`, reopen every 2 s after unplug; tested with `net.Pipe`), `serialport` (detect VID 303A, DTR/RTS low, fallback without modem bits for ptys), `scenario` (scenario replay for beacon-send), `simport` (pty ↔ passive simulator bridge). Claude fetching is #14: plug a `feed.Source` in `main.go`. The PC pushes; the board never fetches (D19).
 
 Key rules (see `docs/decisions.md`): a `quota` message is a full snapshot (missing window → greyed "donnée absente", never 0 %); `reset_in_s` is relative and counted down locally; past reset → greyed; ring colour per window from the displayed (rounded) percent: ≥80 % yellow, ≥95 % red, else window colour (JB decision, `kWarningPercent`/`kCriticalPercent`); `test: true` → "données de test" badge; 30 s without a valid line → disconnected, quotas forgotten, nothing restored on reconnect.
 
