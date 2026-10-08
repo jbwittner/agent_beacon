@@ -75,6 +75,9 @@ const (
 	// NoCredentials : identifiants absents, illisibles ou dont l'accès est
 	// refusé (Claude Code, OpenCode pour Copilot).
 	NoCredentials Status = "no_credentials"
+	// Disabled : fournisseur désactivé dans la configuration ; aucune
+	// requête chez lui. Le Beacon le retire de la rotation.
+	Disabled Status = "disabled"
 )
 
 // UnavailableError : erreur de source qui bloque la lecture jusqu'à une

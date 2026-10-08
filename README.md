@@ -132,8 +132,12 @@ l'écran Copilot l'indique) :
 ./dev.sh install           # lancé à l'ouverture de session ; relancer pour mettre à jour
 ./dev.sh status            # état et dernières lignes de log
 ./dev.sh logs              # suit les logs
-./dev.sh uninstall         # retire le service
+./dev.sh uninstall         # retire le service (config.json reste)
 ```
+
+Réglages durables (intervalles, fournisseur à couper, notifications…) : le
+fichier `config.json` donné par `./dev.sh config`, puis `./dev.sh restart`.
+Détail dans [docs/hote.md](docs/hote.md#configuration).
 
 `upload`, `monitor`, `flash`, `send` et `host` mettent le service en pause le
 temps de leur usage : un seul programme peut ouvrir le port série.

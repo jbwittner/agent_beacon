@@ -27,6 +27,9 @@ constexpr const char *kCopilotRefused = "Accès Copilot refusé";
 constexpr const char *kReconnectOpenCode = "Reconnecte OpenCode";
 constexpr const char *kCopilotNotFound = "Copilot introuvable";
 constexpr const char *kConnectOpenCode = "Connecte-toi dans OpenCode";
+// Désactivé dans la configuration de l'hôte : normalement retiré de la
+// rotation ; affiché seulement si tous les fournisseurs le sont.
+constexpr const char *kDisabled = "Désactivé";
 constexpr const char *kUnavailable = "Quotas indisponibles";
 constexpr const char *kSeeHost = "Voir beacon-host sur le PC";
 constexpr const char *kUnknownValue = "--";
@@ -104,12 +107,38 @@ void format_count(uint32_t count, uint32_t limit, char *out, size_t size) {
   snprintf(out, size, "%s / %s", used, total);
 }
 
-Provider next_provider(Provider provider) {
-  return (Provider)(((size_t)provider + 1) % kProviderCount);
+bool provider_enabled(const BeaconState &state, Provider provider) {
+  const ProviderQuotas &q = state.quotas(provider);
+  return !(q.received && q.status == SourceStatus::Disabled);
 }
 
-Provider previous_provider(Provider provider) {
-  return (Provider)(((size_t)provider + kProviderCount - 1) % kProviderCount);
+namespace {
+
+// Premier fournisseur actif en partant de `provider` (exclu) dans le sens
+// `step` (1 : suivant, kProviderCount - 1 : précédent) ; `provider` si aucun
+// autre ne l'est.
+Provider step_provider(const BeaconState &state, Provider provider, size_t step) {
+  size_t index = (size_t)provider;
+  for (size_t i = 1; i < kProviderCount; i++) {
+    index = (index + step) % kProviderCount;
+    if (provider_enabled(state, (Provider)index)) return (Provider)index;
+  }
+  return provider;
+}
+
+}  // namespace
+
+Provider shown_provider(const BeaconState &state, Provider selected) {
+  if (provider_enabled(state, selected)) return selected;
+  return step_provider(state, selected, 1);
+}
+
+Provider next_provider(const BeaconState &state, Provider provider) {
+  return step_provider(state, provider, 1);
+}
+
+Provider previous_provider(const BeaconState &state, Provider provider) {
+  return step_provider(state, provider, kProviderCount - 1);
 }
 
 namespace {
@@ -142,6 +171,10 @@ bool unavailable_texts(Provider provider, SourceStatus status, const char *&titl
     case SourceStatus::NoCredentials:
       title = claude ? text::kNoCredentials : text::kCopilotNotFound;
       detail = claude ? text::kLogInClaudeCode : text::kConnectOpenCode;
+      return true;
+    case SourceStatus::Disabled:
+      title = text::kDisabled;
+      detail = text::kSeeHost;
       return true;
     case SourceStatus::Unavailable:
       break;
@@ -325,6 +358,8 @@ bool shown_notice(const BeaconState &state, uint32_t nowMs, ShownNotice &out) {
 }
 
 ScreenView build_view(const BeaconState &state, Provider selected, uint32_t nowMs) {
+  // Un fournisseur désactivé par l'hôte cède sa place au suivant actif.
+  selected = shown_provider(state, selected);
   ScreenView view;
   view.provider = selected;
   view.innerRing = selected == Provider::Claude;
@@ -360,9 +395,15 @@ ScreenView build_view(const BeaconState &state, Provider selected, uint32_t nowM
 
   // Liaison vivante : tout ce qui suit concerne le fournisseur choisi, même
   // si l'autre a déjà ses quotas. Un glissement passe à l'autre : les points
-  // le disent.
-  view.pages = kProviderCount;
-  view.page = (uint8_t)selected;
+  // le disent, un par fournisseur actif ; un seul actif : pas de points, le
+  // glissement ne fait rien.
+  uint8_t active = 0;
+  for (size_t i = 0; i < kProviderCount; i++) {
+    if (!provider_enabled(state, (Provider)i)) continue;
+    if (i == (size_t)selected) view.page = active;
+    active++;
+  }
+  if (active > 1) view.pages = active;
   copy(view.providerName, sizeof(view.providerName), provider_name(selected));
   build_agents(state.agents(selected), view.agents, sizeof(view.agents));
   const ProviderQuotas &q = state.quotas(selected);

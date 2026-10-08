@@ -43,6 +43,9 @@ type Counter struct {
 	Every     time.Duration      // zéro : DefaultEvery
 	Alive     func(pid int) bool // nil : processAlive
 	Log       *log.Logger        // erreurs de relevé, une fois chacune ; nil : aucun log
+	// Muted : sortes de notifications non transmises au Beacon (ni
+	// apparition ni levée), ni journalisées.
+	Muted map[Kind]bool
 
 	scanned bool
 	last    time.Time
@@ -136,6 +139,9 @@ const (
 // Une notification levée avant d'être partie ne part pas du tout.
 func (c *Counter) push(changes []change) {
 	for _, ch := range changes {
+		if c.Muted[ch.notice.kind] {
+			continue
+		}
 		c.logChange(ch)
 		if c.outbox == nil {
 			c.outbox = map[string]*outbox{}
@@ -220,6 +226,9 @@ func describeSession(o observation) string {
 	}
 	return o.project + " (" + o.session + ")"
 }
+
+// LastError : erreur du dernier relevé d'OpenCode ; vide : réussi.
+func (c *Counter) LastError() string { return c.lastErr }
 
 // Counts rend le dernier compte (zéro avant le premier Refresh).
 func (c *Counter) Counts() Counts { return c.counts }

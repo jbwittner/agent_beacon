@@ -1,0 +1,24 @@
+{
+  "port": "",
+  "ui_addr": "127.0.0.1:7342",
+  "test_api_addr": "127.0.0.1:7341",
+  "interval": "10m",
+  "copilot_interval": "2m",
+  "max_age": "24h",
+  "heartbeat": "10s",
+  "verbose": false,
+  "providers": {
+    "claude": true,
+    "copilot": true
+  },
+  "notifications": {
+    "permission": true,
+    "question": true,
+    "failed": true,
+    "done": true
+  },
+  "agents": {
+    "claude_code": true,
+    "opencode": true
+  }
+}

@@ -37,15 +37,24 @@ func (f *Feed) report(agents *int) Report {
 // écrit à chaque relecture (toutes les secondes, carte branchée ou non), le
 // tableau de bord les lit depuis une autre goroutine.
 type Latest struct {
-	mu      sync.Mutex
-	reports []Report
-	at      time.Time
+	mu        sync.Mutex
+	reports   []Report
+	at        time.Time
+	agentsErr string
 }
 
-func (l *Latest) set(reports []Report, at time.Time) {
+func (l *Latest) set(reports []Report, agentsErr string, at time.Time) {
 	l.mu.Lock()
 	defer l.mu.Unlock()
-	l.reports, l.at = reports, at
+	l.reports, l.agentsErr, l.at = reports, agentsErr, at
+}
+
+// AgentsError : erreur du dernier relevé des agents (service OpenCode
+// injoignable…) ; vide : relevé réussi ou pas de relevé.
+func (l *Latest) AgentsError() string {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return l.agentsErr
 }
 
 // Get rend les derniers Report (dans l'ordre du Group) et l'heure de la

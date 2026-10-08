@@ -13,11 +13,14 @@ Beacon par USB. Il :
 - compte les **agents en cours** sur le PC (sessions Claude Code et OpenCode
   qui travaillent) et pousse leurs **notifications** (autorisation demandée,
   question posée, tour terminé ou en échec), sans requête hors de la machine ;
+- lit ses réglages dans un fichier **[`config.json`](#configuration)**
+  facultatif ;
 - sert un **tableau de bord** local, qui montre dans le navigateur ce que le
-  Beacon affiche.
+  Beacon affiche, la santé de `beacon-host`, sa configuration et ses logs.
 
 Chaque fournisseur a sa source, sa planification et sa ligne : le Beacon les
-reçoit tous, et l'utilisateur passe de l'un à l'autre en touchant l'écran.
+reçoit tous, et l'utilisateur passe de l'un à l'autre d'un glissement sur
+l'écran.
 Pour les essais, une **API de test** locale, fermée par défaut, remplace les
 quotas réels par des quotas d'essai.
 
@@ -86,14 +89,16 @@ données ».
 ```bash
 ./dev.sh install              # compile, installe et lance le service
 ./dev.sh install -interval 2m # options passées à beacon-host (vérifiées avant d'installer)
+./dev.sh restart              # relance le service après une modification de config.json (vérifié avant)
 ./dev.sh status               # état (pid, dernier code de sortie) et dernières lignes de log
 ./dev.sh logs                 # suit les logs (Ctrl-C quitte la lecture, pas le service)
-./dev.sh uninstall            # arrête et retire le service ; les logs restent
+./dev.sh uninstall            # arrête et retire le service ; les logs et config.json restent
 ```
 
 **Mettre à jour** : `git pull && ./dev.sh install`. Le programme est recompilé,
-remplacé, et le service relancé. Les options ne sont pas gardées d'une
-installation à l'autre : les redonner.
+remplacé, et le service relancé. Les options de la ligne de commande ne sont
+pas gardées d'une installation à l'autre : mettre plutôt les réglages
+dans [`config.json`](#configuration), qui reste en place.
 
 | | |
 |---|---|
@@ -120,7 +125,7 @@ Au premier accès au trousseau, macOS peut demander l'autorisation pour
 ouverte, aucune mesure de Claude n'est faite (2 min au plus, puis nouvel
 essai).
 
-`install`, `uninstall`, `status` et `logs` ne fonctionnent que sur macOS pour
+`install`, `restart`, `uninstall`, `status` et `logs` ne fonctionnent que sur macOS pour
 l'instant : ailleurs, ils s'arrêtent sur une erreur. Lancer alors
 `./dev.sh host` à la main.
 
@@ -129,6 +134,7 @@ l'instant : ailleurs, ils s'arrêtent sur une erreur. Lancer alors
 | Option | Défaut | Sens |
 |---|---|---|
 | `-test-api` | fermée | ouvre l'API de test, **à la place** des quotas réels |
+| `-config <chemin>` | voir [Configuration](#configuration) | fichier de configuration ; donné ainsi, il doit exister |
 | `-test-api-addr <hôte:port>` | `127.0.0.1:7341` | adresse de l'API ; boucle locale obligatoire |
 | `-ui-addr <hôte:port>` | `127.0.0.1:7342` | adresse du [tableau de bord](#tableau-de-bord) ; boucle locale obligatoire ; `-ui-addr ""` le ferme |
 | `-interval <durée>` | `10m` | intervalle entre deux requêtes chez Anthropic (±10 %) ; au moins `1m` |
@@ -137,12 +143,61 @@ l'instant : ailleurs, ils s'arrêtent sur une erreur. Lancer alors
 | `-max-age <durée>` | `24h` | au-delà, la mesure n'est plus envoyée (fenêtres absentes) ; en deçà, elle part avec son âge ; doit dépasser `-interval` et `-copilot-interval` |
 | `-heartbeat <durée>` | `10s` | intervalle maximal entre deux émissions ; doit rester sous 30 s |
 | `-v` | | journalise chaque ligne envoyée et chaque `# ok` reçu |
-| `-check` | | vérifie les options et s'arrête (utilisé par `./dev.sh install`) |
+| `-check` | | vérifie les options et `config.json`, puis s'arrête (utilisé par `./dev.sh install`, `restart`, `config`) |
 
 Le port est détecté par son identifiant USB : le premier port Espressif
 (VID `303A`, celui de l'USB intégré de l'ESP32-S3). Si plusieurs cartes sont
 branchées, la première est prise et les autres sont signalées ; `-port` permet
 de choisir.
+
+Sauf `-test-api`, `-config` et `-check`, chaque option a sa clé dans
+`config.json` (ci-dessous) ; donnée sur la ligne de commande, l'option prime.
+
+### Configuration
+
+Les réglages durables vont dans un fichier `config.json`, **facultatif**, lu
+**au démarrage seulement** :
+
+| Système | Fichier |
+|---|---|
+| macOS | `~/Library/Application Support/agent-beacon/config.json` (dossier du service) |
+| Linux | `~/.config/agent-beacon/config.json` (`$XDG_CONFIG_HOME` s'il est défini) |
+
+```bash
+./dev.sh config               # chemin du fichier et vérification de son contenu
+./dev.sh restart              # le service relit le fichier (vérifié avant de relancer)
+```
+
+Chaque réglage part de sa valeur par défaut, puis du fichier, puis de
+l'option de la ligne de commande s'il y en a une. Le fichier peut ne donner
+que quelques clés :
+
+```json
+{
+  "interval": "15m",
+  "providers": { "copilot": false },
+  "notifications": { "done": false }
+}
+```
+
+| Clé | Défaut | Sens |
+|---|---|---|
+| `port`, `ui_addr`, `test_api_addr` | `""`, `127.0.0.1:7342`, `127.0.0.1:7341` | comme les [options](#options) `-port`, `-ui-addr`, `-test-api-addr` |
+| `interval`, `copilot_interval`, `max_age`, `heartbeat` | `"10m"`, `"2m"`, `"24h"`, `"10s"` | durées entre guillemets (`"90s"`, `"1h30m"`), comme les options du même nom |
+| `verbose` | `false` | comme `-v` |
+| `providers.claude`, `providers.copilot` | `true` | `false` : **aucune requête** chez ce fournisseur ; le Beacon le retire de la rotation (statut `disabled`, voir [protocole](protocole.md)), ses notifications restent montrées. Au moins un reste actif |
+| `notifications.permission`, `.question`, `.failed`, `.done` | `true` | `false` : cette sorte de notification n'est plus envoyée au Beacon (ni apparition, ni levée, ni son), ni journalisée |
+| `agents.claude_code`, `agents.opencode` | `true` | `false` : cet outil n'est plus suivi, ni pour la pastille des agents ni pour les notifications ; le service OpenCode n'est plus interrogé |
+
+L'exemple complet, toutes les clés à leur valeur par défaut, est dans
+`host/config.example.json`. Une **clé inconnue** ou une **valeur invalide**
+est refusée : `beacon-host` s'arrête en nommant la clé et sa provenance
+(« interval (config.json) 30s : au moins 1m0s »). `./dev.sh install` et
+`./dev.sh restart` vérifient le fichier avant de toucher au service : un
+fichier refusé le ferait redémarrer en boucle. Modifier le fichier pendant que
+le service tourne ne change rien avant `./dev.sh restart`.
+
+`./dev.sh uninstall` laisse le fichier en place.
 
 ## Quotas réels de Claude
 
@@ -522,7 +577,16 @@ Une page web locale montre ce que le Beacon affiche, sans la carte :
 - les écrans d'état du Beacon (« En attente de données », « En veille »…),
   avec en plus l'erreur de la dernière mesure (réseau, 429…), que le Beacon ne
   montre pas ;
-- l'état de la liaison : Beacon connecté (port, version du firmware) ou non.
+- l'état de la liaison : Beacon connecté (port, version du firmware) ou non ;
+- **Santé** : version de `beacon-host` (`git describe`, injectée par
+  `./dev.sh`) et heure de démarrage, source des quotas, liaison (dernière
+  ligne envoyée, accusés « # ok »), dernière mesure réussie et prochaine de
+  chaque fournisseur avec la dernière erreur, outils suivis pour les agents
+  (erreur du service OpenCode comprise), notifications transmises ou coupées ;
+- **Configuration** : le fichier lu et chaque réglage effectif avec sa
+  provenance (défaut, `config.json`, option) ; la page ne la modifie pas ;
+- **Journal** : les 200 dernières lignes de log, gardées en mémoire (pas lues
+  dans le fichier de log du service).
 
 Les notifications n'y figurent pas.
 
@@ -531,8 +595,8 @@ relit `GET /v1/state` toutes les 2 s ; textes, couleurs et remplissages y sont
 déjà calculés par `beacon-host` (`internal/dashboard`, testé), avec les mêmes
 règles que l'écran du Beacon : seuils 80 % / 95 % sur le pourcentage arrondi,
 mesure de plus de 20 min grisée, fenêtre absente ou reset atteint sans valeur.
-Thème clair ou sombre selon le système. Seulement l'état actuel : pas
-d'historique.
+Thème clair ou sombre selon le système. Une seule page, les sections les
+unes sous les autres. Seulement l'état actuel : pas d'historique.
 
 Si le port est déjà pris, `beacon-host` le journalise et continue sans tableau
 de bord : le Beacon reste alimenté.
@@ -540,7 +604,8 @@ de bord : le Beacon reste alimenté.
 Sécurité : comme l'API de test, boucle locale uniquement (adresse refusée
 sinon) et en-tête `Host` vérifié (403 sinon). Lecture seule : aucune requête
 ne change ce qu'envoie `beacon-host`. Aucun secret : seulement les valeurs
-envoyées au Beacon et les messages d'erreur déjà journalisés. La page ne
+envoyées au Beacon, les réglages et les logs, où ni jeton ni mot de passe
+n'apparaissent jamais. La page ne
 charge rien d'ailleurs (`Content-Security-Policy`) et place les données en
 texte, jamais en HTML.
 

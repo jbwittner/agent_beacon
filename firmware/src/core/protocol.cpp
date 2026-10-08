@@ -104,6 +104,7 @@ SourceStatus parse_status(JsonVariantConst json, Message &out) {
     if (strcmp(name, "token_expired") == 0) return SourceStatus::TokenExpired;
     if (strcmp(name, "auth_refused") == 0) return SourceStatus::AuthRefused;
     if (strcmp(name, "no_credentials") == 0) return SourceStatus::NoCredentials;
+    if (strcmp(name, "disabled") == 0) return SourceStatus::Disabled;
   }
   add_diagnostic(out, "quota.status inconnu");
   return SourceStatus::Unavailable;

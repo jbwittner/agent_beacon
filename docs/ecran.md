@@ -46,8 +46,9 @@ flowchart LR
 Un **glissement** horizontal (le doigt bouge d'au moins 50 px) change de
 fournisseur : vers la gauche le suivant, vers la droite le précédent (avec
 deux fournisseurs, les deux sens font de même). Seulement là où les **points
-de page** sont montrés, au-dessus du logo : un point par fournisseur, celui
-affiché en clair. Sur l'écran de démarrage, il le passe comme un appui ; sur
+de page** sont montrés, au-dessus du logo : un point par fournisseur actif,
+celui affiché en clair (un fournisseur désactivé par l'hôte n'en a pas, voir
+[Fournisseur désactivé](#fournisseur-désactivé)). Sur l'écran de démarrage, il le passe comme un appui ; sur
 un message de l'hôte, une notification ou « Déconnecté », il ne fait rien
 (rien n'est retiré par erreur). Dans le simulateur, glisser avec la souris
 bouton enfoncé.
@@ -114,6 +115,23 @@ cligne des yeux toutes les 2,5 s.
 | <img src="captures/18-copilot-seuil.png" width="240" alt="Copilot, seuil"> | **Seuil.** 87 % : anneau jaune ; rouge à partir de 95 %. En dépassement (autorisé par l'organisation), la valeur réelle est affichée (108 %, 324 / 300). |
 | <img src="captures/16-copilot-attente.png" width="240" alt="Copilot en attente"> | **En attente.** Claude a ses quotas, Copilot pas encore : l'écran de Copilot dit quand arrivera sa mesure. |
 | <img src="captures/19-copilot-introuvable.png" width="240" alt="Copilot introuvable"> | **Copilot introuvable.** Pas de jeton Copilot dans OpenCode sur le PC (`no_credentials`). Jeton refusé par GitHub, ou compte sans Copilot : « Accès Copilot refusé — Reconnecte OpenCode ». |
+
+### Fournisseur désactivé
+
+Un fournisseur désactivé dans la configuration de `beacon-host` (D52) arrive
+avec `status: "disabled"` (voir
+[protocole.md](protocole.md#quotas-illisibles--status)) : il n'a pas d'écran,
+il **sort de la rotation**. S'il était affiché, le suivant actif prend sa
+place ; avec un seul fournisseur actif, plus de points de page et le
+glissement ne fait rien. Ses notifications s'affichent toujours, avec son
+logo. Son prochain `quota` sans `status` le remet dans la rotation ; une perte
+de liaison aussi (tout est oublié, les deux sont actifs jusqu'aux prochaines
+lignes). Si l'hôte désactivait les deux (il le refuse), le fournisseur choisi
+afficherait « Désactivé — Voir beacon-host sur le PC ».
+
+| | |
+|---|---|
+| <img src="captures/28-copilot-desactive.png" width="240" alt="Copilot désactivé"> | **Copilot désactivé** alors qu'il était affiché : Claude prend sa place, seul, sans points de page. |
 
 ## Démarrage et liaison
 
@@ -250,4 +268,4 @@ notification). L'écran de démarrage utilise la même mise en page.
 
 | | |
 |---|---|
-| <img src="captures/28-message.png" width="240" alt="Message de l'hôte"> | **Écran de titre** d'une démonstration. |
+| <img src="captures/29-message.png" width="240" alt="Message de l'hôte"> | **Écran de titre** d'une démonstration. |

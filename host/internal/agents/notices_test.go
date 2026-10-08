@@ -478,3 +478,28 @@ func TestEventsBeyondALineWaitForTheNext(t *testing.T) {
 		t.Errorf("seconde ligne : %d apparues", len(added))
 	}
 }
+
+func TestMutedKindsAreNeitherSentNorLifted(t *testing.T) {
+	c, dir := newCounter(t)
+	c.Muted = map[Kind]bool{Done: true}
+	write(t, dir, "10.json", claudeSession(10, "busy", "", t0))
+	refresh(c, t0)
+	// Fin du tour coupée : rien ne part.
+	write(t, dir, "10.json", claudeSession(10, "idle", "", step(1)))
+	refresh(c, step(1))
+	if first(c, quota.Claude) != nil || c.pending() {
+		t.Fatalf("fin coupée transmise : %+v", first(c, quota.Claude))
+	}
+	// Une autorisation, elle, part toujours…
+	write(t, dir, "10.json", claudeSession(10, "waiting", "permission prompt", step(2)))
+	refresh(c, step(2))
+	if n := first(c, quota.Claude); n == nil || n.Kind != protocol.NoticePermission {
+		t.Fatalf("autorisation : %+v", n)
+	}
+	// … et sa levée aussi ; la fin qui suit reste coupée.
+	write(t, dir, "10.json", claudeSession(10, "idle", "", step(3)))
+	refresh(c, step(3))
+	if n := first(c, quota.Claude); n != nil {
+		t.Errorf("après réponse : %+v", n)
+	}
+}

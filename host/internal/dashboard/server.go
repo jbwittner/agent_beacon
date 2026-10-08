@@ -1,12 +1,14 @@
 // Package dashboard sert le tableau de bord de beacon-host : une page web
 // locale qui montre ce que le Beacon affiche (quotas de chaque fournisseur,
-// agents en cours) et l'état de la liaison, sans la carte.
+// agents en cours) et l'état de la liaison, sans la carte ; plus la santé de
+// beacon-host, sa configuration effective et ses derniers logs.
 //
 //	GET /           la page (intégrée au programme)
 //	GET /v1/state   la page à afficher maintenant, textes compris (Page)
 //
 // Lecture seule, boucle locale uniquement, aucun secret : seulement les
-// valeurs déjà envoyées au Beacon.
+// valeurs déjà envoyées au Beacon, les réglages et les logs (qui ne portent
+// jamais de jeton).
 package dashboard
 
 import (
@@ -18,11 +20,8 @@ import (
 	"forgejo.wittner.tech/jbwittner/agent_beacon/host/internal/api"
 	"forgejo.wittner.tech/jbwittner/agent_beacon/host/internal/feed"
 	"forgejo.wittner.tech/jbwittner/agent_beacon/host/internal/link"
+	"forgejo.wittner.tech/jbwittner/agent_beacon/host/internal/logtail"
 )
-
-// DefaultAddr : adresse d'écoute par défaut, locale uniquement (l'API de
-// test est sur 7341).
-const DefaultAddr = "127.0.0.1:7342"
 
 //go:embed index.html
 var indexHTML []byte
@@ -37,6 +36,8 @@ type Server struct {
 	Latest  *feed.Latest
 	Monitor *link.Monitor
 	Now     func() time.Time
+	Info    *HostInfo     // facultatif : sections « Santé » et « Configuration »
+	Logs    *logtail.Tail // facultatif : section « Journal »
 }
 
 // Handler rend le routeur HTTP du tableau de bord.
@@ -58,7 +59,15 @@ func (s *Server) index(w http.ResponseWriter, _ *http.Request) {
 
 func (s *Server) state(w http.ResponseWriter, _ *http.Request) {
 	reports, _ := s.Latest.Get()
-	page := Build(reports, s.Monitor.Status(), s.Now())
+	status, now := s.Monitor.Status(), s.Now()
+	page := Build(reports, status, now)
+	if s.Info != nil {
+		page.Health = buildHealth(*s.Info, reports, status, s.Latest.AgentsError(), now)
+		page.Config = buildConfig(*s.Info)
+	}
+	if s.Logs != nil {
+		page.Logs = s.Logs.Lines()
+	}
 	header := w.Header()
 	header.Set("Content-Type", "application/json; charset=utf-8")
 	header.Set("Cache-Control", "no-store")

@@ -38,6 +38,9 @@ const (
 type Page struct {
 	Link      LinkView       `json:"link"`
 	Providers []ProviderView `json:"providers"`
+	Health    []HealthRow    `json:"health"`
+	Config    ConfigView     `json:"config"`
+	Logs      []string       `json:"logs"` // de la plus ancienne à la plus récente
 }
 
 // LinkView : la liaison avec le Beacon.
@@ -80,7 +83,7 @@ type WindowView struct {
 // Build calcule la page à `now`. Les heures sont écrites dans le fuseau de
 // `now`.
 func Build(reports []feed.Report, status link.Status, now time.Time) Page {
-	page := Page{Link: buildLink(status), Providers: []ProviderView{}}
+	page := Page{Link: buildLink(status), Providers: []ProviderView{}, Health: []HealthRow{}, Logs: []string{}}
 	for _, r := range reports {
 		page.Providers = append(page.Providers, buildProvider(r, now))
 	}
@@ -109,7 +112,9 @@ func buildProvider(r feed.Report, now time.Time) ProviderView {
 	}
 	if r.Status != "" {
 		view.Status = statusTexts(r.Provider, r.Status)
-		view.Error = r.Error
+		if r.Status != quota.Disabled {
+			view.Error = r.Error
+		}
 		return view
 	}
 
@@ -157,6 +162,8 @@ func providerName(provider string) string {
 func statusTexts(provider string, status quota.Status) *StatusView {
 	claude := provider == quota.Claude
 	switch {
+	case status == quota.Disabled:
+		return &StatusView{"Désactivé", "Réactiver dans config.json"}
 	case status == quota.TokenExpired && claude:
 		return &StatusView{"En veille", "Ouvre Claude Code"}
 	case status == quota.AuthRefused && claude:

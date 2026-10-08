@@ -38,6 +38,9 @@ enum class SourceStatus : uint8_t {
   TokenExpired,   // jeton expiré (Claude Code) : « En veille »
   AuthRefused,    // le fournisseur (Anthropic, GitHub) refuse le jeton
   NoCredentials,  // identifiants introuvables sur le PC
+  // Fournisseur désactivé dans la configuration de l'hôte (D52) : retiré de
+  // la rotation des fournisseurs, sans écran propre.
+  Disabled,
   Unavailable,    // autre motif, inconnu de ce firmware
 };
 

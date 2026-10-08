@@ -73,7 +73,9 @@ void on_swipe(bool forward) {
   if (gSplash) {
     gSplash = false;  // comme un appui : passe l'écran de démarrage
   } else if (build_view(gState, gSelected, platform_now_ms()).pages > 1) {
-    gSelected = forward ? next_provider(gSelected) : previous_provider(gSelected);
+    // Depuis le fournisseur affiché : le choisi peut être désactivé.
+    const Provider shown = shown_provider(gState, gSelected);
+    gSelected = forward ? next_provider(gState, shown) : previous_provider(gState, shown);
   }
   render_now();
 }

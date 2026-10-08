@@ -310,10 +310,11 @@ void test_format_count() {
 }
 
 void test_swipe_alternates_providers() {
-  TEST_ASSERT_EQUAL(Provider::Copilot, next_provider(Provider::Claude));
-  TEST_ASSERT_EQUAL(Provider::Claude, next_provider(Provider::Copilot));
-  TEST_ASSERT_EQUAL(Provider::Copilot, previous_provider(Provider::Claude));
-  TEST_ASSERT_EQUAL(Provider::Claude, previous_provider(Provider::Copilot));
+  const BeaconState s;
+  TEST_ASSERT_EQUAL(Provider::Copilot, next_provider(s, Provider::Claude));
+  TEST_ASSERT_EQUAL(Provider::Claude, next_provider(s, Provider::Copilot));
+  TEST_ASSERT_EQUAL(Provider::Copilot, previous_provider(s, Provider::Claude));
+  TEST_ASSERT_EQUAL(Provider::Claude, previous_provider(s, Provider::Copilot));
 }
 
 void test_copilot_shows_one_ring_with_counts() {
@@ -781,6 +782,113 @@ void test_no_page_dots_elsewhere() {
   TEST_ASSERT_EQUAL_UINT8(0, build_splash_view("v1.2.0").pages);
 }
 
+// --- Fournisseur désactivé par l'hôte (D52) ------------------------------------
+
+static Message disabled_message(Provider provider) {
+  Message m = status_message(SourceStatus::Disabled);
+  m.quota.provider = provider;
+  return m;
+}
+
+void test_disabled_provider_leaves_rotation() {
+  BeaconState s;
+  s.on_message(quota_message(), 0);
+  s.on_message(disabled_message(Provider::Copilot), 0);
+  TEST_ASSERT_TRUE(provider_enabled(s, Provider::Claude));
+  TEST_ASSERT_FALSE(provider_enabled(s, Provider::Copilot));
+  // Seul actif : Claude, sans points de page ; le glissement n'a nulle part
+  // où aller.
+  const ScreenView v = build_view(s, Provider::Claude, 0);
+  TEST_ASSERT_EQUAL(Screen::Quotas, v.screen);
+  TEST_ASSERT_EQUAL_UINT8(0, v.pages);
+  TEST_ASSERT_EQUAL(Provider::Claude, next_provider(s, Provider::Claude));
+  TEST_ASSERT_EQUAL(Provider::Claude, previous_provider(s, Provider::Claude));
+}
+
+void test_disabled_selected_provider_gives_way() {
+  // Copilot choisi (glissement, `show`) puis désactivé : Claude s'affiche.
+  BeaconState s;
+  s.on_message(quota_message(), 0);
+  s.on_message(disabled_message(Provider::Copilot), 0);
+  TEST_ASSERT_EQUAL(Provider::Claude, shown_provider(s, Provider::Copilot));
+  ScreenView v = build_view(s, Provider::Copilot, 0);
+  TEST_ASSERT_EQUAL(Provider::Claude, v.provider);
+  TEST_ASSERT_EQUAL(Screen::Quotas, v.screen);
+  TEST_ASSERT_EQUAL_STRING("Claude", v.providerName);
+  TEST_ASSERT_TRUE(v.innerRing);
+
+  // Claude désactivé, Copilot actif : Copilot, même choisi Claude.
+  BeaconState t;
+  t.on_message(disabled_message(Provider::Claude), 0);
+  v = build_view(t, Provider::Claude, 0);
+  TEST_ASSERT_EQUAL(Provider::Copilot, v.provider);
+  TEST_ASSERT_EQUAL_STRING("Copilot", v.providerName);
+  TEST_ASSERT_EQUAL(Screen::Status, v.screen);  // pas encore de quotas
+  TEST_ASSERT_EQUAL_STRING("En attente de données", v.statusTitle);
+  TEST_ASSERT_EQUAL_UINT8(0, v.pages);
+}
+
+void test_reenabled_provider_comes_back() {
+  BeaconState s;
+  s.on_message(disabled_message(Provider::Copilot), 0);
+  TEST_ASSERT_EQUAL_UINT8(0, build_view(s, Provider::Claude, 0).pages);
+  // Réactivé : son prochain `quota` sans `status` le remet dans la rotation.
+  s.on_message(copilot_message(), 1000);
+  ScreenView v = build_view(s, Provider::Copilot, 1000);
+  TEST_ASSERT_EQUAL(Screen::Monthly, v.screen);
+  TEST_ASSERT_EQUAL_UINT8(kProviderCount, v.pages);
+  TEST_ASSERT_EQUAL_UINT8(1, v.page);
+}
+
+void test_page_counts_only_enabled_providers() {
+  // Claude désactivé : Copilot seul, rang 0, sans points.
+  BeaconState s;
+  s.on_message(disabled_message(Provider::Claude), 0);
+  s.on_message(copilot_message(), 0);
+  const ScreenView v = build_view(s, Provider::Copilot, 0);
+  TEST_ASSERT_EQUAL(Screen::Monthly, v.screen);
+  TEST_ASSERT_EQUAL_UINT8(0, v.pages);
+  TEST_ASSERT_EQUAL_UINT8(0, v.page);
+}
+
+void test_all_disabled_shows_selected_as_disabled() {
+  // L'hôte refuse cette configuration ; si elle arrive quand même, l'écran le
+  // dit plutôt que de montrer des quotas qui n'existent pas.
+  BeaconState s;
+  s.on_message(disabled_message(Provider::Claude), 0);
+  s.on_message(disabled_message(Provider::Copilot), 0);
+  TEST_ASSERT_EQUAL(Provider::Copilot, shown_provider(s, Provider::Copilot));
+  const ScreenView v = build_view(s, Provider::Copilot, 0);
+  TEST_ASSERT_EQUAL(Provider::Copilot, v.provider);
+  TEST_ASSERT_EQUAL(Screen::Status, v.screen);
+  TEST_ASSERT_EQUAL_STRING("Désactivé", v.statusTitle);
+  TEST_ASSERT_EQUAL_STRING("Voir beacon-host sur le PC", v.statusDetail);
+  TEST_ASSERT_EQUAL_UINT8(0, v.pages);
+}
+
+void test_disabled_is_forgotten_on_link_loss() {
+  BeaconState s;
+  s.on_message(disabled_message(Provider::Copilot), 0);
+  TEST_ASSERT_TRUE(s.tick(kLinkTimeoutMs + 1));
+  TEST_ASSERT_TRUE(provider_enabled(s, Provider::Copilot));
+  // Reprise : les deux en attente, avec leurs points, jusqu'au prochain statut.
+  s.on_message(Message(), kLinkTimeoutMs + 2);
+  const ScreenView v = build_view(s, Provider::Copilot, kLinkTimeoutMs + 2);
+  TEST_ASSERT_EQUAL(Provider::Copilot, v.provider);
+  TEST_ASSERT_EQUAL_UINT8(kProviderCount, v.pages);
+}
+
+void test_disabled_provider_notifications_still_show() {
+  BeaconState s;
+  s.on_message(quota_message(), 0);
+  s.on_message(disabled_message(Provider::Copilot), 0);
+  s.on_message(notice_line(Provider::Copilot, NoticeKind::Question, 1, 0), 0);
+  const ScreenView v = build_view(s, Provider::Claude, 0);
+  TEST_ASSERT_EQUAL(Screen::Notification, v.screen);
+  TEST_ASSERT_EQUAL(Provider::Copilot, v.provider);
+  TEST_ASSERT_EQUAL_STRING("Copilot", v.providerName);
+}
+
 int main() {
   UNITY_BEGIN();
   RUN_TEST(test_format_duration);
@@ -828,6 +936,13 @@ int main() {
   RUN_TEST(test_splash_shows_name_and_version);
   RUN_TEST(test_page_dots_on_provider_screens);
   RUN_TEST(test_no_page_dots_elsewhere);
+  RUN_TEST(test_disabled_provider_leaves_rotation);
+  RUN_TEST(test_disabled_selected_provider_gives_way);
+  RUN_TEST(test_reenabled_provider_comes_back);
+  RUN_TEST(test_page_counts_only_enabled_providers);
+  RUN_TEST(test_all_disabled_shows_selected_as_disabled);
+  RUN_TEST(test_disabled_is_forgotten_on_link_loss);
+  RUN_TEST(test_disabled_provider_notifications_still_show);
   RUN_TEST(test_notification_shows_its_provider);
   RUN_TEST(test_notification_priority);
   RUN_TEST(test_notification_more_counts_the_next_ones);

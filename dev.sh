@@ -19,6 +19,14 @@ SERVICE_LOG_DIR="$HOME/Library/Logs/agent-beacon"
 SERVICE_LOG="$SERVICE_LOG_DIR/beacon-host.log"
 SERVICE_DOMAIN="gui/$(id -u)"
 
+# Configuration de beacon-host (lue au démarrage) : même dossier que le service
+# sous macOS (os.UserConfigDir), ~/.config ailleurs.
+if [ "$(uname -s)" = Darwin ]; then
+  CONFIG_FILE="$SERVICE_DIR/config.json"
+else
+  CONFIG_FILE="${XDG_CONFIG_HOME:-$HOME/.config}/agent-beacon/config.json"
+fi
+
 usage() {
   cat <<'EOF'
 Usage : ./dev.sh <commande> [arguments...]
@@ -41,10 +49,12 @@ Usage : ./dev.sh <commande> [arguments...]
   install [options]  installe beacon-host comme service (macOS seulement) : lancé à l'ouverture de
                      session, relancé s'il plante ; relancer pour mettre à jour. Les options
                      sont passées à beacon-host (ex. -interval 2m)
-  uninstall          arrête et retire le service (les logs restent)
+  restart            relance le service (après une modification de config.json), vérifiée avant
+  config             chemin de config.json de beacon-host et vérification de son contenu
+  uninstall          arrête et retire le service (les logs et config.json restent)
   status             état du service et dernières lignes de log
   logs               suit les logs du service (Ctrl-C pour quitter)
-                     install, uninstall, status et logs : erreur hors macOS
+                     install, restart, uninstall, status et logs : erreur hors macOS
   api-test           rejoue la collection Bruno (host/bruno) contre un host lancé avec -test-api
   sim-port           simulateur derrière un port série virtuel, pour essayer host sans carte
   all                compile la carte, le simulateur et beacon-host, puis lance tous les tests
@@ -75,7 +85,10 @@ need_go() {
 build_go() {
   need_go
   mkdir -p "$GO_BIN"
-  (cd host && go build -o "../$GO_BIN/$1" "./cmd/$1")
+  # Version du dépôt dans le programme (logs, tableau de bord).
+  local version
+  version="$(git describe --tags --always --dirty 2>/dev/null || echo inconnue)"
+  (cd host && go build -ldflags "-X main.version=$version" -o "../$GO_BIN/$1" "./cmd/$1")
 }
 
 # Convertit les .bmp d'un dossier en .png (sips est fourni avec macOS).
@@ -222,9 +235,28 @@ service_install() {
 service_uninstall() {
   need_macos
   service_stop
-  rm -f "$SERVICE_PLIST"
-  rm -rf "$SERVICE_DIR"
-  echo "Service beacon-host retiré. Logs gardés : $SERVICE_LOG_DIR"
+  rm -f "$SERVICE_PLIST" "$SERVICE_BIN"
+  rmdir "$SERVICE_DIR" 2>/dev/null || true  # gardé s'il contient config.json
+  echo "Service beacon-host retiré. Gardés : logs ($SERVICE_LOG_DIR)$( [ -f "$CONFIG_FILE" ] && echo ", $CONFIG_FILE")"
+}
+
+# Relance le service avec ses options d'installation, après avoir vérifié
+# config.json : un fichier refusé le ferait redémarrer en boucle.
+service_restart() {
+  need_macos
+  [ -f "$SERVICE_PLIST" ] || { echo "Service non installé (./dev.sh install)" >&2; exit 1; }
+  local args=() n i
+  n="$(plutil -extract ProgramArguments raw -o - "$SERVICE_PLIST")"
+  for ((i = 1; i < n; i++)); do
+    args+=("$(plutil -extract "ProgramArguments.$i" raw -o - "$SERVICE_PLIST")")
+  done
+  "$SERVICE_BIN" -check ${args[@]+"${args[@]}"}
+  if service_loaded; then
+    launchctl kickstart -k "$SERVICE_DOMAIN/$SERVICE_LABEL"
+  else
+    service_start
+  fi
+  echo "Service beacon-host relancé (config : $CONFIG_FILE)."
 }
 
 service_status() {
@@ -290,8 +322,18 @@ case "$cmd" in
     open http://127.0.0.1:7342/ 2>/dev/null || xdg-open http://127.0.0.1:7342/
     ;;
   install)   service_install "$@" ;;
+  restart)   service_restart ;;
   uninstall) service_uninstall ;;
   status)    service_status ;;
+  config)
+    build_go beacon-host
+    echo "$CONFIG_FILE"
+    if [ -f "$CONFIG_FILE" ]; then
+      "$GO_BIN/beacon-host" -check && echo "valide (appliqué au prochain démarrage : ./dev.sh restart)"
+    else
+      echo "absent : valeurs par défaut (exemple : host/config.example.json, voir docs/hote.md)"
+    fi
+    ;;
   logs)
     need_macos
     [ -f "$SERVICE_LOG" ] || { echo "Pas encore de log : $SERVICE_LOG" >&2; exit 1; }

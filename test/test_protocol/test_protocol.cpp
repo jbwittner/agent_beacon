@@ -189,6 +189,7 @@ void test_known_statuses() {
       {"{\"quota\":{\"provider\":\"claude\",\"status\":\"token_expired\",\"five_hour\":null,\"seven_day\":null}}", SourceStatus::TokenExpired},
       {"{\"quota\":{\"provider\":\"claude\",\"status\":\"auth_refused\"}}", SourceStatus::AuthRefused},
       {"{\"quota\":{\"provider\":\"claude\",\"status\":\"no_credentials\"}}", SourceStatus::NoCredentials},
+      {"{\"quota\":{\"provider\":\"copilot\",\"status\":\"disabled\",\"month\":null}}", SourceStatus::Disabled},
   };
   for (const auto &c : cases) {
     Message m;

@@ -176,8 +176,17 @@
 @wait 200
 @shot docs/captures/27-notif-masquee.bmp
 
+// --- Fournisseur désactivé ---
+// Copilot désactivé dans la configuration de beacon-host (`status: "disabled"`) :
+// retiré de la rotation. Copilot était affiché : Claude prend sa place, seul,
+// sans points de page ; un glissement ne fait rien.
+{"quota":{"provider":"copilot","test":false,"status":"disabled","month":null},"agents":0}
+@swipe left
+@wait 200
+@shot docs/captures/28-copilot-desactive.bmp
+
 // --- Message de l'hôte ---
 // Écran plein, avant tout le reste : titre et fin d'un scénario, démonstration.
 {"message":{"title":"Agent Beacon","text":"Démonstration : quotas Claude et Copilot, agents en cours et leurs notifications"}}
 @wait 200
-@shot docs/captures/28-message.bmp
+@shot docs/captures/29-message.bmp

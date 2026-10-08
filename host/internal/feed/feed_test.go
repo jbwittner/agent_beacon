@@ -321,3 +321,17 @@ func TestGroupPublishesReports(t *testing.T) {
 		t.Errorf("Copilot : %+v", p)
 	}
 }
+
+func TestDisabledProviderSendsItsStatus(t *testing.T) {
+	var logs bytes.Buffer
+	f := New(Disabled{}, quota.Copilot, "Copilot", 5*time.Minute, log.New(&logs, "", 0))
+	f.Refresh(t0)
+	line := f.Line(t0)
+	if !strings.Contains(line, `"status":"disabled"`) || !strings.Contains(line, `"provider":"copilot"`) {
+		t.Errorf("ligne : %s", line)
+	}
+	f.Refresh(t0.Add(time.Second))
+	if n := strings.Count(logs.String(), "\n"); n != 2 || !strings.Contains(logs.String(), "retire de la rotation") {
+		t.Errorf("logs, une fois chacun :\n%s", logs.String())
+	}
+}

@@ -116,8 +116,9 @@ Règles :
 ### Quotas illisibles : `status`
 
 Quand l'hôte ne peut pas lire les quotas d'un fournisseur tant que
-l'utilisateur n'a pas agi (jeton expiré, refusé ou introuvable), il envoie un
-message `quota` avec `status` et les fenêtres du fournisseur à `null` :
+l'utilisateur n'a pas agi (jeton expiré, refusé ou introuvable), ou ne les
+mesure pas (fournisseur désactivé), il envoie un message `quota` avec
+`status` et les fenêtres du fournisseur à `null` :
 
 ```json
 {"quota":{"provider":"claude","test":false,"status":"token_expired","five_hour":null,"seven_day":null}}
@@ -129,7 +130,17 @@ message `quota` avec `status` et les fenêtres du fournisseur à `null` :
 | `token_expired` | jeton de Claude Code expiré ; Claude Code le renouvellera à sa prochaine utilisation | « En veille — Ouvre Claude Code » | (non émis) générique |
 | `auth_refused` | le fournisseur refuse le jeton, même relu (Anthropic : 401 ou 403 ; GitHub : 401, 403 ou 404 sans accès Copilot) | « Accès Claude refusé — Reconnecte Claude Code » | « Accès Copilot refusé — Reconnecte OpenCode » |
 | `no_credentials` | identifiants absents ou illisibles (Claude Code ; jeton Copilot d'OpenCode) | « Claude Code introuvable — Connecte-toi à Claude Code » | « Copilot introuvable — Connecte-toi dans OpenCode » |
+| `disabled` | fournisseur désactivé dans la configuration de `beacon-host` (D52) : rien n'est mesuré | aucun écran : retiré de la rotation (voir ci-dessous) | idem |
 | autre valeur | motif ajouté par un hôte plus récent | « Quotas indisponibles — Voir beacon-host sur le PC » | idem |
+
+`disabled` n'est pas un blocage à résoudre : le Beacon **retire le
+fournisseur de la rotation**. S'il était affiché, le suivant actif prend sa
+place ; avec un seul fournisseur actif, ni points de page ni glissement. La
+ligne porte toujours `agents`, `notif` et `notif_clear` du fournisseur, et
+ses notifications s'affichent normalement. L'hôte ne désactive jamais tous
+les fournisseurs ; si c'était le cas, le fournisseur choisi afficherait
+« Désactivé — Voir beacon-host sur le PC ». Un firmware antérieur affiche
+l'état générique « Quotas indisponibles ».
 
 Comme tout message `quota`, il remplace l'instantané du fournisseur : les
 anciennes valeurs ne reviennent pas. Le prochain `quota` sans `status`
@@ -358,7 +369,8 @@ schéma vaut pour le fournisseur affiché : Claude peut avoir ses quotas
 pendant que Copilot attend encore les siens.
 
 Le Beacon affiche un fournisseur à la fois ; un glissement sur l'écran passe
-à l'autre. Hors « Déconnecté » et message de l'hôte, l'écran décrit le
+à l'autre (un fournisseur `disabled` est sauté). Hors « Déconnecté » et
+message de l'hôte, l'écran décrit le
 fournisseur affiché, ou celui de la notification. Par ordre de priorité :
 
 | Écran | Condition | Ce qui s'affiche |
@@ -367,7 +379,7 @@ fournisseur affiché, ou celui de la notification. Par ordre de priorité :
 | Message | un `message` reçu, ni retiré ni touché | le message, devant les notifications (voir `message`) |
 | Notification | la file des notifications poussées (`notif`) n'est pas vide | la plus prioritaire, à la place des quotas (voir `notif`) |
 | En attente de données | aucun `quota` du fournisseur affiché depuis la (re)connexion | « En attente de données » — « Mesure dans … » si son dernier battement annonce `next_in_s`, sinon « Liaison USB active » |
-| Quotas illisibles | dernier `quota` du fournisseur affiché reçu avec un `status` | état dédié (voir `status`) |
+| Quotas illisibles | dernier `quota` du fournisseur affiché reçu avec un `status` (sauf `disabled` : jamais affiché, le suivant actif l'est) | état dédié (voir `status`) |
 | Quotas | au moins un `quota` du fournisseur affiché depuis la (re)connexion | quotas |
 
 À la perte de liaison, le Beacon **oublie** les quotas de tous les

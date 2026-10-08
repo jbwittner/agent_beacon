@@ -138,6 +138,10 @@ func (f *Feed) logState(state protocol.State, now time.Time) {
 		age := f.src.Current().Age(now).Round(time.Second)
 		f.log.Printf("%s : mesure périmée (%s, limite %s), fenêtres envoyées absentes", f.name, age, f.maxAge)
 	case protocol.Unavailable:
+		if f.blocked == quota.Disabled {
+			f.log.Printf("%s : statut « disabled » transmis, le Beacon le retire de la rotation", f.name)
+			return
+		}
 		f.log.Printf("%s : quotas illisibles (%s), état dédié transmis au Beacon", f.name, f.blocked)
 	}
 }
@@ -213,7 +217,11 @@ func (g Group) Refresh(now time.Time) bool {
 		for i, f := range g.Feeds {
 			reports[i] = f.report(g.busy(f.provider))
 		}
-		g.Latest.set(reports, now)
+		agentsErr := ""
+		if e, ok := g.Agents.(interface{ LastError() string }); ok {
+			agentsErr = e.LastError()
+		}
+		g.Latest.set(reports, agentsErr, now)
 	}
 	return changed
 }

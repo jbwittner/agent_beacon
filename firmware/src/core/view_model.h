@@ -101,26 +101,38 @@ struct ScreenView {
   // `provider`.
   bool bothLogos = false;
 
-  // Points de page en haut de l'écran : un par fournisseur, celui de
-  // `page` allumé. Montrés quand un glissement change de fournisseur (écrans
-  // propres au fournisseur choisi) ; 0 : cachés, le glissement est ignoré.
+  // Points de page en haut de l'écran : un par fournisseur actif, celui de
+  // `page` (rang parmi les actifs) allumé. Montrés quand un glissement change
+  // de fournisseur (écrans propres au fournisseur choisi, au moins deux
+  // actifs) ; 0 : cachés, le glissement est ignoré.
   uint8_t pages = 0;
   uint8_t page = 0;
 };
 
 // Construit la vue du fournisseur choisi par l'utilisateur (`selected`,
-// changé en glissant). `nowMs` sert aux comptes à rebours. Une notification
-// non masquée passe avant : elle porte l'identité de son fournisseur.
+// changé en glissant), ou du suivant actif si l'hôte l'a désactivé (voir
+// shown_provider). `nowMs` sert aux comptes à rebours. Une notification non
+// masquée passe avant : elle porte l'identité de son fournisseur.
 ScreenView build_view(const BeaconState &state, Provider selected, uint32_t nowMs);
 
 // Écran de démarrage : nom de l'application et `version` (tag git), sur
 // l'écran des messages de l'hôte (Screen::Message).
 ScreenView build_splash_view(const char *version);
 
-// Fournisseurs voisins, pour le glissement : vers la gauche le suivant
-// (Claude → Copilot → Claude), vers la droite le précédent.
-Provider next_provider(Provider provider);
-Provider previous_provider(Provider provider);
+// Faux si le dernier `quota` du fournisseur porte `status: "disabled"`
+// (désactivé dans la configuration de l'hôte, D52). Avant toute ligne et
+// après une perte de liaison, tous sont actifs.
+bool provider_enabled(const BeaconState &state, Provider provider);
+
+// Fournisseur dont les écrans s'affichent : `selected` s'il est actif, sinon
+// le suivant actif ; `selected` si aucun ne l'est (l'hôte ne l'envoie pas).
+Provider shown_provider(const BeaconState &state, Provider selected);
+
+// Fournisseurs actifs voisins de `provider`, pour le glissement : vers la
+// gauche le suivant (Claude → Copilot → Claude), vers la droite le
+// précédent. Les désactivés sont sautés ; `provider` s'il est le seul actif.
+Provider next_provider(const BeaconState &state, Provider provider);
+Provider previous_provider(const BeaconState &state, Provider provider);
 
 // Notification affichée : son fournisseur et son numéro.
 struct ShownNotice {
