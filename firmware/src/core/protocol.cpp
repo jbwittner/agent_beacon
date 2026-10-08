@@ -68,6 +68,22 @@ bool parse_provider(const char *name, Provider &out) {
   return false;
 }
 
+// Durée facultative (age_s, next_in_s) : absente, elle reste inconnue ;
+// invalide (négative, pas un nombre, au-delà de 30 jours), elle est ignorée
+// avec un avertissement. Jamais de valeur par défaut.
+void parse_seconds(JsonVariantConst json, const char *key, bool &known, uint32_t &value, Message &out) {
+  if (json.isNull()) return;
+  double seconds = json.as<double>();
+  if (json.is<double>() && seconds >= 0.0 && seconds <= kMaxResetInS) {
+    known = true;
+    value = (uint32_t)seconds;
+    return;
+  }
+  char problem[48];
+  snprintf(problem, sizeof(problem), "quota.%s invalide", key);
+  add_diagnostic(out, problem);
+}
+
 // `status` absent : quotas lus. Valeur inconnue de ce firmware (hôte plus
 // récent) : état « indisponible » générique, plutôt que des fenêtres vides
 // sans explication.
@@ -145,6 +161,8 @@ void parse_quota(JsonVariantConst json, Message &out) {
   }
 
   out.quota.status = parse_status(json["status"], out);
+  parse_seconds(json["age_s"], "age_s", out.quota.ageKnown, out.quota.ageS, out);
+  parse_seconds(json["next_in_s"], "next_in_s", out.quota.nextKnown, out.quota.nextInS, out);
   out.quota.fiveHour = parse_window(json["five_hour"], "five_hour", out);
   out.quota.sevenDay = parse_window(json["seven_day"], "seven_day", out);
   out.hasQuota = true;

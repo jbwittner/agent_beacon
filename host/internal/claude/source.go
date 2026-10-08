@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"math/rand/v2"
 	"slices"
 	"sync"
 	"time"
@@ -12,14 +13,21 @@ import (
 )
 
 const (
-	// DefaultInterval : une mesure par minute, premier essai demandé par #14
-	// (pas un SLA).
-	DefaultInterval = time.Minute
+	// DefaultInterval : une mesure toutes les 10 min. L'endpoint renvoie des 429
+	// persistants quand on l'interroge chaque minute (problème connu chez
+	// Claude Code) ; ces pourcentages bougent lentement.
+	DefaultInterval = 10 * time.Minute
 	// TokenMargin : un jeton qui expire dans moins de 60 s fait relire le
 	// stockage de Claude Code avant l'appel (décision JB).
 	TokenMargin = 60 * time.Second
-	// MaxBackoff borne l'attente après un 429 sans Retry-After.
-	MaxBackoff = 10 * time.Minute
+	// MaxBackoff borne l'attente après des 429 sans Retry-After.
+	MaxBackoff = 30 * time.Minute
+	// CredentialRecheck : tant que le jeton est expiré ou introuvable, le
+	// stockage est relu à ce rythme (sans requête) pour reprendre vite après
+	// son renouvellement par Claude Code.
+	CredentialRecheck = time.Minute
+	// schedulerTick : fréquence à laquelle Run compare l'heure à l'échéance.
+	schedulerTick = 5 * time.Second
 )
 
 // ErrTokenExpired : le jeton relu est expiré. Claude Code le renouvellera à
@@ -47,6 +55,11 @@ type Source struct {
 	Client   Fetcher
 	Interval time.Duration
 	Now      func() time.Time
+	// StatePath : fichier où garder l'échéance, le backoff et la dernière
+	// mesure entre deux lancements ("" : rien n'est gardé).
+	StatePath string
+	// Jitter remplace le ±10 % (tests).
+	Jitter func(time.Duration) time.Duration
 
 	// Utilisés par la seule goroutine de mesure.
 	creds    Credentials // jeton en mémoire seulement
@@ -59,63 +72,46 @@ type Source struct {
 	warnings     []string
 	lastWarnings []string
 	err          error
+	next         time.Time // prochaine mesure prévue, heure murale
+	saveErr      string
 }
 
-// Run mesure tout de suite, puis à chaque intervalle, et dès le réveil de
-// l'ordinateur, jusqu'à l'annulation de ctx.
+// Run planifie les mesures jusqu'à l'annulation de ctx. L'échéance est en
+// heure murale et comparée toutes les 5 s : après une veille de l'ordinateur
+// (pendant laquelle les minuteurs de Go s'arrêtent), une mesure due part dans
+// les 5 s du réveil, sans requête en trop si elle n'est pas due. L'état gardé
+// sur disque (StatePath) fait respecter l'échéance après un redémarrage.
 func (s *Source) Run(ctx context.Context) {
-	check := time.NewTicker(wakeCheck)
-	defer check.Stop()
+	s.loadState()
+	tick := time.NewTicker(schedulerTick)
+	defer tick.Stop()
 	for {
-		next := time.NewTimer(s.Poll(ctx))
-		more := waitNext(ctx, next.C, check.C)
-		next.Stop()
-		if !more {
-			return
+		if !s.Now().Round(0).Before(s.NextAt()) {
+			s.Poll(ctx)
 		}
-	}
-}
-
-const (
-	// wakeCheck : fréquence à laquelle Run regarde si l'ordinateur sort de veille.
-	wakeCheck = 5 * time.Second
-	// wakeGap : avance de l'heure murale sur l'horloge monotone au-delà de
-	// laquelle l'ordinateur est considéré comme sorti de veille.
-	wakeGap = 30 * time.Second
-)
-
-// waitNext attend la prochaine mesure. Les minuteurs de Go suivent l'horloge
-// monotone, arrêtée pendant la veille : sans ce contrôle, la mesure d'avant
-// la veille resterait la dernière jusqu'à la fin de l'intervalle, compté en
-// temps éveillé. Faux si ctx est annulé.
-func waitNext(ctx context.Context, next, check <-chan time.Time) bool {
-	last := time.Now()
-	for {
 		select {
 		case <-ctx.Done():
-			return false
-		case <-next:
-			return true
-		case <-check:
-			now := time.Now()
-			if slept(now.Round(0).Sub(last.Round(0)), now.Sub(last)) {
-				return true
-			}
-			last = now
+			return
+		case <-tick.C:
 		}
 	}
 }
 
-// slept dit si l'ordinateur a dormi entre deux relevés : l'heure murale a
-// avancé nettement plus que l'horloge monotone. Un recalage NTP vers l'avant
-// peut aussi le déclencher : une mesure en plus, sans conséquence.
-func slept(wall, monotonic time.Duration) bool {
-	return wall-monotonic > wakeGap
+// NextAt rend l'heure de la prochaine mesure prévue (zéro : tout de suite).
+func (s *Source) NextAt() time.Time {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.next
 }
 
-// Poll fait une mesure et rend l'attente avant la suivante.
+// Poll fait une mesure, planifie la suivante et rend l'attente choisie :
+//   - après une requête : l'intervalle, ±10 % ;
+//   - après des 429 : Retry-After s'il est non nul, sinon un backoff doublé
+//     à chaque fois, de 2 × l'intervalle jusqu'à MaxBackoff, ±10 % ;
+//   - sans requête (jeton expiré ou introuvable) : CredentialRecheck. Le
+//     stockage est relu, Anthropic n'est pas appelé.
 func (s *Source) Poll(ctx context.Context) time.Duration {
-	snap, warnings, err := s.measure(ctx)
+	snap, warnings, requested, err := s.measure(ctx)
 
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -126,25 +122,40 @@ func (s *Source) Poll(ctx context.Context) time.Duration {
 	}
 	s.err = err
 
+	var wait time.Duration
 	var limited *RateLimitError
 	switch {
 	case errors.As(err, &limited):
 		s.backoff = s.nextBackoff(limited.RetryAfter)
-		s.err = fmt.Errorf("%w ; prochaine mesure dans %s", err, s.backoff)
-		return s.backoff
-	case err != nil:
+		wait = s.jitter(s.backoff)
+		s.err = fmt.Errorf("%w ; prochaine mesure dans %s", err, wait.Round(time.Second))
+	case !requested:
+		wait = CredentialRecheck
+	default:
 		s.backoff = 0
-		return s.interval()
+		wait = s.jitter(s.interval())
 	}
-	s.backoff = 0
-	if !sameValues(s.current, snap) {
-		s.changed = true
+	if err == nil {
+		if !sameValues(s.current, snap) {
+			s.changed = true
+		}
+		s.current = snap
 	}
-	s.current = snap
-	return s.interval()
+	s.next = s.Now().Round(0).Add(wait)
+	s.saveState()
+	return wait
 }
 
-// nextBackoff : Retry-After s'il est donné, sinon le double de l'attente
+// jitter : ±10 %, pour ne pas toujours interroger à la même seconde.
+func (s *Source) jitter(d time.Duration) time.Duration {
+	if s.Jitter != nil {
+		return s.Jitter(d)
+	}
+	return time.Duration(float64(d) * (0.9 + 0.2*rand.Float64()))
+}
+
+// nextBackoff : Retry-After s'il est donné (une valeur nulle, fréquente sur cet
+// endpoint, ne veut rien dire et est ignorée), sinon le double de l'attente
 // précédente, jamais moins que l'intervalle ni plus que MaxBackoff.
 func (s *Source) nextBackoff(retryAfter time.Duration) time.Duration {
 	if retryAfter > 0 {
@@ -160,42 +171,40 @@ func (s *Source) nextBackoff(retryAfter time.Duration) time.Duration {
 // stockage si le jeton manque ou expire dans moins de TokenMargin, pas de
 // requête avec un jeton expiré, et après un 401 une seule relecture suivie
 // d'un seul nouvel essai.
-func (s *Source) measure(ctx context.Context) (*quota.Snapshot, []string, error) {
-	var warnings []string
+func (s *Source) measure(ctx context.Context) (snap *quota.Snapshot, warnings []string, requested bool, err error) {
 	now := s.Now()
 	if !s.hasCreds || !s.creds.ExpiresAt.IsZero() && s.creds.ExpiresAt.Sub(now) < TokenMargin {
 		w, err := s.reload(ctx, now)
 		warnings = append(warnings, w...)
 		if err != nil {
-			return nil, warnings, err
+			return nil, warnings, false, err
 		}
 	}
 
+	requested = true
 	body, err := s.Client.Fetch(ctx, s.creds.AccessToken)
 	if errors.Is(err, ErrUnauthorized) {
 		w, reloadErr := s.reload(ctx, s.Now())
 		warnings = append(warnings, w...)
 		if reloadErr != nil {
-			return nil, warnings, reloadErr
+			return nil, warnings, requested, reloadErr
 		}
 		body, err = s.Client.Fetch(ctx, s.creds.AccessToken)
 		if errors.Is(err, ErrUnauthorized) {
-			return nil, warnings, &quota.UnavailableError{Status: quota.AuthRefused, Err: ErrAuthRefused}
-		}
-		if err != nil {
-			return nil, warnings, err
+			return nil, warnings, requested, &quota.UnavailableError{Status: quota.AuthRefused, Err: ErrAuthRefused}
 		}
 	}
 	if errors.Is(err, ErrForbidden) {
-		return nil, warnings, &quota.UnavailableError{Status: quota.AuthRefused, Err: err}
+		return nil, warnings, requested, &quota.UnavailableError{Status: quota.AuthRefused, Err: err}
 	}
 	if err != nil {
-		return nil, warnings, err
+		return nil, warnings, requested, err
 	}
 
-	// Daté de la réponse réussie, pas de la retransmission.
-	snap, w, err := ParseUsage(body, s.Now())
-	return snap, append(warnings, w...), err
+	// Daté de la réponse réussie, pas de la retransmission. Heure murale :
+	// l'âge doit compter le temps passé en veille.
+	snap, w, err := ParseUsage(body, s.Now().Round(0))
+	return snap, append(warnings, w...), requested, err
 }
 
 // reload relit le stockage de Claude Code. Un jeton relu déjà expiré rend

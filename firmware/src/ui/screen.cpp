@@ -19,7 +19,9 @@ constexpr int kFiveHourResetY = 6;
 constexpr int kSevenDayValueY = 50;
 constexpr int kSevenDayCaptionY = 82;
 constexpr int kSevenDayResetY = 108;
-constexpr int kTestBadgeY = 146;
+constexpr int kRefreshY = 140;    // minuteur de la prochaine mesure, âge
+constexpr int kTestBadgeY = 146;          // seul en bas d'écran
+constexpr int kTestBadgeBelowRefreshY = 170;  // sous le minuteur : le disque y fait ~185 px de large
 constexpr int kStatusY = 20;           // centre du bloc titre + détail
 constexpr int kStatusTextWidth = 300;  // le titre passe à la ligne au-delà
 constexpr int kStatusGap = 16;
@@ -146,6 +148,8 @@ void BeaconScreen::build_quota_view(lv_obj_t *parent) {
   sevenDay_.caption = make_label(quotaView_, &beacon_font_20, theme::kSevenDay, kSevenDayCaptionY);
   sevenDay_.reset = make_label(quotaView_, &beacon_font_20, theme::kMuted, kSevenDayResetY);
 
+  refresh_ = make_label(quotaView_, &beacon_font_20, theme::kMuted, kRefreshY);
+
   testBadge_ = make_label(quotaView_, &beacon_font_20, theme::kTestBadgeText, kTestBadgeY);
   lv_label_set_text(testBadge_, "données de test");
   lv_obj_set_style_bg_color(testBadge_, lv_color_hex(theme::kTestBadge), 0);
@@ -188,6 +192,13 @@ void BeaconScreen::render(const ScreenView &view) {
     render_window(fiveHour_, view.fiveHour);
     render_window(sevenDay_, view.sevenDay);
     set_visible(testBadge_, view.testBadge);
+    set_text(refresh_, view.refresh);
+    // Le bandeau descend sous la ligne du bas quand elle est affichée.
+    const bool belowRefresh = view.refresh[0] != '\0';
+    if (belowRefresh != testBadgeLowered_) {
+      lv_obj_align(testBadge_, LV_ALIGN_CENTER, 0, belowRefresh ? kTestBadgeBelowRefreshY : kTestBadgeY);
+      testBadgeLowered_ = belowRefresh;
+    }
   } else {
     set_text(statusTitle_, view.statusTitle);
     set_text(statusDetail_, view.statusDetail);
@@ -204,13 +215,15 @@ uint32_t BeaconScreen::arc_color(const WindowWidgets &widgets, Tone tone) {
     case Tone::Normal: return widgets.color;
     case Tone::Warning: return theme::kWarning;
     case Tone::Critical: return theme::kCritical;
+    case Tone::Stale:
     case Tone::Unavailable: return theme::kUnavailable;
   }
   return theme::kUnavailable;
 }
 
 void BeaconScreen::render_window(WindowWidgets &widgets, const WindowView &view) {
-  const bool available = view.tone != Tone::Unavailable;
+  // Mesure ancienne : valeur et arc gardés, mais tout en gris.
+  const bool available = view.tone != Tone::Unavailable && view.tone != Tone::Stale;
   lv_arc_set_value(widgets.arc, view.arcPercent);  // ne redessine que si la valeur change
   set_arc_color(widgets.arc, arc_color(widgets, view.tone));
 

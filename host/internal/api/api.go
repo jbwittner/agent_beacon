@@ -54,6 +54,9 @@ func (s *Store) Refresh(time.Time) (bool, []string, error) {
 	return changed, nil, nil
 }
 
+// NextAt : l'API de test ne prévoit pas de mesure.
+func (s *Store) NextAt() time.Time { return time.Time{} }
+
 // Current rend le dernier instantané déposé, ou nil.
 func (s *Store) Current() *quota.Snapshot {
 	s.mu.Lock()
@@ -106,7 +109,7 @@ func (s *Server) putQuota(w http.ResponseWriter, r *http.Request) {
 	for _, warning := range warnings {
 		s.Log.Printf("API : %s", warning)
 	}
-	line, state, _ := protocol.Message(snap, now, s.MaxAge)
+	line, state, _ := protocol.Message(snap, now, s.MaxAge, time.Time{})
 	if warnings == nil {
 		warnings = []string{}
 	}
@@ -130,7 +133,7 @@ type QuotaStatus struct {
 func (s *Server) status(w http.ResponseWriter, _ *http.Request) {
 	now := s.Now()
 	snap := s.Store.Current()
-	line, state, _ := protocol.Message(snap, now, s.MaxAge)
+	line, state, _ := protocol.Message(snap, now, s.MaxAge, time.Time{})
 	out := StatusResponse{
 		Link:  s.Monitor.Status(),
 		Quota: QuotaStatus{State: stateCode(state), Snapshot: snap, NextLine: line},

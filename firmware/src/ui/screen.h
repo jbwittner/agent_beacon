@@ -45,7 +45,9 @@ class BeaconScreen {
   lv_obj_t *quotaView_ = nullptr;
   WindowWidgets fiveHour_ = {};
   WindowWidgets sevenDay_ = {};
+  lv_obj_t *refresh_ = nullptr;  // bas d'écran : minuteur, âge
   lv_obj_t *testBadge_ = nullptr;
+  bool testBadgeLowered_ = false;  // bandeau placé sous la ligne du bas
 
   lv_obj_t *statusView_ = nullptr;
   lv_obj_t *statusTitle_ = nullptr;

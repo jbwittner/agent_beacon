@@ -25,6 +25,11 @@ void BeaconState::on_message(const Message &message, uint32_t nowMs) {
     q.received = true;
     q.isTest = message.quota.isTest;
     q.status = message.quota.status;
+    q.ageKnown = message.quota.ageKnown;
+    q.ageS = message.quota.ageS;
+    q.nextKnown = message.quota.nextKnown;
+    q.nextInS = message.quota.nextInS;
+    q.receivedAtMs = nowMs;
     q.fiveHour = {message.quota.fiveHour, nowMs};
     q.sevenDay = {message.quota.sevenDay, nowMs};
     revision_++;

@@ -47,7 +47,7 @@ func TestPutQuotaGoesToTheStoreAsTestData(t *testing.T) {
 	if err := json.Unmarshal([]byte(body), &resp); err != nil {
 		t.Fatal(err)
 	}
-	want := `{"quota":{"provider":"claude","test":true,"five_hour":{"used":0.62,"reset_in_s":5400},"seven_day":null}}`
+	want := `{"quota":{"provider":"claude","test":true,"age_s":0,"five_hour":{"used":0.62,"reset_in_s":5400},"seven_day":null}}`
 	if resp.Line != want || resp.State != "fresh" || len(resp.Warnings) != 0 {
 		t.Errorf("réponse %+v, ligne attendue %s", resp, want)
 	}

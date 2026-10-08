@@ -21,11 +21,17 @@ enum class Tone : uint8_t {
   Normal,       // sous kWarningPercent : couleur propre à la fenêtre
   Warning,      // de kWarningPercent à kCriticalPercent exclu : cercle jaune
   Critical,     // à partir de kCriticalPercent : cercle rouge
+  Stale,        // mesure plus vieille que kStaleAfterS : valeur gardée, grisée
   Unavailable,  // donnée absente ou périmée : grisée, jamais une valeur
 };
 
 constexpr int kWarningPercent = 80;
 constexpr int kCriticalPercent = 95;
+
+// Au-delà, une mesure est montrée grisée avec son âge plutôt que retirée :
+// ces pourcentages bougent lentement, une valeur de 20 min reste utile. Deux
+// mesures prévues (10 min chacune) ont alors manqué.
+constexpr uint32_t kStaleAfterS = 20 * 60;
 
 struct WindowView {
   Tone tone = Tone::Unavailable;
@@ -50,6 +56,9 @@ struct ScreenView {
   // Screen::Quotas
   char providerName[16] = {};
   bool testBadge = false;  // les données affichées sont des fixtures
+  // Bas d'écran : minuteur de la prochaine mesure, et âge d'une mesure
+  // ancienne. Vide : rien à afficher (pas d'information de l'hôte).
+  char refresh[kViewTextSize] = {};
   WindowView fiveHour;
   WindowView sevenDay;
 

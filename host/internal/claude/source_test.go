@@ -3,6 +3,8 @@ package claude
 import (
 	"context"
 	"errors"
+	"os"
+	"path/filepath"
 	"slices"
 	"testing"
 	"time"
@@ -51,8 +53,10 @@ const okBody = `{"five_hour":{"utilization":3.0,"resets_at":"2026-10-08T15:00:00
 
 func newSource(store *fakeStore, fetcher *fakeFetcher) (*Source, *clock) {
 	c := &clock{now: t0}
-	return &Source{Store: store, Client: fetcher, Interval: time.Minute, Now: c.Now}, c
+	return &Source{Store: store, Client: fetcher, Interval: time.Minute, Now: c.Now, Jitter: noJitter}, c
 }
+
+func noJitter(d time.Duration) time.Duration { return d }
 
 func valid(token string) Credentials {
 	return Credentials{AccessToken: token, ExpiresAt: t0.Add(8 * time.Hour)}
@@ -138,6 +142,9 @@ func TestExpiredTokenMakesNoRequest(t *testing.T) {
 	_, _, err := src.Refresh(t0)
 	if !errors.Is(err, ErrTokenExpired) || status(err) != quota.TokenExpired {
 		t.Fatalf("ErrTokenExpired attendu : %v", err)
+	}
+	if next := src.NextAt(); !next.Equal(t0.Add(CredentialRecheck)) {
+		t.Errorf("stockage relu à %v, attendu dans CredentialRecheck", next)
 	}
 	if len(fetcher.tokens) != 0 {
 		t.Errorf("requête faite avec un jeton expiré")
@@ -278,10 +285,10 @@ func TestRateLimitBackoff(t *testing.T) {
 	src, _ := newSource(store, fetcher)
 
 	var waits []time.Duration
-	for range 5 {
+	for range 6 {
 		waits = append(waits, src.Poll(context.Background()))
 	}
-	want := []time.Duration{2 * time.Minute, 4 * time.Minute, 8 * time.Minute, 10 * time.Minute, 10 * time.Minute}
+	want := []time.Duration{2 * time.Minute, 4 * time.Minute, 8 * time.Minute, 16 * time.Minute, 30 * time.Minute, 30 * time.Minute}
 	if !slices.Equal(waits, want) {
 		t.Errorf("attentes %v, attendu %v", waits, want)
 	}
@@ -289,8 +296,8 @@ func TestRateLimitBackoff(t *testing.T) {
 		t.Errorf("429 : erreur ordinaire attendue : %v", err)
 	}
 
-	limited.RetryAfter = 30 * time.Minute
-	if wait := src.Poll(context.Background()); wait != 30*time.Minute {
+	limited.RetryAfter = 45 * time.Minute
+	if wait := src.Poll(context.Background()); wait != 45*time.Minute {
 		t.Errorf("Retry-After ignoré : %s", wait)
 	}
 	limited.RetryAfter = 5 * time.Second
@@ -369,45 +376,91 @@ func TestRunStopsOnCancel(t *testing.T) {
 	}
 }
 
-func TestSleptComparesWallAndMonotonic(t *testing.T) {
-	cases := []struct {
-		name            string
-		wall, monotonic time.Duration
-		want            bool
-	}{
-		{"éveillé", 5 * time.Second, 5 * time.Second, false},
-		{"petit recalage", 25 * time.Second, 5 * time.Second, false},
-		{"veille de 2 h", 2*time.Hour + 5*time.Second, 5 * time.Second, true},
-		{"horloge reculée", -time.Minute, 5 * time.Second, false},
+func TestPollSchedulesNextMeasure(t *testing.T) {
+	src, clk := newSource(&fakeStore{creds: valid("a")}, &fakeFetcher{replies: []reply{{body: okBody}}})
+	if !src.NextAt().IsZero() {
+		t.Error("au démarrage, mesure immédiate attendue")
 	}
-	for _, c := range cases {
-		if got := slept(c.wall, c.monotonic); got != c.want {
-			t.Errorf("%s : %v, attendu %v", c.name, got, c.want)
+	src.Poll(context.Background())
+	if next := src.NextAt(); !next.Equal(clk.now.Add(time.Minute)) {
+		t.Errorf("prochaine mesure %v, attendu dans l'intervalle", next)
+	}
+}
+
+func TestDefaultJitterStaysWithin10Percent(t *testing.T) {
+	src := &Source{}
+	for range 1000 {
+		if d := src.jitter(10 * time.Minute); d < 9*time.Minute || d > 11*time.Minute {
+			t.Fatalf("jitter hors de ±10 %% : %s", d)
 		}
 	}
 }
 
-func TestWaitNext(t *testing.T) {
-	next, check := make(chan time.Time, 1), make(chan time.Time, 1)
+func TestStateSurvivesRestart(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "agent-beacon", "claude-state.json")
+	first, clk := newSource(&fakeStore{creds: valid("a")}, &fakeFetcher{replies: []reply{{err: &RateLimitError{}}}})
+	first.StatePath = path
+	first.Poll(context.Background()) // 429 : backoff
+	first.Client = &fakeFetcher{replies: []reply{{body: okBody}}}
+	first.Poll(context.Background()) // succès : mesure gardée
+	first.Client = &fakeFetcher{replies: []reply{{err: &RateLimitError{}}}}
+	first.Poll(context.Background()) // 429 de nouveau : backoff gardé, mesure aussi
+
+	fetcher := &fakeFetcher{replies: []reply{{body: okBody}}}
+	again := &Source{Store: &fakeStore{creds: valid("a")}, Client: fetcher, Interval: time.Minute,
+		Now: clk.Now, Jitter: noJitter, StatePath: path}
+	again.loadState()
+	if !again.NextAt().Equal(first.NextAt()) || again.backoff != first.backoff {
+		t.Errorf("échéance %v / backoff %s, attendu %v / %s", again.NextAt(), again.backoff, first.NextAt(), first.backoff)
+	}
+	changed, _, _ := again.Refresh(clk.now)
+	snap := again.Current()
+	if !changed || snap == nil || snap.FiveHour.Used != 0.03 || !snap.AcquiredAt.Equal(t0) {
+		t.Errorf("dernière mesure non reprise : changed=%v %+v", changed, snap)
+	}
+
+	// Avant l'échéance, un redémarrage ne fait aucune requête.
 	ctx, cancel := context.WithCancel(context.Background())
-	defer cancel()
-
-	result := make(chan bool, 1)
-	go func() { result <- waitNext(ctx, next, check) }()
-	check <- time.Now() // contrôle sans veille : on continue d'attendre
-	select {
-	case <-result:
-		t.Fatal("mesure avancée sans veille")
-	case <-time.After(50 * time.Millisecond):
-	}
-	next <- time.Now()
-	if !<-result {
-		t.Error("l'échéance doit lancer la mesure")
-	}
-
-	go func() { result <- waitNext(ctx, next, check) }()
+	done := make(chan struct{})
+	go func() { again.Run(ctx); close(done) }()
+	time.Sleep(50 * time.Millisecond)
 	cancel()
-	if <-result {
-		t.Error("annulation : Run doit s'arrêter")
+	<-done
+	if len(fetcher.tokens) != 0 {
+		t.Errorf("%d requête(s) avant l'échéance gardée", len(fetcher.tokens))
+	}
+}
+
+func TestDueAfterRestartMeasuresAtOnce(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "claude-state.json")
+	os.WriteFile(path, []byte(`{"next_at":"2026-10-08T11:00:00Z","backoff_s":0}`), 0o600) // passée
+	fetcher := &fakeFetcher{replies: []reply{{body: okBody}}}
+	src, _ := newSource(&fakeStore{creds: valid("a")}, fetcher)
+	src.StatePath = path
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan struct{})
+	go func() { src.Run(ctx); close(done) }()
+	time.Sleep(50 * time.Millisecond)
+	cancel()
+	<-done
+	if len(fetcher.tokens) != 1 {
+		t.Errorf("%d requête(s), attendu une mesure immédiate", len(fetcher.tokens))
+	}
+}
+
+func TestUnreadableStateAndFixturesAreIgnored(t *testing.T) {
+	dir := t.TempDir()
+	corrupt := filepath.Join(dir, "corrompu.json")
+	os.WriteFile(corrupt, []byte("{"), 0o600)
+	src, _ := newSource(&fakeStore{}, &fakeFetcher{})
+	src.StatePath = corrupt
+	src.loadState()
+	if _, warnings, _ := src.Refresh(t0); len(warnings) != 1 || !src.NextAt().IsZero() {
+		t.Errorf("état illisible : avertissement et mesure immédiate attendus (%v)", warnings)
+	}
+
+	// Une donnée de test n'est jamais écrite : rien à reprendre.
+	if toSaved(&quota.Snapshot{Provider: "claude", Test: true}) != nil {
+		t.Error("une donnée de test ne doit jamais être gardée comme mesure réelle")
 	}
 }

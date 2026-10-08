@@ -18,7 +18,7 @@ quotas réels par des quotas d'essai.
 ```
                        ┌───────────────────── beacon-host ─────────────────────┐
  Anthropic ◀───GET──── │ source Claude ──┐                                     │
- (jeton Claude Code)   │ (chaque minute) ├─▶ instantané ─▶ protocole v3 ──────▶│──USB──▶ Beacon
+ (jeton Claude Code)   │ (10 min, ±10 %) ├─▶ instantané ─▶ protocole v4 ──────▶│──USB──▶ Beacon
  Bruno, curl ──PUT───▶ │ API de test ────┘   heures        recalculé,          │
  (-test-api seulement) │ (127.0.0.1)         absolues      toutes les 10 s     │
                        └───────────────────────────────────────────────────────┘
@@ -29,7 +29,7 @@ quotas réels par des quotas d'essai.
 Prérequis : Go 1.27 ou plus (voir le [README](../README.md#prérequis)).
 
 ```bash
-./dev.sh host                 # quotas réels de Claude, une mesure par minute
+./dev.sh host                 # quotas réels de Claude, une mesure toutes les 10 min
 ./dev.sh host -test-api       # quotas d'essai par l'API de test sur http://127.0.0.1:7341
 ```
 
@@ -91,9 +91,9 @@ le Beacon affiche « En attente de données ».
 |---|---|---|
 | `-test-api` | fermée | ouvre l'API de test, **à la place** des quotas réels |
 | `-test-api-addr <hôte:port>` | `127.0.0.1:7341` | adresse de l'API ; boucle locale obligatoire |
-| `-interval <durée>` | `1m` | intervalle entre deux mesures des quotas Claude ; au moins `10s` |
+| `-interval <durée>` | `10m` | intervalle entre deux requêtes chez Anthropic (±10 %) ; au moins `1m` |
 | `-port <chemin>` | détecté | port série du Beacon ; `-` = sortie standard (voir plus bas) |
-| `-max-age <durée>` | `5m` | au-delà, la mesure est envoyée comme absente ; doit dépasser `-interval` |
+| `-max-age <durée>` | `24h` | au-delà, la mesure n'est plus envoyée (fenêtres absentes) ; en deçà, elle part avec son âge ; doit dépasser `-interval` |
 | `-heartbeat <durée>` | `10s` | intervalle maximal entre deux émissions ; doit rester sous 30 s |
 | `-v` | | journalise chaque ligne envoyée et chaque `# ok` reçu |
 | `-check` | | vérifie les options et s'arrête (utilisé par `./dev.sh install`) |
@@ -119,13 +119,30 @@ anthropic-beta: oauth-2025-04-20
 ```
 
 Il **n'est pas documenté** par Anthropic : son format peut changer sans
-préavis. Une mesure par minute par défaut (`-interval`), premier essai demandé
-par #14, pas un SLA. La mesure tourne dans sa propre goroutine : une requête
-lente ne retarde jamais l'émission USB. Au **réveil de l'ordinateur**, une
-mesure part dans les 5 s, sans attendre la fin de l'intervalle : les
-minuteurs de Go suivent une horloge arrêtée pendant la veille. L'âge d'une
-mesure est compté en heure murale, veille comprise : une mesure d'avant la
-veille n'est jamais renvoyée comme récente.
+préavis. La mesure tourne dans sa propre goroutine : une requête lente ne
+retarde jamais l'émission USB.
+
+### Cadence
+
+L'endpoint renvoie des **429 persistants** quand on l'interroge trop souvent
+(problème connu des outils qui le pollent chaque minute, souvent avec
+`Retry-After: 0`). D'où :
+
+| | |
+|---|---|
+| Intervalle | **10 min** par défaut (`-interval`, 1 min au moins), **±10 %** de jitter pour ne pas tomber toujours à la même seconde |
+| Après un 429 | `Retry-After` s'il est non nul (une valeur nulle est ignorée) ; sinon 20 min, puis 30 min (plafond), ±10 % ; retour à l'intervalle après un succès |
+| Jeton expiré ou introuvable | stockage relu chaque minute, **sans** requête chez Anthropic : reprise rapide après le renouvellement par Claude Code |
+| Échéance | en heure murale, vérifiée toutes les 5 s : après une veille, la mesure due part dans les 5 s du réveil, et aucune requête ne part avant l'échéance |
+| Redémarrage | échéance, backoff et dernière mesure gardés dans `~/Library/Caches/agent-beacon/claude-state.json` (`~/.cache/…` sous Linux) : une mise à jour ou un redémarrage ne fait pas de requête en plus, et le Beacon retrouve tout de suite la dernière valeur avec son âge |
+
+Le Beacon affiche l'échéance (minuteur en bas d'écran) : un ralentissement
+dû aux 429 se voit. L'âge d'une mesure est compté en heure murale, veille
+comprise : une mesure d'avant la veille n'est jamais présentée comme récente.
+
+Le fichier d'état ne contient aucun secret (heures et pourcentages) ; une
+donnée de test n'y est jamais écrite. Illisible, il est ignoré (mesure
+immédiate).
 
 ### Ce qui est retenu de la réponse
 
@@ -177,8 +194,9 @@ Cycle de vie, à chaque mesure :
    prochaine utilisation.
 3. Réponse **401** : relire le stockage, puis **un seul** nouvel essai si le
    jeton relu n'est pas expiré. Second 401 : « Accès Claude refusé ».
-4. Au tick suivant, tout recommence : dès que Claude Code a renouvelé le
-   jeton, les quotas reviennent seuls, sans action sur le Beacon.
+4. Le stockage est relu chaque minute tant que le jeton est expiré : dès que
+   Claude Code l'a renouvelé, les quotas reviennent seuls (au plus ~1 min),
+   sans action sur le Beacon.
 
 ### Erreurs
 
@@ -187,8 +205,8 @@ Cycle de vie, à chaque mesure :
 | jeton expiré | « En veille — Ouvre Claude Code » | `quota` avec `status: token_expired` |
 | 401 persistant, 403 | « Accès Claude refusé — Reconnecte Claude Code » | `status: auth_refused` |
 | identifiants absents, illisibles, accès refusé | « Claude Code introuvable — Connecte-toi à Claude Code » | `status: no_credentials` |
-| réseau, délai (10 s), 5xx, réponse illisible | dernière mesure gardée, puis grisée après `-max-age` | dernière mesure, puis fenêtres `null` |
-| 429 | idem ; mesure suivante après `Retry-After`, sinon 2 × l'attente précédente (10 min au plus, jamais moins que `-interval`) | idem |
+| réseau, délai (10 s), 5xx, réponse illisible | dernière mesure gardée, grisée avec son âge au-delà de 20 min ; nouvel essai à l'intervalle | dernière mesure avec `age_s` (fenêtres `null` au-delà de `-max-age`, 24 h) |
+| 429 | idem ; nouvel essai plus tard (voir Cadence), visible sur le minuteur | idem |
 
 Les états avec `status` remplacent les quotas tout de suite, même si la
 dernière mesure est récente. Voir [protocole.md](protocole.md) (`status`).
@@ -211,7 +229,7 @@ dernière mesure est récente. Voir [protocole.md](protocole.md) (`status`).
 ### Logs
 
 ```
-beacon-host 2026/10/08 14:00:00 source : quotas Claude (https://api.anthropic.com/api/oauth/usage, jeton : trousseau macOS (« Claude Code-credentials »)) toutes les 1m0s ; mesure périmée après 5m0s ; émission toutes les 10s
+beacon-host 2026/10/08 14:00:00 source : quotas Claude (https://api.anthropic.com/api/oauth/usage, jeton : trousseau macOS (« Claude Code-credentials »)) toutes les 10m0s ; mesure périmée après 24h0m0s ; émission toutes les 10s
 beacon-host 2026/10/08 14:00:01 Claude : nouvel instantané, mesuré le 2026-10-08 14:00:01, 5 h used=0.03 reset 2026-10-08 16:59, 7 jours used=0.06 reset 2026-10-13 09:00
 beacon-host 2026/10/08 14:00:01 mesure à jour : quotas transmis
 beacon-host 2026/10/08 18:02:00 Claude : jeton Claude Code expiré : ouvrir Claude Code pour le renouveler
@@ -323,7 +341,7 @@ une valeur par défaut. Les avertissements sont rendus dans la réponse et
   "link": {
     "connected": true,
     "port": "/dev/cu.usbmodem1101",
-    "board": "# pret (protocole 3, firmware 46783bf4)",
+    "board": "# pret (protocole 4, firmware 46783bf4)",
     "last_line": "{\"quota\":{…}}",
     "last_sent_at": "2026-10-08T14:00:10+02:00",
     "acks": 12,
@@ -374,12 +392,12 @@ requête par cas, avec ses assertions.
 
 ## Ce qui est émis
 
-Toutes les lignes suivent le [protocole v3](protocole.md).
+Toutes les lignes suivent le [protocole v4](protocole.md).
 
 | Situation | Ligne envoyée | Écran du Beacon |
 |---|---|---|
 | aucune mesure (pas encore de mesure réussie, ou rien déposé dans l'API de test) | `{}` (battement) | « En attente de données » |
-| mesure plus récente que `-max-age` | `{"quota":{…}}` avec les valeurs, `reset_in_s` recalculé | quotas |
+| mesure plus récente que `-max-age` (24 h) | `{"quota":{…}}` avec les valeurs, `reset_in_s`, `age_s` et `next_in_s` recalculés | quotas et minuteur ; au-delà de 20 min, valeurs grisées avec leur âge |
 | mesure plus vieille que `-max-age` | `{"quota":{"provider":"claude","test":…,"five_hour":null,"seven_day":null}}` | deux fenêtres grisées « donnée absente » |
 | quotas illisibles (jeton expiré, refusé, identifiants absents) | `{"quota":{"provider":"claude","test":false,"status":"…","five_hour":null,"seven_day":null}}` | état dédié (« En veille »…) |
 | `beacon-host` arrêté | rien | « Déconnecté » au bout de 30 s |
@@ -391,9 +409,9 @@ Détails :
   manquées (perte de liaison à 30 s).
 - **Envoi immédiat** (dans la seconde) quand un instantané est déposé, quand
   la mesure devient périmée, quand les quotas deviennent illisibles ou
-  lisibles à nouveau, et quand la carte annonce son démarrage (`# pret`).
-  Une mesure réelle aux mêmes valeurs que la précédente part au battement
-  suivant.
+  lisibles à nouveau, quand la prochaine mesure est replanifiée (le
+  minuteur du Beacon suit), et quand la carte annonce son démarrage
+  (`# pret`). Une mesure réelle aux mêmes valeurs ne se journalise pas.
 - **Une fenêtre inconnue part à `null`**, jamais omise : un message `quota`
   est un instantané complet, et omettre une fenêtre connue l'effacerait.
 - **`reset_in_s`** est arrondi vers le bas (le reset n'est jamais annoncé
@@ -401,18 +419,19 @@ Détails :
   fenêtre, « reset atteint ») ; un reset à plus de 30 jours, que le Beacon
   rejetterait, part inconnu.
 - **Les valeurs `used` ne sont pas transformées** : `0.62` reçu, `0.62` envoyé.
+- **`age_s` et `next_in_s`** sont arrondis vers le bas, jamais négatifs ;
+  `next_in_s` vaut `0` quand l'échéance est passée (mesure en cours). L'API
+  de test n'envoie pas `next_in_s`.
 
-### Pourquoi une mesure périmée est envoyée « absente »
+### Pourquoi une mesure ancienne reste affichée
 
-Le protocole ne transporte pas l'âge d'une mesure, et le Beacon garde
-affiché le dernier `quota` reçu tant que la liaison vit. Si la source se tait
-(récupération en échec), continuer à émettre la dernière valeur la ferait
-passer pour actuelle ; n'envoyer que des battements laisserait l'ancienne
-valeur à l'écran. Envoyer les fenêtres à `null` est la seule façon, dans le
-protocole actuel, de dire « je ne sais plus ». La limite par défaut (5 min)
-laisse passer quelques échecs de la mesure faite chaque minute. #7 demande à
-terme de garder la dernière valeur avec son âge : il faudra pour cela
-transporter l'âge dans le protocole. Voir [decisions.md](decisions.md) (D16).
+Avec des requêtes espacées de 10 min, et jusqu'à 30 min après des 429,
+retirer une mesure au bout de 5 min viderait l'écran à chaque ralentissement.
+Or ces pourcentages bougent lentement : une valeur de 20 min reste utile. La
+mesure part donc avec son âge (`age_s`) ; le Beacon la grise au-delà de
+20 min et affiche « il y a … », jusqu'au reset de sa fenêtre. Au-delà de
+`-max-age` (24 h), elle n'est plus envoyée. Voir [decisions.md](decisions.md)
+(D16, D28).
 
 ## Liaison avec la carte
 
@@ -439,7 +458,7 @@ Les logs de `beacon-host` vont sur la sortie d'erreur, horodatés :
 beacon-host 2026/10/08 14:00:00 API de test ouverte : http://127.0.0.1:7341 (PUT /v1/quota, GET /v1/status)
 beacon-host 2026/10/08 14:00:00 source : API de test http://127.0.0.1:7341 ; mesure périmée après 5m0s ; émission toutes les 10s
 beacon-host 2026/10/08 14:00:00 liaison ouverte : /dev/cu.usbmodem1101
-beacon-host 2026/10/08 14:00:01 < # pret (protocole 3, firmware 46783bf4)
+beacon-host 2026/10/08 14:00:01 < # pret (protocole 4, firmware 46783bf4)
 beacon-host 2026/10/08 14:00:01 aucune mesure valide : battements seuls (Beacon « En attente de données »)
 beacon-host 2026/10/08 14:00:05 API de test : nouvel instantané, mesuré le 2026-10-08 14:00:05, données de test, 5 h used=0.62 reset 2026-10-08 15:30, 7 jours used=0.35 reset 2026-10-11 22:00
 beacon-host 2026/10/08 14:00:05 mesure à jour : quotas transmis
@@ -487,7 +506,7 @@ host/
 ├── cmd/beacon-host/main.go     options, choix de la source (Claude ou API de test), choix du port, lancement
 ├── internal/quota/             instantané (heures absolues), lecture et validation du JSON d'essai
 ├── internal/claude/            quotas réels : jeton de Claude Code (lecture seule), requête, réponse → instantané, mesure en fond
-├── internal/protocol/          instantané → ligne du protocole v3 (péremption, reset_in_s, status)
+├── internal/protocol/          instantané → ligne du protocole v4 (péremption, reset_in_s, status)
 ├── internal/feed/              relie source et protocole ; journalise les changements une fois
 ├── internal/link/              liaison : attente de « # pret », émission, reprise, état (Monitor)
 ├── internal/api/               API de test : magasin de l'instantané, routes, contrôle du Host
@@ -544,9 +563,9 @@ toucher à `link` ni à `protocol`.
 | Paquet | Vérifie |
 |---|---|
 | `quota` | lecture du JSON : valeurs intactes, toujours `test`, datation à la réception, fenêtre invalide → absente seule, rendu au format d'entrée |
-| `claude` | identifiants : lecture seule, ms ou s, champs absents, JSON corrompu, trousseau absent ou refusé, permissions, aucune erreur ne cite le secret ; requête : URL et en-têtes, 401/403/429/5xx/délai distincts, corps limité, certificat invalide et redirection refusés sans envoi du jeton ; réponse : pourcentages, fractions et fuseaux, zéro mesuré, fenêtre null/absente/invalide, reset invalide, clés en plus ignorées ; cycle du jeton : marge de 60 s (59/60/61 s), jeton relu expiré sans requête, 401 puis succès, second 401 sans troisième appel, 403, reprise après renouvellement ; erreur réseau sans rajeunir la mesure, attente après 429, `Refresh` jamais bloqué par une requête, détection du réveil (heure murale contre horloge monotone) |
-| `protocol` | ligne identique à l'exemple de `protocole.md`, ligne `status`, `null` pour l'inconnu, `0` mesuré ≠ absent, `reset_in_s` décroissant, péremption, reset passé/lointain, taille ≤ 511 octets |
-| `feed` | envoi immédiat d'un nouvel instantané, du passage à « périmé », d'un blocage, de son changement de motif et de la reprise ; erreur passagère sans blocage ; erreurs journalisées une fois |
+| `claude` | identifiants : lecture seule, ms ou s, champs absents, JSON corrompu, trousseau absent ou refusé, permissions, aucune erreur ne cite le secret ; requête : URL et en-têtes, 401/403/429/5xx/délai distincts, corps limité, certificat invalide et redirection refusés sans envoi du jeton ; réponse : pourcentages, fractions et fuseaux, zéro mesuré, fenêtre null/absente/invalide, reset invalide, clés en plus ignorées ; cycle du jeton : marge de 60 s (59/60/61 s), jeton relu expiré sans requête, 401 puis succès, second 401 sans troisième appel, 403, reprise après renouvellement ; erreur réseau sans rajeunir la mesure, attente après 429, `Refresh` jamais bloqué par une requête, échéance planifiée (intervalle, ±10 %, backoff jusqu'à 30 min, `Retry-After` nul ignoré, relecture du jeton chaque minute sans requête), état gardé au redémarrage (échéance, backoff, dernière mesure ; aucune requête avant l'échéance ; fichier illisible ignoré ; jamais de donnée de test) |
+| `protocol` | ligne identique à l'exemple de `protocole.md`, ligne `status`, `age_s` et `next_in_s` (arrondis, jamais négatifs, absents sans échéance), `null` pour l'inconnu, `0` mesuré ≠ absent, `reset_in_s` décroissant, péremption, reset passé/lointain, taille ≤ 511 octets |
+| `feed` | envoi immédiat d'un nouvel instantané, du passage à « périmé », d'un blocage, de son changement de motif et de la reprise, d'une nouvelle échéance (sans log) ; erreur passagère sans blocage ; erreurs journalisées une fois |
 | `link` | attente de `# pret`, émission sans `# pret` après délai, battement, renvoi au redémarrage de la carte, reprise après débranchement, sortie standard, état exposé, source relue sans carte branchée |
 | `api` | dépôt en donnée de test, ligne rendue, avertissements, refus (400, 405, 404, 413), état, refus d'un `Host` non local |
 | `single` | seconde instance refusée avec le pid de la première, verrou repris après libération |
@@ -573,5 +592,5 @@ Bruno (voir plus haut), ou la vraie carte.
 | Accès et provenance Claude démontrés sur une source réelle, sans secret dans les preuves ni vers le Beacon | à faire sur la machine de JB (`./dev.sh host`) : log « nouvel instantané » sans bandeau « données de test », valeurs comparées à `/usage` dans Claude Code. Le jeton n'apparaît dans aucun log, aucune erreur, aucune ligne (tests `claude`) |
 | Fenêtres, valeur, unités et resets identifiés sans inventer de champ | `five_hour` / `seven_day`, `utilization` en %, `resets_at` RFC 3339 (réponse rapportée par JB) ; clé absente signalée dans les logs |
 | Le résultat réel alimente l'émission USB du lot 2 | `claude.Source` branchée sur `feed` / `link`, `Test` faux |
-| Intervalle configurable, un essai par minute | `-interval`, `1m` par défaut ; un 429 allonge l'attente (limite à remonter au PO s'il se répète) |
+| Intervalle configurable, un essai par minute | `-interval` ; un essai par minute déclenche des 429 persistants (problème connu de l'endpoint) : **10 min** par défaut, avec jitter et backoff jusqu'à 30 min (décision de JB du 2026-10-08) |
 | Parcours réel Claude → PC → USB → Beacon | à faire sur la carte avant de clore #4 |

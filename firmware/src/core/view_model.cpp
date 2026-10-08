@@ -28,6 +28,12 @@ constexpr const char *kWindowMissing = "donnée absente";
 constexpr const char *kResetUnknown = "reset inconnu";
 constexpr const char *kResetPassed = "reset atteint";
 constexpr const char *kResetIn = "reset dans %s";
+// Bas d'écran : prochaine mesure de l'hôte, âge d'une mesure ancienne.
+constexpr const char *kRefreshIn = "mise à jour dans %s";
+constexpr const char *kRefreshing = "mise à jour en cours";
+constexpr const char *kMeasuredAgo = "mesuré il y a %s";
+constexpr const char *kAgoRefreshIn = "il y a %s · màj dans %s";
+constexpr const char *kAgoRefreshing = "il y a %s · màj en cours";
 }  // namespace text
 
 void format_duration(uint32_t seconds, char *out, size_t size) {
@@ -101,8 +107,9 @@ void copy(char *out, size_t size, const char *text) {
 
 // Vue d'une fenêtre. Deux cas sont grisés, sans valeur affichée : la fenêtre
 // non fournie, et la fenêtre dont le reset annoncé est passé (la valeur reçue
-// décrit alors une période terminée, pas la consommation actuelle).
-WindowView build_window(const WindowState &window, const char *caption, uint32_t nowMs) {
+// décrit alors une période terminée, pas la consommation actuelle). Une mesure
+// ancienne (`stale`) garde sa valeur, grisée et sans couleur de seuil.
+WindowView build_window(const WindowState &window, const char *caption, bool stale, uint32_t nowMs) {
   WindowView view;
   copy(view.caption, sizeof(view.caption), caption);
 
@@ -122,7 +129,7 @@ WindowView build_window(const WindowState &window, const char *caption, uint32_t
   // l'écran est toujours jaune, le chiffre et la couleur ne se contredisent
   // jamais.
   const long percent = lroundf(report.used * 100.0f);
-  view.tone = tone_for_percent(percent);
+  view.tone = stale ? Tone::Stale : tone_for_percent(percent);
   format_percent(report.used, view.value, sizeof(view.value));
   view.arcPercent = (uint8_t)(percent < 0 ? 0 : percent > 100 ? 100 : percent);
 
@@ -134,6 +141,31 @@ WindowView build_window(const WindowState &window, const char *caption, uint32_t
     copy(view.reset, sizeof(view.reset), text::kResetUnknown);
   }
   return view;
+}
+
+// Bas d'écran. Rien si l'hôte ne dit ni l'âge ni la prochaine mesure (API de
+// test, ancien hôte) ; l'âge n'apparaît que pour une mesure ancienne.
+void build_refresh(const ProviderQuotas &q, bool stale, uint32_t nowMs, char *out, size_t size) {
+  char next[16] = {};
+  const bool refreshing = q.nextKnown && q.next_in_s(nowMs) == 0;
+  if (q.nextKnown) format_duration(q.next_in_s(nowMs), next, sizeof(next));
+  if (!stale) {
+    if (refreshing) {
+      copy(out, size, text::kRefreshing);
+    } else if (q.nextKnown) {
+      snprintf(out, size, text::kRefreshIn, next);
+    }
+    return;
+  }
+  char age[16];
+  format_duration(q.age_s(nowMs), age, sizeof(age));
+  if (refreshing) {
+    snprintf(out, size, text::kAgoRefreshing, age);
+  } else if (q.nextKnown) {
+    snprintf(out, size, text::kAgoRefreshIn, age, next);
+  } else {
+    snprintf(out, size, text::kMeasuredAgo, age);
+  }
 }
 
 }  // namespace
@@ -173,8 +205,10 @@ ScreenView build_view(const BeaconState &state, uint32_t nowMs) {
       view.mascotActive = true;
       copy(view.providerName, sizeof(view.providerName), provider_name(provider));
       view.testBadge = q.isTest;
-      view.fiveHour = build_window(q.fiveHour, text::kFiveHourCaption, nowMs);
-      view.sevenDay = build_window(q.sevenDay, text::kSevenDayCaption, nowMs);
+      const bool stale = q.ageKnown && q.age_s(nowMs) > kStaleAfterS;
+      view.fiveHour = build_window(q.fiveHour, text::kFiveHourCaption, stale, nowMs);
+      view.sevenDay = build_window(q.sevenDay, text::kSevenDayCaption, stale, nowMs);
+      build_refresh(q, stale, nowMs, view.refresh, sizeof(view.refresh));
       break;
     }
   }

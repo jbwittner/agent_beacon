@@ -196,6 +196,32 @@ void test_unknown_status_is_generic_unavailable() {
   TEST_ASSERT_EQUAL(SourceStatus::Unavailable, n.quota.status);
 }
 
+// --- Âge et prochaine mesure ----------------------------------------------------
+
+void test_age_and_next_refresh() {
+  Message m;
+  parse("{\"quota\":{\"provider\":\"claude\",\"age_s\":1530,\"next_in_s\":240,\"five_hour\":{\"used\":0.1}}}", m);
+  TEST_ASSERT_TRUE(m.quota.ageKnown);
+  TEST_ASSERT_EQUAL_UINT32(1530, m.quota.ageS);
+  TEST_ASSERT_TRUE(m.quota.nextKnown);
+  TEST_ASSERT_EQUAL_UINT32(240, m.quota.nextInS);
+  TEST_ASSERT_EQUAL_STRING("", m.diagnostic);
+}
+
+void test_age_and_next_absent_or_invalid_stay_unknown() {
+  Message m;
+  parse("{\"quota\":{\"provider\":\"claude\"}}", m);
+  TEST_ASSERT_FALSE(m.quota.ageKnown);
+  TEST_ASSERT_FALSE(m.quota.nextKnown);
+
+  Message n;
+  parse("{\"quota\":{\"provider\":\"claude\",\"age_s\":-1,\"next_in_s\":\"bientot\"}}", n);
+  TEST_ASSERT_FALSE(n.quota.ageKnown);
+  TEST_ASSERT_FALSE(n.quota.nextKnown);
+  TEST_ASSERT_NOT_NULL(strstr(n.diagnostic, "quota.age_s invalide"));
+  TEST_ASSERT_NOT_NULL(strstr(n.diagnostic, "quota.next_in_s invalide"));
+}
+
 int main() {
   UNITY_BEGIN();
   RUN_TEST(test_line_is_returned_at_newline);
@@ -217,5 +243,7 @@ int main() {
   RUN_TEST(test_status_absent_means_ok);
   RUN_TEST(test_known_statuses);
   RUN_TEST(test_unknown_status_is_generic_unavailable);
+  RUN_TEST(test_age_and_next_refresh);
+  RUN_TEST(test_age_and_next_absent_or_invalid_stay_unknown);
   return UNITY_END();
 }

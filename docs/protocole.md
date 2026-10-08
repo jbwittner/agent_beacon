@@ -1,4 +1,4 @@
-# Protocole série — version 3
+# Protocole série — version 4
 
 Contrat entre l'ordinateur hôte et le Beacon. Il est partagé par le lot 1
 ([#12](https://forgejo.wittner.tech/jbwittner/agent_beacon/issues/12), réception
@@ -29,6 +29,8 @@ récent que le firmware ne le casse pas.
 {"quota":{
   "provider": "claude",
   "test": false,
+  "age_s": 0,
+  "next_in_s": 600,
   "five_hour": {"used": 0.62, "reset_in_s": 5400},
   "seven_day": {"used": 0.35, "reset_in_s": 302400}
 }}
@@ -41,6 +43,8 @@ récent que le firmware ne le casse pas.
 | `provider` | chaîne | oui | fournisseur ; seule valeur acceptée : `"claude"` |
 | `test` | booléen | non (`false`) | `true` pour toute donnée de fixture : l'écran affiche « données de test » |
 | `status` | chaîne | non (absent) | l'hôte **ne peut pas lire** les quotas : l'écran affiche un état dédié à la place des quotas (voir plus bas) |
+| `age_s` | nombre ≥ 0 | non (inconnu) | **âge de la mesure** au moment de l'émission. Au-delà de 20 min, le Beacon grise les valeurs et affiche leur âge |
+| `next_in_s` | nombre ≥ 0 | non (inconnu) | secondes avant la **prochaine mesure** prévue par l'hôte, au moment de l'émission : minuteur en bas d'écran. `0` : mesure en cours |
 | `five_hour` | objet ou `null` | non | fenêtre glissante de 5 heures |
 | `seven_day` | objet ou `null` | non | fenêtre de 7 jours (« hebdomadaire ») |
 | `….used` | nombre ≥ 0 | non | **part utilisée** du quota : `0.62` = 62 % utilisés. Peut dépasser `1.0` |
@@ -65,8 +69,11 @@ Règles :
    décrit une période terminée.
 5. `reset_in_s` sans `used` est ignoré. Au-delà de 30 jours, il est rejeté
    comme invalide.
-6. Un `test` qui n'est pas un booléen compte comme `true` : mieux vaut un
-   bandeau de trop qu'une fixture prise pour une mesure réelle.
+. **Âge et minuteur sont relatifs**, comme `reset_in_s` : le Beacon les fait
+   avancer à partir de la réception. Absents, il n'affiche ni âge ni minuteur ;
+   invalides (négatifs, mauvais type, au-delà de 30 jours), ils sont ignorés et
+   signalés. Une mesure ancienne garde sa valeur, grisée et sans couleur de
+   seuil, jusqu'au reset de sa fenêtre.
 
 ### Quotas illisibles : `status`
 
@@ -90,8 +97,9 @@ ne reviennent pas. Le prochain `quota` sans `status` réaffiche les quotas.
 Un `status` qui n'est pas une chaîne compte comme « autre valeur ».
 
 Une erreur passagère (réseau, serveur, limite de requêtes) n'est **pas** un
-`status` : l'hôte continue d'envoyer la dernière mesure, puis ses fenêtres à
-`null` quand elle a vieilli (voir [hote.md](hote.md), « Ce qui est émis »).
+`status` : l'hôte continue d'envoyer la dernière mesure avec son âge
+(`age_s`), et le Beacon la grise quand elle vieillit (voir [hote.md](hote.md),
+« Ce qui est émis »).
 
 Un firmware en version 2 ignore `status` : il grise les deux fenêtres
 (« donnée absente »), sans rien inventer.
@@ -110,7 +118,7 @@ l'hôte peut afficher pour la mise au point mais ne doit pas interpréter.
 
 | Log | Cause |
 |---|---|
-| `# pret (protocole 3, firmware 46783bf4)` | démarrage terminé ; l'empreinte identifie le firmware flashé (`./dev.sh version`) |
+| `# pret (protocole 4, firmware 46783bf4)` | démarrage terminé ; l'empreinte identifie le firmware flashé (`./dev.sh version`) |
 | `# ok` | message compris entièrement |
 | `# partiellement ignore : …` | message valide dont une partie a été ignorée (le détail suit) |
 | `# ligne ignoree : …` | JSON illisible ou qui n'est pas un objet |
@@ -128,6 +136,13 @@ l'hôte peut afficher pour la mise au point mais ne doit pas interpréter.
 
 À la perte de liaison, le Beacon **oublie** les quotas. Rien n'est restauré à
 la reprise : il faut un nouveau message `quota` (#11).
+
+## Migration depuis la version 3
+
+Ajout des champs facultatifs `age_s` et `next_in_s` dans `quota`. L'hôte
+n'envoie plus les fenêtres à `null` au bout de 5 min sans mesure : il garde
+la dernière valeur avec son âge (24 h au plus), et le Beacon la grise. Un
+firmware v3 ignore les deux champs : il affiche la valeur comme actuelle.
 
 ## Migration depuis la version 2
 

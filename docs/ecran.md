@@ -73,9 +73,21 @@ Beacon.
 | <img src="captures/11-acces-refuse.png" width="240" alt="Accès Claude refusé"> | **Accès Claude refusé.** Anthropic refuse le jeton, même relu (`auth_refused`). |
 | <img src="captures/12-claude-code-introuvable.png" width="240" alt="Claude Code introuvable"> | **Claude Code introuvable.** Identifiants de Claude Code absents ou illisibles sur le PC (`no_credentials`). Un `status` inconnu du firmware donne « Quotas indisponibles — Voir beacon-host sur le PC ». |
 
-Une erreur passagère (réseau, serveur) n'a pas d'écran dédié : la dernière
-mesure reste affichée, puis ses fenêtres sont grisées « donnée absente »
-après 5 min.
+Une erreur passagère (réseau, serveur, requêtes limitées) n'a pas d'écran
+dédié : la dernière mesure reste affichée, grisée avec son âge quand elle
+vieillit (ci-dessous).
+
+## Mesure ancienne et minuteur
+
+L'hôte indique l'âge de la mesure et l'heure de la prochaine (voir
+[protocole.md](protocole.md), `age_s` et `next_in_s`) ; le Beacon décompte
+entre deux messages. Sans ces informations (API de test, ancien hôte), la
+ligne du bas n'apparaît pas.
+
+| | |
+|---|---|
+| <img src="captures/13-minuteur.png" width="240" alt="Minuteur"> | **Minuteur.** « mise à jour dans 7 min » : prochaine mesure prévue par l'hôte (toutes les 10 min, plus espacées si Anthropic limite les requêtes). « mise à jour en cours » une fois l'échéance passée. |
+| <img src="captures/14-mesure-ancienne.png" width="240" alt="Mesure ancienne"> | **Mesure ancienne.** Au-delà de 20 min, les valeurs restent affichées mais tout est gris, sans couleur de seuil (ici 85 %, qui serait jaune) ; la ligne du bas donne l'âge et la prochaine tentative. Au reset d'une fenêtre, sa valeur disparaît (« reset atteint »). |
 
 ## Cas particuliers
 

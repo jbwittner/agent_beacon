@@ -48,6 +48,21 @@ struct ProviderQuotas {
   bool received = false;  // au moins un instantané depuis la (re)connexion
   bool isTest = false;
   SourceStatus status = SourceStatus::Ok;  // hors Ok : état dédié à la place des quotas
+  bool ageKnown = false;
+  uint32_t ageS = 0;  // âge à la réception
+  bool nextKnown = false;
+  uint32_t nextInS = 0;  // attente avant la prochaine mesure, à la réception
+  uint32_t receivedAtMs = 0;
+
+  // Âge de la mesure à `nowMs` (n'a de sens que si ageKnown).
+  uint32_t age_s(uint32_t nowMs) const { return ageS + (nowMs - receivedAtMs) / 1000; }
+
+  // Secondes avant la prochaine mesure prévue ; 0 une fois l'échéance
+  // passée (n'a de sens que si nextKnown).
+  uint32_t next_in_s(uint32_t nowMs) const {
+    uint32_t elapsedS = (nowMs - receivedAtMs) / 1000;
+    return elapsedS >= nextInS ? 0 : nextInS - elapsedS;
+  }
   WindowState fiveHour;
   WindowState sevenDay;
 };

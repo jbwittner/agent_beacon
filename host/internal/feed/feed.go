@@ -19,6 +19,9 @@ import (
 type Source interface {
 	Refresh(now time.Time) (changed bool, warnings []string, err error)
 	Current() *quota.Snapshot
+	// NextAt : heure de la prochaine mesure prévue ; zéro si la source n'en
+	// prévoit pas (API de test).
+	NextAt() time.Time
 }
 
 // Feed implémente link.Feed.
@@ -31,6 +34,7 @@ type Feed struct {
 	started bool
 	lastErr string
 	blocked quota.Status // non vide : la source attend une action de l'utilisateur
+	next    time.Time    // dernière échéance de mesure transmise
 	notes   string
 }
 
@@ -73,11 +77,17 @@ func (f *Feed) Refresh(now time.Time) bool {
 
 	_, state, _ := f.message(now)
 	stateChanged := f.started && (state != f.state || f.blocked != previouslyBlocked)
+	// Nouvelle échéance (mesure faite, backoff) : le minuteur du Beacon doit la
+	// suivre sans attendre le battement, mais ce n'est pas un changement à
+	// journaliser.
+	next := f.src.NextAt()
+	scheduleChanged := !next.Equal(f.next)
+	f.next = next
 	if !f.started || stateChanged {
 		f.logState(state, now)
 	}
 	f.state, f.started = state, true
-	return changed || stateChanged
+	return changed || stateChanged || scheduleChanged
 }
 
 // Line rend la ligne à émettre maintenant.
@@ -98,7 +108,7 @@ func (f *Feed) message(now time.Time) (string, protocol.State, []string) {
 	if f.blocked != "" {
 		return protocol.UnavailableLine(f.blocked), protocol.Unavailable, nil
 	}
-	return protocol.Message(f.src.Current(), now, f.maxAge)
+	return protocol.Message(f.src.Current(), now, f.maxAge, f.src.NextAt())
 }
 
 func (f *Feed) logState(state protocol.State, now time.Time) {

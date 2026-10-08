@@ -69,3 +69,16 @@
 {"quota":{"provider":"claude","test":false,"status":"no_credentials","five_hour":null,"seven_day":null}}
 @wait 200
 @shot docs/captures/12-claude-code-introuvable.bmp
+
+// --- Mesure ancienne et minuteur ---
+// L'hôte annonce la prochaine mesure (next_in_s) : minuteur en bas d'écran,
+// décompté par le Beacon entre deux messages.
+{"quota":{"provider":"claude","test":false,"age_s":12,"next_in_s":420,"five_hour":{"used":0.62,"reset_in_s":5400},"seven_day":{"used":0.35,"reset_in_s":302400}}}
+@wait 200
+@shot docs/captures/13-minuteur.bmp
+
+// Mesure de plus de 20 min (requêtes limitées par Anthropic) : valeurs
+// gardées mais grisées, avec leur âge, plutôt qu'un écran vide.
+{"quota":{"provider":"claude","test":false,"age_s":1530,"next_in_s":240,"five_hour":{"used":0.85,"reset_in_s":5400},"seven_day":{"used":0.35,"reset_in_s":302400}}}
+@wait 200
+@shot docs/captures/14-mesure-ancienne.bmp

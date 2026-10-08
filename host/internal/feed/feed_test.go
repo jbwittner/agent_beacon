@@ -16,6 +16,7 @@ var t0 = time.Date(2026, 10, 8, 12, 0, 0, 0, time.UTC)
 // fakeSource rend ce que le test lui donne, une fois.
 type fakeSource struct {
 	snap    *quota.Snapshot
+	next    time.Time
 	changed bool
 	err     error
 }
@@ -27,6 +28,7 @@ func (s *fakeSource) Refresh(time.Time) (bool, []string, error) {
 }
 
 func (s *fakeSource) Current() *quota.Snapshot { return s.snap }
+func (s *fakeSource) NextAt() time.Time        { return s.next }
 
 func newFeed(src *fakeSource) (*Feed, *bytes.Buffer) {
 	var logs bytes.Buffer
@@ -149,5 +151,23 @@ func TestTransientErrorDoesNotBlock(t *testing.T) {
 	f.Refresh(t0)
 	if line := f.Line(t0); !strings.Contains(line, `"used":0.5`) || strings.Contains(line, "status") {
 		t.Errorf("erreur passagère : la dernière mesure doit rester (#7) : %s", line)
+	}
+}
+
+func TestNewScheduleIsSentWithoutLogging(t *testing.T) {
+	src := &fakeSource{snap: &quota.Snapshot{Provider: "claude", AcquiredAt: t0, FiveHour: &quota.Window{Used: 0.5}},
+		next: t0.Add(10 * time.Minute)}
+	f, logs := newFeed(src)
+	f.Refresh(t0)
+	before := logs.Len()
+	src.next = t0.Add(20 * time.Minute) // mesure faite, mêmes valeurs
+	if !f.Refresh(t0) {
+		t.Error("nouvelle échéance : le minuteur du Beacon doit suivre tout de suite")
+	}
+	if logs.Len() != before {
+		t.Errorf("une nouvelle échéance n'a pas à être journalisée : %q", logs.String()[before:])
+	}
+	if line := f.Line(t0); !strings.Contains(line, `"next_in_s":1200`) {
+		t.Errorf("échéance non transmise : %s", line)
 	}
 }

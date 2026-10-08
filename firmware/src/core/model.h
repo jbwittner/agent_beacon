@@ -40,6 +40,10 @@ struct QuotaReport {
   Provider provider = Provider::Claude;
   bool isTest = false;  // données de fixture : à signaler à l'écran
   SourceStatus status = SourceStatus::Ok;
+  bool ageKnown = false;   // âge de la mesure fourni par l'hôte
+  uint32_t ageS = 0;       // âge au moment de l'émission
+  bool nextKnown = false;  // prochaine mesure prévue par l'hôte
+  uint32_t nextInS = 0;    // secondes avant elle, au moment de l'émission
   QuotaWindow fiveHour;
   QuotaWindow sevenDay;
 };

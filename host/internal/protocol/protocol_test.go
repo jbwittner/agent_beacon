@@ -22,13 +22,13 @@ func example() *quota.Snapshot {
 
 func message(t *testing.T, s *quota.Snapshot, now time.Time) (string, State) {
 	t.Helper()
-	line, state, _ := Message(s, now, 5*time.Minute)
+	line, state, _ := Message(s, now, 5*time.Minute, time.Time{})
 	return line, state
 }
 
 func TestMatchesProtocolExample(t *testing.T) {
-	line, state := message(t, example(), t0)
-	want := `{"quota":{"provider":"claude","test":false,"five_hour":{"used":0.62,"reset_in_s":5400},"seven_day":{"used":0.35,"reset_in_s":302400}}}`
+	line, state, _ := Message(example(), t0, 5*time.Minute, t0.Add(10*time.Minute))
+	want := `{"quota":{"provider":"claude","test":false,"age_s":0,"next_in_s":600,"five_hour":{"used":0.62,"reset_in_s":5400},"seven_day":{"used":0.35,"reset_in_s":302400}}}`
 	if line != want || state != Fresh {
 		t.Errorf("ligne :\n  %s\nattendu :\n  %s (état %v)", line, want, state)
 	}
@@ -45,7 +45,7 @@ func TestUnknownStaysDistinctFromMeasured(t *testing.T) {
 	s.SevenDay = nil                  // fenêtre inconnue
 	s.FiveHour.ResetsAt = time.Time{} // reset inconnu
 	line, _ := message(t, s, t0)
-	want := `{"quota":{"provider":"claude","test":false,"five_hour":{"used":0.62},"seven_day":null}}`
+	want := `{"quota":{"provider":"claude","test":false,"age_s":0,"five_hour":{"used":0.62},"seven_day":null}}`
 	if line != want {
 		t.Errorf("ligne :\n  %s\nattendu :\n  %s", line, want)
 	}
@@ -74,7 +74,7 @@ func TestValuesAreNotAltered(t *testing.T) {
 
 func TestRetransmissionDoesNotRefresh(t *testing.T) {
 	// 10 min plus tard (limite 1 h) : même valeur, reset décompté depuis la mesure.
-	line, _, _ := Message(example(), t0.Add(10*time.Minute), time.Hour)
+	line, _, _ := Message(example(), t0.Add(10*time.Minute), time.Hour, time.Time{})
 	if !strings.Contains(line, `"five_hour":{"used":0.62,"reset_in_s":4800}`) {
 		t.Errorf("reset_in_s doit décroître avec le temps : %s", line)
 	}
@@ -85,12 +85,12 @@ func TestRetransmissionDoesNotRefresh(t *testing.T) {
 
 func TestStaleSnapshotIsSentAsAbsent(t *testing.T) {
 	maxAge := 5 * time.Minute
-	if _, state, _ := Message(example(), t0.Add(maxAge), maxAge); state != Fresh {
+	if _, state, _ := Message(example(), t0.Add(maxAge), maxAge, time.Time{}); state != Fresh {
 		t.Errorf("à la limite exacte, encore à jour : %v", state)
 	}
 	s := example()
 	s.Test = true
-	line, state, _ := Message(s, t0.Add(maxAge+time.Second), maxAge)
+	line, state, _ := Message(s, t0.Add(maxAge+time.Second), maxAge, time.Time{})
 	want := `{"quota":{"provider":"claude","test":true,"five_hour":null,"seven_day":null}}`
 	if line != want || state != Stale {
 		t.Errorf("mesure périmée :\n  %s (%v)\nattendu :\n  %s (périmé)", line, state, want)
@@ -116,7 +116,7 @@ func TestResetRoundsDown(t *testing.T) {
 func TestResetBeyondThirtyDaysIsUnknown(t *testing.T) {
 	s := example()
 	s.SevenDay.ResetsAt = t0.Add(MaxResetIn + time.Second)
-	line, _, notes := Message(s, t0, time.Hour)
+	line, _, notes := Message(s, t0, time.Hour, time.Time{})
 	if !strings.Contains(line, `"seven_day":{"used":0.35}`) || len(notes) != 1 {
 		t.Errorf("reset trop lointain : %s, notes %v", line, notes)
 	}
@@ -148,8 +148,25 @@ func TestUnavailableLine(t *testing.T) {
 }
 
 func TestStatusAbsentFromMeasuredQuota(t *testing.T) {
-	line, _, _ := Message(&quota.Snapshot{Provider: "claude", AcquiredAt: t0}, t0, time.Minute)
+	line, _, _ := Message(&quota.Snapshot{Provider: "claude", AcquiredAt: t0}, t0, time.Minute, time.Time{})
 	if strings.Contains(line, "status") {
 		t.Errorf("status dans une mesure : %s", line)
+	}
+}
+
+func TestAgeAndNextRefresh(t *testing.T) {
+	now := t0.Add(25*time.Minute + 30*time.Second)
+	line, _, _ := Message(example(), now, time.Hour, now.Add(4*time.Minute+500*time.Millisecond))
+	if !strings.Contains(line, `"age_s":1530,"next_in_s":240,`) {
+		t.Errorf("âge et prochaine mesure (arrondis vers le bas) : %s", line)
+	}
+	// Mesure en retard sur l'échéance (requête en cours) : 0, jamais négatif.
+	line, _, _ = Message(example(), now, time.Hour, now.Add(-time.Second))
+	if !strings.Contains(line, `"next_in_s":0,`) {
+		t.Errorf("échéance passée : %s", line)
+	}
+	// Sans échéance (API de test) : pas de next_in_s.
+	if line, _, _ = Message(example(), now, time.Hour, time.Time{}); strings.Contains(line, "next_in_s") {
+		t.Errorf("next_in_s sans échéance : %s", line)
 	}
 }

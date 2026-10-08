@@ -254,8 +254,8 @@ func (s *session) handle(line string) bool {
 	case strings.HasPrefix(line, "# pret"):
 		s.cfg.Log.Printf("< %s", line)
 		s.cfg.Monitor.update(func(st *Status) { st.Board = line })
-		if !strings.Contains(line, "protocole 3") {
-			s.cfg.Log.Printf("attention : ce programme parle le protocole 3, le Beacon annonce autre chose (firmware à mettre à jour ?)")
+		if !strings.Contains(line, "protocole 4") {
+			s.cfg.Log.Printf("attention : ce programme parle le protocole 4, le Beacon annonce autre chose (firmware à mettre à jour ?)")
 		}
 		return true
 	case strings.HasPrefix(line, "#"):

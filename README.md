@@ -67,7 +67,7 @@ Code doit être installé et connecté. Pour les essais, l'API de test, fermée
 par défaut, les remplace par des quotas d'essai :
 
 ```bash
-./dev.sh host              # quotas réels de Claude, une mesure par minute
+./dev.sh host              # quotas réels de Claude, une mesure toutes les 10 min
 ./dev.sh host -test-api    # API de test sur http://127.0.0.1:7341 (collection Bruno : host/bruno)
 ./dev.sh api-test          # rejoue la collection Bruno contre ce beacon-host
 ./dev.sh sim-port          # sans carte : simulateur derrière un port virtuel (puis host -port …)
@@ -93,7 +93,7 @@ ligne JSON par message :
 
 | Document | Contenu |
 |---|---|
-| [docs/protocole.md](docs/protocole.md) | protocole série v3 : contrat avec l'hôte |
+| [docs/protocole.md](docs/protocole.md) | protocole série v4 : contrat avec l'hôte |
 | [docs/ecran.md](docs/ecran.md) | chaque état de l'écran, avec captures |
 | [docs/architecture.md](docs/architecture.md) | organisation du code, règles, recettes de modification |
 | [docs/hote.md](docs/hote.md) | programme du PC `beacon-host` : lancement, quotas réels, API de test, émission, tests |

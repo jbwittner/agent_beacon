@@ -269,6 +269,70 @@ void test_status_replaces_quotas_then_quotas_come_back() {
   TEST_ASSERT_EQUAL_STRING("62 %", v.fiveHour.value);
 }
 
+// --- Mesure ancienne et minuteur ------------------------------------------------
+
+static Message timed_message(uint32_t ageS, bool nextKnown, uint32_t nextInS) {
+  Message m = quota_message();
+  m.quota.ageKnown = true;
+  m.quota.ageS = ageS;
+  m.quota.nextKnown = nextKnown;
+  m.quota.nextInS = nextInS;
+  return m;
+}
+
+void test_countdown_to_next_refresh() {
+  ScreenView v = view_after(timed_message(0, true, 420), 0, 0);
+  TEST_ASSERT_EQUAL_STRING("mise à jour dans 7 min", v.refresh);
+  // Décompté localement entre deux messages.
+  v = view_after(timed_message(0, true, 420), 0, 181000);
+  TEST_ASSERT_EQUAL_STRING("mise à jour dans 3 min", v.refresh);
+  v = view_after(timed_message(0, true, 420), 0, 420000);
+  TEST_ASSERT_EQUAL_STRING("mise à jour en cours", v.refresh);
+}
+
+void test_no_refresh_line_without_host_information() {
+  TEST_ASSERT_EQUAL_STRING("", view_after(quota_message(), 0, 0).refresh);
+  TEST_ASSERT_EQUAL_STRING("", view_after(timed_message(60, false, 0), 0, 0).refresh);
+}
+
+void test_old_measure_is_greyed_with_its_age() {
+  // 19 min : encore à jour, couleurs normales.
+  ScreenView v = view_after(timed_message(19 * 60, true, 240), 0, 0);
+  TEST_ASSERT_EQUAL(Tone::Normal, v.fiveHour.tone);
+
+  // 21 min (vieillie localement) : valeur gardée, grisée, âge affiché.
+  v = view_after(timed_message(19 * 60, true, 240), 0, 120000);
+  TEST_ASSERT_EQUAL(Tone::Stale, v.fiveHour.tone);
+  TEST_ASSERT_EQUAL(Tone::Stale, v.sevenDay.tone);
+  TEST_ASSERT_EQUAL_STRING("62 %", v.fiveHour.value);
+  TEST_ASSERT_EQUAL(62, v.fiveHour.arcPercent);
+  TEST_ASSERT_EQUAL_STRING("il y a 21 min · màj dans 2 min", v.refresh);
+  TEST_ASSERT_TRUE(v.mascotActive);
+}
+
+void test_stale_threshold_is_exclusive() {
+  TEST_ASSERT_EQUAL(Tone::Normal, view_after(timed_message(kStaleAfterS, false, 0), 0, 0).fiveHour.tone);
+  TEST_ASSERT_EQUAL(Tone::Stale, view_after(timed_message(kStaleAfterS + 1, false, 0), 0, 0).fiveHour.tone);
+}
+
+void test_old_measure_never_gets_threshold_colour() {
+  Message m = timed_message(30 * 60, false, 0);
+  m.quota.fiveHour.used = 0.97f;
+  ScreenView v = view_after(m, 0, 0);
+  TEST_ASSERT_EQUAL(Tone::Stale, v.fiveHour.tone);
+  TEST_ASSERT_EQUAL_STRING("mesuré il y a 30 min", v.refresh);
+}
+
+void test_old_measure_refreshing_and_passed_reset() {
+  Message m = timed_message(25 * 60, true, 0);
+  m.quota.fiveHour = {true, 0.62f, true, 10};
+  ScreenView v = view_after(m, 0, 11000);
+  TEST_ASSERT_EQUAL_STRING("il y a 25 min · màj en cours", v.refresh);
+  // Reset passé : la valeur n'est plus montrée du tout, même grisée.
+  TEST_ASSERT_EQUAL(Tone::Unavailable, v.fiveHour.tone);
+  TEST_ASSERT_EQUAL_STRING("--", v.fiveHour.value);
+}
+
 int main() {
   UNITY_BEGIN();
   RUN_TEST(test_format_duration);
@@ -292,5 +356,11 @@ int main() {
   RUN_TEST(test_expired_token_shows_standby);
   RUN_TEST(test_each_status_has_its_own_screen);
   RUN_TEST(test_status_replaces_quotas_then_quotas_come_back);
+  RUN_TEST(test_countdown_to_next_refresh);
+  RUN_TEST(test_no_refresh_line_without_host_information);
+  RUN_TEST(test_old_measure_is_greyed_with_its_age);
+  RUN_TEST(test_stale_threshold_is_exclusive);
+  RUN_TEST(test_old_measure_never_gets_threshold_colour);
+  RUN_TEST(test_old_measure_refreshing_and_passed_reset);
   return UNITY_END();
 }

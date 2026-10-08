@@ -1,5 +1,5 @@
 // Package protocol fabrique les lignes envoyées au Beacon (protocole série
-// version 3, docs/protocole.md).
+// version 4, docs/protocole.md).
 //
 // Chaque émission est recalculée à partir de l'instantané et de l'heure
 // courante : le temps restant avant reset décroît, et une mesure trop
@@ -15,7 +15,7 @@ import (
 )
 
 // Version du protocole parlé, annoncée par le Beacon dans « # pret ».
-const Version = 3
+const Version = 4
 
 // MaxLineBytes : au-delà, le Beacon ignore la ligne entière.
 const MaxLineBytes = 511
@@ -60,6 +60,8 @@ type wireQuota struct {
 	Provider string      `json:"provider"`
 	Test     bool        `json:"test"`
 	Status   string      `json:"status,omitempty"`
+	AgeS     *int64      `json:"age_s,omitempty"`
+	NextInS  *int64      `json:"next_in_s,omitempty"`
 	FiveHour *wireWindow `json:"five_hour"`
 	SevenDay *wireWindow `json:"seven_day"`
 }
@@ -77,15 +79,23 @@ type wireMessage struct {
 //     une mesure ancienne comme si elle était actuelle ;
 //   - sinon : les valeurs mesurées, avec reset_in_s recalculé.
 //
+// Avec les valeurs partent `age_s`, l'âge de la mesure (le Beacon grise une
+// valeur ancienne), et, si `next` est connu, `next_in_s`, le temps avant la
+// prochaine mesure prévue (minuteur à l'écran).
+//
 // `notes` signale les adaptations faites (reset trop lointain).
-func Message(snap *quota.Snapshot, now time.Time, maxAge time.Duration) (line string, state State, notes []string) {
+func Message(snap *quota.Snapshot, now time.Time, maxAge time.Duration, next time.Time) (line string, state State, notes []string) {
 	if snap == nil {
 		return Heartbeat, NoData, nil
 	}
 	msg := wireMessage{wireQuota{Provider: snap.Provider, Test: snap.Test}}
+	if !next.IsZero() {
+		msg.Quota.NextInS = seconds(next.Round(0).Sub(now.Round(0)))
+	}
 	state = Stale
 	if snap.Age(now) <= maxAge {
 		state = Fresh
+		msg.Quota.AgeS = seconds(snap.Age(now))
 		msg.Quota.FiveHour, notes = window("five_hour", snap.FiveHour, now, notes)
 		msg.Quota.SevenDay, notes = window("seven_day", snap.SevenDay, now, notes)
 	}
@@ -99,6 +109,12 @@ func Message(snap *quota.Snapshot, now time.Time, maxAge time.Duration) (line st
 		panic(fmt.Sprintf("ligne de %d octets, limite %d", len(data), MaxLineBytes))
 	}
 	return string(data), state, notes
+}
+
+// seconds : arrondi vers le bas, jamais négatif.
+func seconds(d time.Duration) *int64 {
+	s := max(int64(d/time.Second), 0)
+	return &s
 }
 
 func window(key string, w *quota.Window, now time.Time, notes []string) (*wireWindow, []string) {

@@ -10,7 +10,7 @@
 // en lecture seule). L'API de test, ouverte à la demande, les remplace par des
 // quotas d'essai :
 //
-//	beacon-host                          quotas réels, une mesure par minute
+//	beacon-host                          quotas réels, une mesure toutes les 10 min
 //	beacon-host -test-api                quotas d'essai par l'API de test sur 127.0.0.1:7341
 //	beacon-host -port -                  lignes sur la sortie standard, sans carte
 package main
@@ -38,14 +38,15 @@ import (
 	"forgejo.wittner.tech/jbwittner/agent_beacon/host/internal/single"
 )
 
-// DefaultMaxAge : âge au-delà duquel une mesure n'est plus affichée comme
-// actuelle. Avec une mesure par minute (#14), 5 minutes laissent passer
-// quelques échecs de récupération sans afficher de valeur dépassée.
-const DefaultMaxAge = 5 * time.Minute
+// DefaultMaxAge : âge au-delà duquel une mesure n'est plus envoyée du tout.
+// En deçà, elle part avec son âge (`age_s`) et le Beacon la grise quand elle
+// vieillit : une valeur de 20 min reste plus utile qu'un écran vide, ces
+// pourcentages bougeant lentement.
+const DefaultMaxAge = 24 * time.Hour
 
-// minInterval : en dessous, on interrogerait Anthropic plus souvent que le
-// Beacon ne reçoit de lignes.
-const minInterval = 10 * time.Second
+// minInterval : l'endpoint des quotas renvoie des 429 persistants quand on
+// l'interroge trop souvent ; en dessous d'une minute, c'est assuré.
+const minInterval = time.Minute
 
 func main() {
 	// Date et heure : le service tourne des jours (./dev.sh install).
@@ -64,7 +65,7 @@ func run(args []string) error {
 	testAPIAddr := flags.String("test-api-addr", api.DefaultAddr, "adresse d'écoute de l'API de test (boucle locale uniquement)")
 	portPath := flags.String("port", "", "port série du Beacon (détecté si absent), ou - pour la sortie standard")
 	interval := flags.Duration("interval", claude.DefaultInterval, "intervalle entre deux mesures des quotas Claude")
-	maxAge := flags.Duration("max-age", DefaultMaxAge, "âge au-delà duquel une mesure est envoyée comme absente")
+	maxAge := flags.Duration("max-age", DefaultMaxAge, "âge au-delà duquel une mesure n'est plus envoyée (fenêtres absentes)")
 	heartbeat := flags.Duration("heartbeat", link.Defaults.Heartbeat, "intervalle maximal entre deux émissions (le Beacon coupe après 30 s)")
 	verbose := flags.Bool("v", false, "journalise chaque ligne envoyée et reçue")
 	check := flags.Bool("check", false, "vérifie les options et s'arrête (utilisé par ./dev.sh install)")
@@ -132,7 +133,11 @@ func run(args []string) error {
 		if err != nil {
 			return err
 		}
-		measured := &claude.Source{Store: credentials, Client: claude.NewClient(nil), Interval: *interval, Now: time.Now}
+		statePath, err := claude.DefaultStatePath()
+		if err != nil {
+			return err
+		}
+		measured := &claude.Source{Store: credentials, Client: claude.NewClient(nil), Interval: *interval, Now: time.Now, StatePath: statePath}
 		go measured.Run(ctx)
 		quotas, name = measured, "Claude"
 		source = fmt.Sprintf("quotas Claude (%s, jeton : %s) toutes les %s", claude.UsageURL, credentials.Describe(), *interval)
@@ -221,7 +226,7 @@ func (s *stdout) Close() error {
 func usage(w io.Writer, flags *flag.FlagSet) {
 	fmt.Fprint(w, `Usage : beacon-host [options]
 
-Alimente le Beacon par USB (protocole série v3). Tourne jusqu'à Ctrl-C ;
+Alimente le Beacon par USB (protocole série v4). Tourne jusqu'à Ctrl-C ;
 reprend seul après un débranchement. Mesure les quotas Claude avec le jeton
 de Claude Code (lu, jamais modifié) ; -test-api les remplace par des quotas
 d'essai.
