@@ -607,8 +607,17 @@ Une page web locale montre ce que le Beacon affiche, sans la carte :
   avec en plus l'erreur de la dernière mesure (réseau, 429…), que le Beacon ne
   montre pas ;
 - l'état de la liaison : Beacon connecté (port, version du firmware) ou non ;
+- **Sessions** : chaque session d'agent vue au dernier relevé, la plus
+  urgente d'abord (autorisation demandée, question posée, échec, terminé,
+  travaille, au repos), avec projet, nom, outil → écran du Beacon et depuis
+  quand ; pastille aux couleurs des notifications du Beacon (D55) ;
+- **Historique** : courbes des quotas mesurés, Claude sur 7 jours (5 h et
+  7 jours), Copilot sur 30 jours, seuils 80 / 95 % en pointillés, valeurs au
+  survol (voir [Historique des mesures](#historique-des-mesures)) ;
 - **Santé** : version de `beacon-host` (`git describe`, injectée par
-  `./dev.sh`) et heure de démarrage, source des quotas, liaison (dernière
+  `./dev.sh`) et heure de démarrage, source des quotas, liaison (protocole et
+  firmware de la carte comparés à ceux attendus, voir
+  [Firmware attendu](#firmware-attendu) ; dernière
   ligne envoyée, accusés « # ok »), dernière mesure réussie et prochaine de
   chaque fournisseur avec la dernière erreur, outils suivis pour les agents
   (erreur du service OpenCode comprise), notifications transmises ou coupées ;
@@ -617,15 +626,17 @@ Une page web locale montre ce que le Beacon affiche, sans la carte :
 - **Journal** : les 200 dernières lignes de log, gardées en mémoire (pas lues
   dans le fichier de log du service).
 
-Les notifications n'y figurent pas.
+Les notifications y figurent par l'état des sessions ; le tableau de bord ne
+les acquitte pas.
 
 Ouverte par défaut, avec ou sans `-test-api`, carte branchée ou non. La page
-relit `GET /v1/state` toutes les 2 s ; textes, couleurs et remplissages y sont
+relit `GET /v1/state` toutes les 2 s et `GET /v1/history` toutes les
+minutes ; textes, couleurs et remplissages y sont
 déjà calculés par `beacon-host` (`internal/dashboard`, testé), avec les mêmes
 règles que l'écran du Beacon : seuils 80 % / 95 % sur le pourcentage arrondi,
 mesure de plus de 20 min grisée, fenêtre absente ou reset atteint sans valeur.
 Thème clair ou sombre selon le système. Une seule page, les sections les
-unes sous les autres. Seulement l'état actuel : pas d'historique.
+unes sous les autres.
 
 Si le port est déjà pris, `beacon-host` le journalise et continue sans tableau
 de bord : le Beacon reste alimenté.
@@ -637,6 +648,49 @@ envoyées au Beacon, les réglages et les logs, où ni jeton ni mot de passe
 n'apparaissent jamais. La page ne
 charge rien d'ailleurs (`Content-Security-Policy`) et place les données en
 texte, jamais en HTML.
+
+### Historique des mesures
+
+Chaque mesure **réelle** est ajoutée à
+`~/Library/Caches/agent-beacon/history.jsonl` (ailleurs : le dossier de cache
+de l'utilisateur), une ligne JSON par mesure :
+
+```json
+{"at":"2026-10-08T12:00:00Z","provider":"claude","windows":{"five_hour":{"used":0.62,"resets_at":"2026-10-08T15:00:00Z"},"seven_day":{"used":0.35,"resets_at":"2026-10-11T08:00:00Z"}}}
+```
+
+- aucune requête de plus : seules les mesures faites pour le Beacon sont
+  gardées, jamais celles de l'API de test ;
+- une mesure aux mêmes valeurs que la précédente n'est gardée qu'au plus
+  toutes les 10 min (Copilot est mesuré toutes les 2 min) ;
+- 35 jours gardés ; le fichier est réécrit au plus une fois par jour pour
+  oublier le plus ancien ;
+- tenu seulement quand le tableau de bord est ouvert (`ui_addr` non vide) ;
+- fichier illisible : courbes absentes, le reste tourne ; erreur d'écriture :
+  journalisée une fois, les courbes restent en mémoire.
+
+Le supprimer remet les courbes à zéro, rien d'autre. Sur la page, deux
+mesures à plus de 45 min l'une de l'autre ne sont pas reliées (PC éteint,
+`beacon-host` arrêté), et chaque courbe garde 600 points au plus (la plus
+haute valeur de chaque intervalle : un pic ne disparaît jamais). Détails :
+D56.
+
+### Firmware attendu
+
+`./dev.sh` (`build_go`) injecte dans `beacon-host` l'empreinte du dernier
+firmware compilé, celle que donne `./dev.sh version`. À chaque « # pret »,
+`beacon-host` la compare à celle de la carte :
+
+```text
+beacon-host 2026/10/08 14:00:02 < # pret (protocole 5, firmware 1a2b3c4d)
+beacon-host 2026/10/08 14:00:02 attention : le Beacon tourne le firmware 1a2b3c4d, celui compilé avec ce programme est 9f8e7d6c (./dev.sh upload)
+```
+
+La ligne **Beacon** de la section Santé passe alors en jaune
+(« attendu 9f8e7d6c : ./dev.sh upload »), ou affiche « (à jour) ». Pour
+qu'ils restent d'accord : téléverser le firmware, puis installer l'hôte
+(`./dev.sh upload`, puis `./dev.sh install`). Sans firmware compilé, ou avec
+le simulateur (pas d'empreinte annoncée) : pas de comparaison. Détails : D54.
 
 ## API de test
 

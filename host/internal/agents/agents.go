@@ -25,6 +25,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strconv"
+	"sync"
 	"time"
 
 	"forgejo.wittner.tech/jbwittner/agent_beacon/host/internal/claude"
@@ -54,6 +55,9 @@ type Counter struct {
 	lastErr string
 	tracker tracker
 	outbox  map[string]*outbox // par fournisseur : événements pas encore envoyés
+
+	mu       sync.Mutex // sessions : lues par le tableau de bord, autre goroutine
+	sessions []Session
 }
 
 // Counts : agents en cours, par écran du Beacon. Claude : sessions Claude
@@ -98,9 +102,10 @@ func (c *Counter) Refresh(now time.Time) bool {
 		return c.pending() // reste d'une ligne pleine : part au prochain envoi
 	}
 	c.scanned, c.last = true, now
-	busy, observed := c.claudeCode()
+	busy, observed, others := c.claudeCode()
 	counts := Counts{Claude: busy}
 	c.push(c.tracker.update(claudePrefix, observed, now))
+	seen := slices.Concat(observed, others)
 	if c.OpenCode != nil {
 		// En erreur, zéro : l'écran n'affiche rien plutôt qu'un faux compte.
 		// Les sessions suivies et leurs notifications sont gardées, sans
@@ -111,8 +116,10 @@ func (c *Counter) Refresh(now time.Time) bool {
 			counts.Claude += scan.counts[quota.Claude]
 			counts.Copilot += scan.counts[quota.Copilot]
 			c.push(c.tracker.update(openCodePrefix, scan.observed, now))
+			seen = append(seen, scan.observed...)
 		}
 	}
+	c.list(seen, now)
 	changed := counts != c.counts
 	c.counts = counts
 	return changed || c.pending()
@@ -273,11 +280,13 @@ var waitingForPermission = map[string]bool{
 }
 
 // claudeCode compte les sessions Claude Code "busy" dont le processus vit
-// encore, et observe les sessions interactives pour leurs notifications.
-// Dossier absent (Claude Code jamais lancé) ou fichier illisible : rien.
-func (c *Counter) claudeCode() (busy int, observed []observation) {
+// encore, et observe les sessions interactives pour leurs notifications ;
+// `others` : les autres sessions vivantes (claude -p, SDK…), pour la liste
+// du tableau de bord seulement. Dossier absent (Claude Code jamais lancé) ou
+// fichier illisible : rien.
+func (c *Counter) claudeCode() (busy int, observed, others []observation) {
 	if c.ClaudeDir == "" {
-		return 0, nil
+		return 0, nil, nil
 	}
 	paths, _ := filepath.Glob(filepath.Join(c.ClaudeDir, "*.json"))
 	alive := c.Alive
@@ -304,10 +313,6 @@ func (c *Counter) claudeCode() (busy int, observed []observation) {
 		if session.Status == "busy" {
 			busy++
 		}
-		// claude -p, SDK… : personne n'attend devant l'écran.
-		if session.Kind != "" && session.Kind != "interactive" {
-			continue
-		}
 		o := observation{
 			key:      claudePrefix + strconv.Itoa(session.PID),
 			provider: quota.Claude,
@@ -329,9 +334,14 @@ func (c *Counter) claudeCode() (busy int, observed []observation) {
 			}
 			o.marker = session.WaitingFor + "@" + strconv.FormatInt(session.StatusUpdatedAt, 10)
 		}
+		// claude -p, SDK… : personne n'attend devant l'écran.
+		if session.Kind != "" && session.Kind != "interactive" {
+			others = append(others, o)
+			continue
+		}
 		observed = append(observed, o)
 	}
-	return busy, observed
+	return busy, observed, others
 }
 
 // projectName : nom du dossier de travail, sans son chemin.

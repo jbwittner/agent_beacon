@@ -38,6 +38,7 @@ const (
 type Page struct {
 	Link      LinkView       `json:"link"`
 	Providers []ProviderView `json:"providers"`
+	Sessions  SessionsView   `json:"sessions"`
 	Health    []HealthRow    `json:"health"`
 	Config    ConfigView     `json:"config"`
 	Logs      []string       `json:"logs"` // de la plus ancienne à la plus récente
@@ -83,7 +84,7 @@ type WindowView struct {
 // Build calcule la page à `now`. Les heures sont écrites dans le fuseau de
 // `now`.
 func Build(reports []feed.Report, status link.Status, now time.Time) Page {
-	page := Page{Link: buildLink(status), Providers: []ProviderView{}, Health: []HealthRow{}, Logs: []string{}}
+	page := Page{Link: buildLink(status), Providers: []ProviderView{}, Sessions: SessionsView{List: []SessionView{}}, Health: []HealthRow{}, Logs: []string{}}
 	for _, r := range reports {
 		page.Providers = append(page.Providers, buildProvider(r, now))
 	}

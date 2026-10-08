@@ -3,6 +3,7 @@ package feed
 import (
 	"bytes"
 	"errors"
+	"io"
 	"log"
 	"slices"
 	"strings"
@@ -333,5 +334,21 @@ func TestDisabledProviderSendsItsStatus(t *testing.T) {
 	f.Refresh(t0.Add(time.Second))
 	if n := strings.Count(logs.String(), "\n"); n != 2 || !strings.Contains(logs.String(), "retire de la rotation") {
 		t.Errorf("logs, une fois chacun :\n%s", logs.String())
+	}
+}
+
+type recorder struct{ got []*quota.Snapshot }
+
+func (r *recorder) Record(s *quota.Snapshot) { r.got = append(r.got, s) }
+
+func TestGroupHandsMeasuresToHistory(t *testing.T) {
+	claude := &fakeSource{snap: &quota.Snapshot{Provider: quota.Claude, AcquiredAt: t0}}
+	logger := log.New(io.Discard, "", 0)
+	history := &recorder{}
+	group := Group{Feeds: []*Feed{New(claude, quota.Claude, "Claude", time.Hour, logger), New(&fakeSource{}, quota.Copilot, "Copilot", time.Hour, logger)}, History: history}
+	group.Refresh(t0)
+	// Chaque relecture : la mesure courante de chaque fournisseur, nil compris.
+	if len(history.got) != 2 || history.got[0] != claude.snap || history.got[1] != nil {
+		t.Errorf("reçu : %+v", history.got)
 	}
 }

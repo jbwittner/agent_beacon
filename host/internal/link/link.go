@@ -14,6 +14,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"forgejo.wittner.tech/jbwittner/agent_beacon/host/internal/protocol"
 )
 
 // Endpoint est une liaison ouverte.
@@ -50,6 +52,37 @@ type Config struct {
 	Log          *log.Logger
 	Now          func() time.Time
 	Monitor      *Monitor // facultatif : état consultable de la liaison
+	// Firmware : empreinte du firmware compilé avec ce programme (8
+	// caractères, comme dans « # pret ») ; vide : inconnue, pas de
+	// comparaison.
+	Firmware string
+}
+
+// Ready : ce que la carte annonce au démarrage,
+// « # pret (protocole 5, firmware 1a2b3c4d) ».
+type Ready struct {
+	Protocol int    // 0 : non annoncé
+	Firmware string // empreinte de l'ELF ; vide : non annoncée (simulateur)
+}
+
+// ParseReady lit une annonce « # pret » ; faux pour toute autre ligne.
+func ParseReady(line string) (Ready, bool) {
+	rest, ok := strings.CutPrefix(line, "# pret")
+	if !ok {
+		return Ready{}, false
+	}
+	var r Ready
+	rest = strings.Trim(strings.TrimSpace(rest), "()")
+	for part := range strings.SplitSeq(rest, ",") {
+		key, value, _ := strings.Cut(strings.TrimSpace(part), " ")
+		switch key {
+		case "protocole":
+			fmt.Sscan(value, &r.Protocol)
+		case "firmware":
+			r.Firmware = strings.TrimSpace(value)
+		}
+	}
+	return r, true
 }
 
 // Status est l'état de la liaison à un instant donné.
@@ -319,8 +352,12 @@ func (s *session) handle(line string) bool {
 	case strings.HasPrefix(line, "# pret"):
 		s.cfg.Log.Printf("< %s", line)
 		s.cfg.Monitor.update(func(st *Status) { st.Board = line })
-		if !strings.Contains(line, "protocole 5") {
-			s.cfg.Log.Printf("attention : ce programme parle le protocole 5, le Beacon annonce autre chose (firmware à mettre à jour ?)")
+		ready, _ := ParseReady(line)
+		switch {
+		case ready.Protocol != protocol.Version:
+			s.cfg.Log.Printf("attention : ce programme parle le protocole %d, le Beacon annonce autre chose (firmware à mettre à jour ?)", protocol.Version)
+		case s.cfg.Firmware != "" && ready.Firmware != "" && ready.Firmware != s.cfg.Firmware:
+			s.cfg.Log.Printf("attention : le Beacon tourne le firmware %s, celui compilé avec ce programme est %s (./dev.sh upload)", ready.Firmware, s.cfg.Firmware)
 		}
 		return true
 	case strings.HasPrefix(line, "#"):

@@ -410,6 +410,38 @@ func TestWarnsOnOtherProtocolVersion(t *testing.T) {
 	}
 }
 
+func TestParseReady(t *testing.T) {
+	for line, want := range map[string]Ready{
+		"# pret (protocole 5, firmware 1a2b3c4d)": {Protocol: 5, Firmware: "1a2b3c4d"},
+		"# pret (protocole 5)":                    {Protocol: 5},
+		"# pret":                                  {},
+	} {
+		if got, ok := ParseReady(line); !ok || got != want {
+			t.Errorf("%q : %+v, attendu %+v", line, got, want)
+		}
+	}
+	if _, ok := ParseReady("# ok"); ok {
+		t.Error("« # ok » lu comme une annonce")
+	}
+}
+
+func TestWarnsOnOtherFirmware(t *testing.T) {
+	cfg := fast
+	cfg.Firmware = "1234abcd"
+	h := start(t, cfg, &fakeFeed{}, true)
+	b := h.board(t)
+	b.say(t, "# pret (protocole 5, firmware 1234abcd)")
+	b.expect(t, "L1", time.Second)
+	if strings.Contains(h.logs.String(), "attention") {
+		t.Errorf("même firmware signalé : %q", h.logs.String())
+	}
+	b.say(t, "# pret (protocole 5, firmware 99999999)")
+	b.expect(t, "L2", time.Second)
+	if !strings.Contains(h.logs.String(), "firmware 99999999, celui compilé avec ce programme est 1234abcd") {
+		t.Errorf("autre firmware non signalé : %q", h.logs.String())
+	}
+}
+
 func TestMonitorFollowsTheLink(t *testing.T) {
 	cfg := fast
 	cfg.Heartbeat = time.Hour

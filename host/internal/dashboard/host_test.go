@@ -40,7 +40,7 @@ func TestHealth(t *testing.T) {
 
 	for label, want := range map[string]HealthRow{
 		"beacon-host":        {"beacon-host", "v1.2.0-3-gabc1234 · démarré à 11:55 (il y a 2 h 05)", HealthOK},
-		"Beacon":             {"Beacon", "/dev/cu.usbmodem1101 · pret (protocole 5, firmware 1a2b3c4d) · dernière ligne il y a 3 s · 1 520 accusés « # ok »", HealthOK},
+		"Beacon":             {"Beacon", "/dev/cu.usbmodem1101 · protocole 5, firmware 1a2b3c4d · dernière ligne il y a 3 s · 1 520 accusés « # ok »", HealthOK},
 		"Mesures Claude":     {"Mesures Claude", "dernière réussie à 13:57 · prochaine dans 7 min (14:07) · trop de requêtes (429)", HealthWarning},
 		"Mesures Copilot":    {"Mesures Copilot", "désactivées (config.json)", HealthOff},
 		"Agents Claude Code": {"Agents Claude Code", "suivis · ~/.claude/sessions", HealthOK},
@@ -56,6 +56,24 @@ func TestHealth(t *testing.T) {
 	rows = rowsByLabel(buildHealth(info, nil, link.Status{}, "", t0))
 	if rows["Agents OpenCode"].Tone != HealthOff || rows["Beacon"].Value != "non branché" || strings.HasPrefix(rows["beacon-host"].Value, " ·") {
 		t.Errorf("sans OpenCode ni carte : %+v", rows)
+	}
+}
+
+func TestBoardVersion(t *testing.T) {
+	for _, c := range []struct {
+		board, firmware, want string
+		tone                  string
+	}{
+		{"# pret (protocole 5, firmware 1a2b3c4d)", "1a2b3c4d", "pipe · protocole 5, firmware 1a2b3c4d (à jour) · 0 accusé « # ok »", HealthOK},
+		{"# pret (protocole 5, firmware 1a2b3c4d)", "99999999", "pipe · protocole 5, firmware 1a2b3c4d, attendu 99999999 : ./dev.sh upload · 0 accusé « # ok »", HealthWarning},
+		{"# pret (protocole 4, firmware 1a2b3c4d)", "1a2b3c4d", "pipe · protocole 4, attendu 5 : ./dev.sh upload · 0 accusé « # ok »", HealthWarning},
+		{"# pret (protocole 5)", "1a2b3c4d", "pipe · protocole 5 · 0 accusé « # ok »", HealthOK}, // simulateur
+		{"", "1a2b3c4d", "pipe · 0 accusé « # ok »", HealthOK},                                   // pas encore annoncé
+	} {
+		row := buildBoardHealth(link.Status{Connected: true, Port: "pipe", Board: c.board}, c.firmware, t0)
+		if row.Value != c.want || row.Tone != c.tone {
+			t.Errorf("%q, attendu %s :\n %q (%s)\nattendu\n %q (%s)", c.board, c.firmware, row.Value, row.Tone, c.want, c.tone)
+		}
 	}
 }
 

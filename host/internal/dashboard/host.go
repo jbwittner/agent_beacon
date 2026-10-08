@@ -8,12 +8,14 @@ import (
 	"forgejo.wittner.tech/jbwittner/agent_beacon/host/internal/config"
 	"forgejo.wittner.tech/jbwittner/agent_beacon/host/internal/feed"
 	"forgejo.wittner.tech/jbwittner/agent_beacon/host/internal/link"
+	"forgejo.wittner.tech/jbwittner/agent_beacon/host/internal/protocol"
 	"forgejo.wittner.tech/jbwittner/agent_beacon/host/internal/quota"
 )
 
 // HostInfo : ce que beacon-host sait de lui-même, fixé au démarrage.
 type HostInfo struct {
 	Version        string    // git describe ; vide : inconnue
+	Firmware       string    // empreinte du firmware compilé avec ce programme ; vide : inconnue
 	Started        time.Time // lancement
 	Source         string    // « quotas réels », « API de test http://… »
 	ClaudeSessions string    // dossier des sessions Claude Code suivi ; vide : non suivi
@@ -53,7 +55,7 @@ func buildHealth(info HostInfo, reports []feed.Report, status link.Status, agent
 	rows := []HealthRow{
 		{Label: "beacon-host", Value: host, Tone: HealthOK},
 		{Label: "Source", Value: info.Source},
-		buildBoardHealth(status, now),
+		buildBoardHealth(status, info.Firmware, now),
 	}
 	for _, r := range reports {
 		rows = append(rows, buildMeasureHealth(r, now))
@@ -74,21 +76,47 @@ func buildHealth(info HostInfo, reports []feed.Report, status link.Status, agent
 	return rows
 }
 
-func buildBoardHealth(status link.Status, now time.Time) HealthRow {
+// buildBoardHealth : port, version annoncée par la carte (comparée à celle
+// compilée avec beacon-host, `firmware`), dernière émission.
+func buildBoardHealth(status link.Status, firmware string, now time.Time) HealthRow {
 	row := HealthRow{Label: "Beacon", Value: "non branché", Tone: HealthWarning}
 	if !status.Connected {
 		return row
 	}
+	row.Tone = HealthOK
 	parts := []string{status.Port}
-	if board := strings.TrimSpace(strings.TrimPrefix(status.Board, "#")); board != "" {
-		parts = append(parts, board)
+	if ready, ok := link.ParseReady(status.Board); ok {
+		version, upToDate := boardVersion(ready, firmware)
+		parts = append(parts, version)
+		if !upToDate {
+			row.Tone = HealthWarning
+		}
 	}
 	if !status.LastSentAt.IsZero() {
 		parts = append(parts, "dernière ligne il y a "+shortDuration(now.Sub(status.LastSentAt)))
 	}
 	parts = append(parts, plural(status.Acks, "accusé", "accusés")+" « # ok »")
-	row.Value, row.Tone = strings.Join(parts, " · "), HealthOK
+	row.Value = strings.Join(parts, " · ")
 	return row
+}
+
+// boardVersion : « protocole 5, firmware 1a2b3c4d (à jour) » ; faux quand
+// la carte ne parle pas le protocole de beacon-host ou ne tourne pas le
+// firmware compilé avec lui.
+func boardVersion(ready link.Ready, firmware string) (string, bool) {
+	if ready.Protocol != protocol.Version {
+		return fmt.Sprintf("protocole %d, attendu %d : ./dev.sh upload", ready.Protocol, protocol.Version), false
+	}
+	text := fmt.Sprintf("protocole %d", ready.Protocol)
+	switch {
+	case ready.Firmware == "":
+		return text, true
+	case firmware == "":
+		return text + ", firmware " + ready.Firmware, true
+	case ready.Firmware != firmware:
+		return text + ", firmware " + ready.Firmware + ", attendu " + firmware + " : ./dev.sh upload", false
+	}
+	return text + ", firmware " + ready.Firmware + " (à jour)", true
 }
 
 // buildMeasureHealth : dernière mesure réussie, prochaine, dernière erreur.

@@ -85,10 +85,13 @@ need_go() {
 build_go() {
   need_go
   mkdir -p "$GO_BIN"
-  # Version du dépôt dans le programme (logs, tableau de bord).
-  local version
+  # Version du dépôt dans le programme (logs, tableau de bord), et empreinte
+  # du dernier firmware compilé (comme `./dev.sh version`), que beacon-host
+  # compare au « # pret » de la carte. Pas de firmware compilé : vide.
+  local version firmware
   version="$(git describe --tags --always --dirty 2>/dev/null || echo inconnue)"
-  (cd host && go build -ldflags "-X main.version=$version" -o "../$GO_BIN/$1" "./cmd/$1")
+  firmware="$(shasum -a 256 .pio/build/waveshare_21/firmware.elf 2>/dev/null | cut -c1-8)"
+  (cd host && go build -ldflags "-X main.version=$version -X main.firmware=$firmware" -o "../$GO_BIN/$1" "./cmd/$1")
 }
 
 # Convertit les .bmp d'un dossier en .png (sips est fourni avec macOS).

@@ -38,6 +38,7 @@ import (
 	"forgejo.wittner.tech/jbwittner/agent_beacon/host/internal/copilot"
 	"forgejo.wittner.tech/jbwittner/agent_beacon/host/internal/dashboard"
 	"forgejo.wittner.tech/jbwittner/agent_beacon/host/internal/feed"
+	"forgejo.wittner.tech/jbwittner/agent_beacon/host/internal/history"
 	"forgejo.wittner.tech/jbwittner/agent_beacon/host/internal/link"
 	"forgejo.wittner.tech/jbwittner/agent_beacon/host/internal/logtail"
 	"forgejo.wittner.tech/jbwittner/agent_beacon/host/internal/poll"
@@ -50,6 +51,11 @@ import (
 // version : git describe du dépôt, injecté à la compilation par ./dev.sh
 // (-ldflags -X main.version=…) ; vide : compilé autrement.
 var version string
+
+// firmware : empreinte (SHA-256, 8 caractères) du firmware compilé dans le
+// dépôt au moment de compiler ce programme, injectée par ./dev.sh ; vide :
+// aucun firmware compilé. Comparée à celle que la carte annonce.
+var firmware string
 
 // logs : derniers logs, montrés par le tableau de bord.
 var logs = &logtail.Tail{}
@@ -192,8 +198,9 @@ func run(args []string) error {
 	// l'API de test. Ne jamais mélanger les deux garde l'essai distinct du réel.
 	monitor := &link.Monitor{}
 	feeds := feed.Group{Latest: &feed.Latest{}}
-	info := &dashboard.HostInfo{Version: version, Started: started, Config: cfg}
+	info := &dashboard.HostInfo{Version: version, Firmware: firmware, Started: started, Config: cfg}
 	info.Home, _ = os.UserHomeDir()
+	var sessions func() []agents.Session // liste du tableau de bord ; nil : aucun outil suivi
 	// Les agents en cours sont comptés dans les deux cas : ce ne sont pas des
 	// quotas, et l'essai de l'affichage en profite.
 	if cfg.Agents.ClaudeCode || cfg.Agents.OpenCode {
@@ -214,6 +221,7 @@ func run(args []string) error {
 			agents.Done:       !cfg.Notifications.Done,
 		}
 		feeds.Agents = counter
+		sessions = counter.Sessions
 		info.ClaudeSessions = counter.ClaudeDir
 		if counter.OpenCode != nil {
 			info.OpenCode = counter.OpenCode.ServiceFile
@@ -225,7 +233,12 @@ func run(args []string) error {
 	if cfg.UIAddr != "" {
 		// Le tableau de bord est un plus : sans lui (port pris), le Beacon
 		// reste alimenté.
-		board := &dashboard.Server{Latest: feeds.Latest, Monitor: monitor, Now: time.Now, Info: info, Logs: logs}
+		board := &dashboard.Server{Latest: feeds.Latest, Monitor: monitor, Now: time.Now, Info: info, Logs: logs, Sessions: sessions}
+		// Historique des mesures réelles, pour les courbes du tableau de
+		// bord : sans lui (fichier illisible), le reste de la page tient.
+		if h := openHistory(logger); h != nil {
+			feeds.History, board.History = h, h
+		}
 		if err := serve(ctx, "tableau de bord", cfg.UIAddr, board.Handler(), logger); err != nil {
 			logger.Printf("%v ; le Beacon reste alimenté", err)
 		}
@@ -279,7 +292,7 @@ func run(args []string) error {
 	}
 	logger.Printf("mesure périmée après %s ; émission toutes les %s", cfg.MaxAge, cfg.Heartbeat)
 
-	err = link.Run(ctx, link.Config{Heartbeat: cfg.Heartbeat, Verbose: cfg.Verbose, Log: logger, Monitor: monitor},
+	err = link.Run(ctx, link.Config{Heartbeat: cfg.Heartbeat, Verbose: cfg.Verbose, Log: logger, Monitor: monitor, Firmware: firmware},
 		opener(cfg.Port, logger), feeds)
 	logger.Print("arrêt")
 	return err
@@ -346,6 +359,21 @@ func checkOpenCode(ctx context.Context, cfg config.Config, testAPI bool) (string
 	return tool.Check(ctx), nil
 }
 
+// openHistory ouvre l'historique des mesures ; nil (journalisé) s'il ne
+// peut pas être lu.
+func openHistory(logger *log.Logger) *history.History {
+	path, err := history.DefaultPath()
+	if err == nil {
+		var h *history.History
+		if h, err = history.Open(path, history.DefaultKeep, time.Now(), logger); err == nil {
+			logger.Printf("historique des mesures : %s (%s gardés)", path, dashboard.Duration(history.DefaultKeep))
+			return h
+		}
+	}
+	logger.Printf("historique des mesures indisponible : %v ; courbes absentes du tableau de bord", err)
+	return nil
+}
+
 // newFeed : le feed d'un fournisseur, ou celui d'un fournisseur désactivé.
 func newFeed(enabled bool, src feed.Source, provider, name string, maxAge time.Duration, logger *log.Logger) *feed.Feed {
 	if !enabled {
@@ -357,6 +385,9 @@ func newFeed(enabled bool, src feed.Source, provider, name string, maxAge time.D
 func describeVersion() string {
 	if version == "" {
 		return "(version inconnue : compilé hors de ./dev.sh)"
+	}
+	if firmware != "" {
+		return version + " (firmware attendu " + firmware + ")"
 	}
 	return version
 }

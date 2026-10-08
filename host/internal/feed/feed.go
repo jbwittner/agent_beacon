@@ -197,9 +197,17 @@ type Agents interface {
 // chaque émission, une ligne par fournisseur, dans l'ordre donné, avec les
 // agents en cours de son outil et ses notifications si Agents est fourni.
 type Group struct {
-	Feeds  []*Feed
-	Agents Agents  // nil : pas de clé `agents`
-	Latest *Latest // facultatif : état publié à chaque relecture (tableau de bord)
+	Feeds   []*Feed
+	Agents  Agents   // nil : pas de clé `agents`
+	Latest  *Latest  // facultatif : état publié à chaque relecture (tableau de bord)
+	History Recorder // facultatif : mesures gardées pour les courbes du tableau de bord
+}
+
+// Recorder garde les mesures (history.History). Record reçoit la mesure
+// courante à chaque relecture : à lui d'ignorer celles qu'il a déjà, et les
+// données de test.
+type Recorder interface {
+	Record(s *quota.Snapshot)
 }
 
 // Refresh relit toutes les sources et le compte des agents ; vrai si l'un a
@@ -208,6 +216,9 @@ func (g Group) Refresh(now time.Time) bool {
 	changed := false
 	for _, f := range g.Feeds {
 		changed = f.Refresh(now) || changed // toutes relues, sans court-circuit
+		if g.History != nil {
+			g.History.Record(f.src.Current())
+		}
 	}
 	if g.Agents != nil {
 		changed = g.Agents.Refresh(now) || changed
