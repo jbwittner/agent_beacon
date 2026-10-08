@@ -61,17 +61,56 @@ type Source struct {
 	err          error
 }
 
-// Run mesure tout de suite, puis à chaque intervalle, jusqu'à l'annulation
-// de ctx.
+// Run mesure tout de suite, puis à chaque intervalle, et dès le réveil de
+// l'ordinateur, jusqu'à l'annulation de ctx.
 func (s *Source) Run(ctx context.Context) {
+	check := time.NewTicker(wakeCheck)
+	defer check.Stop()
 	for {
-		wait := s.Poll(ctx)
-		select {
-		case <-ctx.Done():
+		next := time.NewTimer(s.Poll(ctx))
+		more := waitNext(ctx, next.C, check.C)
+		next.Stop()
+		if !more {
 			return
-		case <-time.After(wait):
 		}
 	}
+}
+
+const (
+	// wakeCheck : fréquence à laquelle Run regarde si l'ordinateur sort de veille.
+	wakeCheck = 5 * time.Second
+	// wakeGap : avance de l'heure murale sur l'horloge monotone au-delà de
+	// laquelle l'ordinateur est considéré comme sorti de veille.
+	wakeGap = 30 * time.Second
+)
+
+// waitNext attend la prochaine mesure. Les minuteurs de Go suivent l'horloge
+// monotone, arrêtée pendant la veille : sans ce contrôle, la mesure d'avant
+// la veille resterait la dernière jusqu'à la fin de l'intervalle, compté en
+// temps éveillé. Faux si ctx est annulé.
+func waitNext(ctx context.Context, next, check <-chan time.Time) bool {
+	last := time.Now()
+	for {
+		select {
+		case <-ctx.Done():
+			return false
+		case <-next:
+			return true
+		case <-check:
+			now := time.Now()
+			if slept(now.Round(0).Sub(last.Round(0)), now.Sub(last)) {
+				return true
+			}
+			last = now
+		}
+	}
+}
+
+// slept dit si l'ordinateur a dormi entre deux relevés : l'heure murale a
+// avancé nettement plus que l'horloge monotone. Un recalage NTP vers l'avant
+// peut aussi le déclencher : une mesure en plus, sans conséquence.
+func slept(wall, monotonic time.Duration) bool {
+	return wall-monotonic > wakeGap
 }
 
 // Poll fait une mesure et rend l'attente avant la suivante.

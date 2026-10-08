@@ -19,12 +19,16 @@ import (
 
 // fakeFeed numérote ses lignes (L1, L2…) pour voir chaque émission.
 type fakeFeed struct {
-	count   atomic.Int32
-	changed atomic.Bool
+	count     atomic.Int32
+	changed   atomic.Bool
+	refreshes atomic.Int32
 }
 
-func (f *fakeFeed) Refresh(time.Time) bool { return f.changed.Swap(false) }
-func (f *fakeFeed) Line(time.Time) string  { return fmt.Sprintf("L%d", f.count.Add(1)) }
+func (f *fakeFeed) Refresh(time.Time) bool {
+	f.refreshes.Add(1)
+	return f.changed.Swap(false)
+}
+func (f *fakeFeed) Line(time.Time) string { return fmt.Sprintf("L%d", f.count.Add(1)) }
 
 // board est la carte vue du test : l'autre bout d'un net.Pipe.
 type board struct {
@@ -318,4 +322,26 @@ func TestMonitorFollowsTheLink(t *testing.T) {
 		t.Errorf("après reprise : %+v", st)
 	}
 	_ = b2
+}
+
+func TestSourceIsReadWithoutBoard(t *testing.T) {
+	// Sans carte, la source est relue quand même : ses erreurs (jeton
+	// introuvable…) apparaissent dans les logs sans attendre le branchement.
+	feed := &fakeFeed{}
+	cfg := fast
+	cfg.Log = log.New(io.Discard, "", 0)
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan error, 1)
+	noBoard := func() (Endpoint, error) { return Endpoint{}, errors.New("aucune carte") }
+	go func() { done <- Run(ctx, cfg, noBoard, feed) }()
+
+	deadline := time.Now().Add(time.Second)
+	for feed.refreshes.Load() < 5 && time.Now().Before(deadline) {
+		time.Sleep(5 * time.Millisecond)
+	}
+	cancel()
+	<-done
+	if n := feed.refreshes.Load(); n < 5 {
+		t.Errorf("source relue %d fois sans carte", n)
+	}
 }

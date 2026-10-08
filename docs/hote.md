@@ -79,7 +79,11 @@ anthropic-beta: oauth-2025-04-20
 Il **n'est pas documenté** par Anthropic : son format peut changer sans
 préavis. Une mesure par minute par défaut (`-interval`), premier essai demandé
 par #14, pas un SLA. La mesure tourne dans sa propre goroutine : une requête
-lente ne retarde jamais l'émission USB.
+lente ne retarde jamais l'émission USB. Au **réveil de l'ordinateur**, une
+mesure part dans les 5 s, sans attendre la fin de l'intervalle : les
+minuteurs de Go suivent une horloge arrêtée pendant la veille. L'âge d'une
+mesure est compté en heure murale, veille comprise : une mesure d'avant la
+veille n'est jamais renvoyée comme récente.
 
 ### Ce qui est retenu de la réponse
 
@@ -378,7 +382,9 @@ transporter l'âge dans le protocole. Voir [decisions.md](decisions.md) (D16).
 3. **Émission** comme décrit plus haut.
 4. **Coupure** (câble débranché, carte éteinte) : le port est refermé et
    rouvert toutes les 2 s, en détectant à nouveau la carte (son nom peut
-   changer). Une même erreur n'est journalisée qu'une fois.
+   changer). Une même erreur n'est journalisée qu'une fois. Pendant l'attente,
+   la source est relue chaque seconde comme en liaison : ses erreurs et ses
+   nouvelles mesures s'affichent dans les logs même sans carte.
 
 Le Beacon n'envoie que des logs (`# …`). `beacon-host` les affiche préfixés
 par `<`, sauf `# ok` (affiché avec `-v`, compté dans `link.acks`) ; il ne les
@@ -495,10 +501,10 @@ toucher à `link` ni à `protocol`.
 | Paquet | Vérifie |
 |---|---|
 | `quota` | lecture du JSON : valeurs intactes, toujours `test`, datation à la réception, fenêtre invalide → absente seule, rendu au format d'entrée |
-| `claude` | identifiants : lecture seule, ms ou s, champs absents, JSON corrompu, trousseau absent ou refusé, permissions, aucune erreur ne cite le secret ; requête : URL et en-têtes, 401/403/429/5xx/délai distincts, corps limité, certificat invalide et redirection refusés sans envoi du jeton ; réponse : pourcentages, fractions et fuseaux, zéro mesuré, fenêtre null/absente/invalide, reset invalide, clés en plus ignorées ; cycle du jeton : marge de 60 s (59/60/61 s), jeton relu expiré sans requête, 401 puis succès, second 401 sans troisième appel, 403, reprise après renouvellement ; erreur réseau sans rajeunir la mesure, attente après 429, `Refresh` jamais bloqué par une requête |
+| `claude` | identifiants : lecture seule, ms ou s, champs absents, JSON corrompu, trousseau absent ou refusé, permissions, aucune erreur ne cite le secret ; requête : URL et en-têtes, 401/403/429/5xx/délai distincts, corps limité, certificat invalide et redirection refusés sans envoi du jeton ; réponse : pourcentages, fractions et fuseaux, zéro mesuré, fenêtre null/absente/invalide, reset invalide, clés en plus ignorées ; cycle du jeton : marge de 60 s (59/60/61 s), jeton relu expiré sans requête, 401 puis succès, second 401 sans troisième appel, 403, reprise après renouvellement ; erreur réseau sans rajeunir la mesure, attente après 429, `Refresh` jamais bloqué par une requête, détection du réveil (heure murale contre horloge monotone) |
 | `protocol` | ligne identique à l'exemple de `protocole.md`, ligne `status`, `null` pour l'inconnu, `0` mesuré ≠ absent, `reset_in_s` décroissant, péremption, reset passé/lointain, taille ≤ 511 octets |
 | `feed` | envoi immédiat d'un nouvel instantané, du passage à « périmé », d'un blocage, de son changement de motif et de la reprise ; erreur passagère sans blocage ; erreurs journalisées une fois |
-| `link` | attente de `# pret`, émission sans `# pret` après délai, battement, renvoi au redémarrage de la carte, reprise après débranchement, sortie standard, état exposé |
+| `link` | attente de `# pret`, émission sans `# pret` après délai, battement, renvoi au redémarrage de la carte, reprise après débranchement, sortie standard, état exposé, source relue sans carte branchée |
 | `api` | dépôt en donnée de test, ligne rendue, avertissements, refus (400, 405, 404, 413), état, refus d'un `Host` non local |
 | `scenario` | lecture d'un scénario : messages, commentaires, `@wait`, `@shot`, `@touch`, `@quit`, arrêt sur Ctrl-C |
 | `simport` | pont : hôte → simulateur, logs `#` seuls vers l'hôte, commandes de la console, fin du simulateur |

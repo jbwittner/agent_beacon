@@ -128,7 +128,7 @@ func Run(ctx context.Context, cfg Config, open Opener, feed Feed) error {
 				cfg.Log.Printf("en attente du Beacon : %v", err)
 				lastOpenErr = err.Error()
 			}
-			sleep(ctx, cfg.RetryDelay)
+			idle(ctx, cfg, feed)
 			continue
 		}
 		lastOpenErr = ""
@@ -145,7 +145,7 @@ func Run(ctx context.Context, cfg Config, open Opener, feed Feed) error {
 			return err
 		}
 		cfg.Log.Printf("liaison coupée (%v) : nouvelle tentative dans %s", err, cfg.RetryDelay)
-		sleep(ctx, cfg.RetryDelay)
+		idle(ctx, cfg, feed)
 	}
 	return nil
 }
@@ -288,11 +288,24 @@ func readLines(r io.Reader, lines chan<- string, readErr chan<- error, done <-ch
 	}
 }
 
-func sleep(ctx context.Context, d time.Duration) {
-	t := time.NewTimer(d)
-	defer t.Stop()
-	select {
-	case <-ctx.Done():
-	case <-t.C:
+// idle attend avant de rouvrir le port. La source continue d'être relue au même
+// rythme qu'en liaison : ses erreurs et ses changements sont journalisés même
+// sans carte branchée. À la prochaine ouverture, l'état courant part de toute
+// façon.
+func idle(ctx context.Context, cfg Config, feed Feed) {
+	feed.Refresh(cfg.Now())
+	done := time.NewTimer(cfg.RetryDelay)
+	defer done.Stop()
+	poll := time.NewTicker(cfg.Poll)
+	defer poll.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-done.C:
+			return
+		case <-poll.C:
+			feed.Refresh(cfg.Now())
+		}
 	}
 }

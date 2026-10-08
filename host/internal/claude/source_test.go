@@ -368,3 +368,46 @@ func TestRunStopsOnCancel(t *testing.T) {
 		t.Fatal("Run ne s'arrête pas")
 	}
 }
+
+func TestSleptComparesWallAndMonotonic(t *testing.T) {
+	cases := []struct {
+		name            string
+		wall, monotonic time.Duration
+		want            bool
+	}{
+		{"éveillé", 5 * time.Second, 5 * time.Second, false},
+		{"petit recalage", 25 * time.Second, 5 * time.Second, false},
+		{"veille de 2 h", 2*time.Hour + 5*time.Second, 5 * time.Second, true},
+		{"horloge reculée", -time.Minute, 5 * time.Second, false},
+	}
+	for _, c := range cases {
+		if got := slept(c.wall, c.monotonic); got != c.want {
+			t.Errorf("%s : %v, attendu %v", c.name, got, c.want)
+		}
+	}
+}
+
+func TestWaitNext(t *testing.T) {
+	next, check := make(chan time.Time, 1), make(chan time.Time, 1)
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+
+	result := make(chan bool, 1)
+	go func() { result <- waitNext(ctx, next, check) }()
+	check <- time.Now() // contrôle sans veille : on continue d'attendre
+	select {
+	case <-result:
+		t.Fatal("mesure avancée sans veille")
+	case <-time.After(50 * time.Millisecond):
+	}
+	next <- time.Now()
+	if !<-result {
+		t.Error("l'échéance doit lancer la mesure")
+	}
+
+	go func() { result <- waitNext(ctx, next, check) }()
+	cancel()
+	if <-result {
+		t.Error("annulation : Run doit s'arrêter")
+	}
+}

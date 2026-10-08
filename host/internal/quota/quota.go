@@ -32,8 +32,12 @@ type Snapshot struct {
 
 // Age rend l'âge de la mesure à `now` (jamais négatif, même si l'horloge du
 // producteur est en avance).
+//
+// Calculé en heure murale (Round(0) retire la lecture monotone) : l'horloge
+// monotone de Go s'arrête pendant la veille de l'ordinateur (macOS), et une
+// mesure d'avant la veille passerait sinon pour récente au réveil.
 func (s *Snapshot) Age(now time.Time) time.Duration {
-	if age := now.Sub(s.AcquiredAt); age > 0 {
+	if age := now.Round(0).Sub(s.AcquiredAt.Round(0)); age > 0 {
 		return age
 	}
 	return 0

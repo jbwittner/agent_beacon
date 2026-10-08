@@ -54,6 +54,7 @@ indique l'endroit.
 | D23 | Version du protocole (#14) | `status` fait passer le protocole en **v3**. Un firmware v2 l'ignore et grise les deux fenêtres ; `beacon-host` signale une carte qui n'annonce pas `protocole 3`. | Ajout compatible, mais le contrat a changé : la version le dit. | `docs/protocole.md`, `host/internal/link` |
 | D24 | `status` inconnu du firmware | Écran générique « Quotas indisponibles — Voir beacon-host sur le PC ». | Un hôte plus récent peut ajouter un motif : mieux vaut un état explicite que deux fenêtres vides. | `core/protocol.cpp` `parse_status` |
 | D25 | Unité de `expiresAt` (#14 : schéma à vérifier) | Millisecondes (format observé de Claude Code) ; une valeur sous 10^12 est lue en secondes. Absente ou illisible : expiration inconnue, le jeton est essayé et un 401 déclenche la relecture. | Le schéma n'est pas documenté : ne pas bloquer sur une unité inattendue. | `host/internal/claude` `parseCredentials` |
+| D26 | Veille de l'ordinateur | Âge d'une mesure compté en **heure murale** ; au réveil (heure murale en avance de plus de 30 s sur l'horloge monotone), mesure immédiate. | L'horloge monotone de Go s'arrête pendant la veille : une mesure d'avant la veille passait pour récente, et la mesure suivante attendait la fin de l'intervalle en temps éveillé. | `host/internal/quota` `Age`, `host/internal/claude` `waitNext` |
 
 ## Retiré pour l'instant
 
