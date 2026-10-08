@@ -471,6 +471,42 @@ void test_old_measure_refreshing_and_passed_reset() {
   TEST_ASSERT_EQUAL_STRING("--", v.fiveHour.value);
 }
 
+// --- Agents en cours ----------------------------------------------------------
+
+static ScreenView view_with_agents(bool known, uint16_t busy, Provider selected = Provider::Claude) {
+  Message m = quota_message();
+  m.agents.known = known;
+  m.agents.busy = busy;
+  return view_after_provider(m, selected);
+}
+
+void test_agents_badge_shows_busy_count() {
+  TEST_ASSERT_EQUAL_STRING("2", view_with_agents(true, 2).agents);
+  TEST_ASSERT_EQUAL_STRING("99+", view_with_agents(true, 120).agents);
+  // Aucun agent, ou hôte qui ne compte pas : pas de pastille.
+  TEST_ASSERT_EQUAL_STRING("", view_with_agents(true, 0).agents);
+  TEST_ASSERT_EQUAL_STRING("", view_with_agents(false, 0).agents);
+}
+
+void test_agents_badge_belongs_to_its_provider() {
+  // Les agents de Claude Code ne s'affichent pas sur l'écran Copilot.
+  TEST_ASSERT_EQUAL_STRING("", view_with_agents(true, 2, Provider::Copilot).agents);
+}
+
+void test_agents_badge_on_status_screens() {
+  Message m;
+  m.agents.known = true;
+  m.agents.busy = 1;
+  const ScreenView view = view_after_provider(m, Provider::Claude);
+  TEST_ASSERT_EQUAL(Screen::Status, view.screen);  // en attente de données
+  TEST_ASSERT_EQUAL_STRING("1", view.agents);
+
+  BeaconState s;
+  s.on_message(m, 0);
+  s.tick(kLinkTimeoutMs + 1);
+  TEST_ASSERT_EQUAL_STRING("", build_view(s, Provider::Claude, kLinkTimeoutMs + 1).agents);
+}
+
 int main() {
   UNITY_BEGIN();
   RUN_TEST(test_format_duration);
@@ -509,5 +545,8 @@ int main() {
   RUN_TEST(test_selected_provider_waits_for_its_own_data);
   RUN_TEST(test_copilot_statuses_name_opencode);
   RUN_TEST(test_disconnected_names_no_provider);
+  RUN_TEST(test_agents_badge_shows_busy_count);
+  RUN_TEST(test_agents_badge_belongs_to_its_provider);
+  RUN_TEST(test_agents_badge_on_status_screens);
   return UNITY_END();
 }

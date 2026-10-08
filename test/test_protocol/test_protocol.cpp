@@ -317,6 +317,38 @@ void test_heartbeat_names_its_provider() {
   TEST_ASSERT_NOT_NULL(strstr(o.diagnostic, "provider inconnu"));
 }
 
+// --- Agents en cours (clé `agents` à la racine) ----------------------------
+
+void test_agents_follow_the_line_provider() {
+  Message m;
+  TEST_ASSERT_EQUAL(ParseStatus::Ok, parse("{\"quota\":{\"provider\":\"copilot\",\"month\":null},\"agents\":2}", m));
+  TEST_ASSERT_TRUE(m.agents.known);
+  TEST_ASSERT_EQUAL(2, m.agents.busy);
+  TEST_ASSERT_EQUAL(Provider::Copilot, m.quota.provider);
+  TEST_ASSERT_EQUAL_STRING("", m.diagnostic);
+
+  // Battement : zéro est un compte, distinct de l'absence.
+  TEST_ASSERT_EQUAL(ParseStatus::Ok, parse("{\"provider\":\"claude\",\"agents\":0}", m));
+  TEST_ASSERT_FALSE(m.hasQuota);
+  TEST_ASSERT_TRUE(m.agents.known);
+  TEST_ASSERT_EQUAL(0, m.agents.busy);
+
+  TEST_ASSERT_EQUAL(ParseStatus::Ok, parse("{}", m));
+  TEST_ASSERT_FALSE(m.agents.known);
+}
+
+void test_invalid_agents_are_unknown() {
+  const char *lines[] = {
+      "{\"agents\":-1}", "{\"agents\":1.5}", "{\"agents\":\"2\"}", "{\"agents\":1000}",
+  };
+  for (const char *line : lines) {
+    Message m;
+    TEST_ASSERT_EQUAL(ParseStatus::Ok, parse(line, m));
+    TEST_ASSERT_FALSE_MESSAGE(m.agents.known, line);
+    TEST_ASSERT_NOT_NULL_MESSAGE(strstr(m.diagnostic, "agents invalide"), line);
+  }
+}
+
 int main() {
   UNITY_BEGIN();
   RUN_TEST(test_line_is_returned_at_newline);
@@ -346,5 +378,7 @@ int main() {
   RUN_TEST(test_monthly_reset_up_to_32_days);
   RUN_TEST(test_invalid_counts_are_dropped_value_kept);
   RUN_TEST(test_heartbeat_names_its_provider);
+  RUN_TEST(test_agents_follow_the_line_provider);
+  RUN_TEST(test_invalid_agents_are_unknown);
   return UNITY_END();
 }

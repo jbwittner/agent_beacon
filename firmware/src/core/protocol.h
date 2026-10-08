@@ -57,6 +57,10 @@ struct Message {
   // alors rien des mesures prévues.
   bool pendingValid = true;
 
+  // `agents` à la racine : agents en cours pour le fournisseur de la ligne
+  // (`quota.provider`, sinon `provider` à la racine). Absent : inconnu.
+  AgentCount agents;
+
   // Explication lisible quand tout ou partie de la ligne a été ignorée
   // (champ invalide, ancien format…). Vide si tout a été compris.
   char diagnostic[kDiagnosticSize] = {};

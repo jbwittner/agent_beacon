@@ -57,6 +57,9 @@ struct ScreenView {
   // Nom à côté du logo ; vide quand l'écran ne concerne pas un fournisseur
   // (déconnecté).
   char providerName[16] = {};
+  // Pastille à côté du nom : agents en cours sur le PC pour l'outil du
+  // fournisseur (« 2 »). Vide : aucun, ou l'hôte ne compte pas.
+  char agents[8] = {};
 
   // Screen::Status
   char statusTitle[kViewTextSize] = {};

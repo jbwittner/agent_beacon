@@ -102,6 +102,9 @@ class BeaconState {
   LinkStatus link() const;
   const ProviderQuotas &quotas(Provider provider) const;
   const PendingMeasure &pending(Provider provider) const { return pending_[(size_t)provider]; }
+  // Agents en cours pour l'outil du fournisseur, d'après la dernière ligne
+  // de ce fournisseur.
+  const AgentCount &agents(Provider provider) const { return agents_[(size_t)provider]; }
 
   // Augmente à chaque changement d'état : permet à l'interface de ne
   // redessiner que si nécessaire.
@@ -115,6 +118,7 @@ class BeaconState {
   uint32_t lastMessageMs_ = 0;
   ProviderQuotas quotas_[kProviderCount];
   PendingMeasure pending_[kProviderCount];
+  AgentCount agents_[kProviderCount];
   uint32_t revision_ = 0;
 };
 

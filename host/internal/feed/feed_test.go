@@ -178,7 +178,7 @@ func TestGroupSendsOneLinePerProvider(t *testing.T) {
 	copilot := &fakeSource{err: blocked(quota.NoCredentials)}
 	var logs bytes.Buffer
 	logger := log.New(&logs, "", 0)
-	group := Group{New(claude, quota.Claude, "Claude", time.Hour, logger), New(copilot, quota.Copilot, "Copilot", time.Hour, logger)}
+	group := Group{Feeds: []*Feed{New(claude, quota.Claude, "Claude", time.Hour, logger), New(copilot, quota.Copilot, "Copilot", time.Hour, logger)}}
 
 	group.Refresh(t0)
 	lines := group.Lines(t0)
@@ -195,6 +195,43 @@ func TestGroupSendsOneLinePerProvider(t *testing.T) {
 	claude.changed = true
 	if !group.Refresh(t0) {
 		t.Error("changement de Claude non signalé")
+	}
+}
+
+// fakeAgents : compte fixe par fournisseur, changement signalé une fois.
+type fakeAgents struct {
+	busy    map[string]int
+	changed bool
+}
+
+func (a *fakeAgents) Refresh(time.Time) bool {
+	changed := a.changed
+	a.changed = false
+	return changed
+}
+
+func (a *fakeAgents) Busy(provider string) int { return a.busy[provider] }
+
+func TestGroupSendsAgentsPerProvider(t *testing.T) {
+	claude := &fakeSource{}
+	copilot := &fakeSource{err: blocked(quota.NoCredentials)}
+	logger := log.New(&bytes.Buffer{}, "", 0)
+	counter := &fakeAgents{busy: map[string]int{quota.Claude: 2}}
+	group := Group{Feeds: []*Feed{New(claude, quota.Claude, "Claude", time.Hour, logger), New(copilot, quota.Copilot, "Copilot", time.Hour, logger)}, Agents: counter}
+
+	group.Refresh(t0)
+	want := []string{`{"provider":"claude","agents":2}`, `{"quota":{"provider":"copilot","test":false,"status":"no_credentials","month":null},"agents":0}`}
+	if lines := group.Lines(t0); !slices.Equal(lines, want) {
+		t.Errorf("lignes %v\nattendu %v", lines, want)
+	}
+
+	// Un agent qui démarre fait partir les lignes tout de suite.
+	counter.busy[quota.Copilot], counter.changed = 1, true
+	if !group.Refresh(t0) {
+		t.Error("changement des agents non signalé")
+	}
+	if lines := group.Lines(t0); !strings.HasSuffix(lines[1], `"agents":1}`) {
+		t.Errorf("Copilot : %s", lines[1])
 	}
 }
 

@@ -58,6 +58,7 @@ class BeaconScreen {
   CopilotLogo copilotLogo_;
   lv_obj_t *header_ = nullptr;
   lv_obj_t *providerName_ = nullptr;
+  lv_obj_t *agentsBadge_ = nullptr;  // agents en cours, après le nom
 
   // Claude : deux anneaux.
   lv_obj_t *quotaView_ = nullptr;

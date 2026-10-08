@@ -55,4 +55,12 @@ struct QuotaReport {
   QuotaWindow month;     // Copilot : crédits premium du mois
 };
 
+// Agents en cours sur le PC pour un fournisseur (sessions Claude Code pour
+// Claude, sessions OpenCode sur un modèle Copilot pour Copilot), comptés par
+// l'hôte.
+struct AgentCount {
+  bool known = false;  // false : l'hôte ne compte pas (ancien hôte)
+  uint16_t busy = 0;   // sessions en train de travailler
+};
+
 }  // namespace beacon

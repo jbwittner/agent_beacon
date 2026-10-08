@@ -51,6 +51,9 @@ constexpr double kMaxResetInS = 32.0 * 24 * 3600;
 // Compteurs de crédits (`count`, `limit`) : au-delà, la valeur est absurde.
 constexpr double kMaxCount = 1e9;
 
+// Agents en cours : au-delà, l'hôte se trompe.
+constexpr double kMaxAgents = 999;
+
 // Ajoute un avertissement au diagnostic, séparé par « ; ». Tronque sans
 // déborder si la place manque : le diagnostic ne sert qu'aux logs.
 void add_diagnostic(Message &out, const char *text) {
@@ -165,6 +168,19 @@ QuotaWindow parse_window(JsonVariantConst json, const char *key, Message &out) {
   return window;
 }
 
+// `agents` : entier de 0 à kMaxAgents ; absent, inconnu ; invalide, inconnu
+// avec un avertissement.
+void parse_agents(JsonVariantConst json, Message &out) {
+  if (json.isNull()) return;
+  const double n = json.as<double>();
+  if (json.is<double>() && n >= 0.0 && n <= kMaxAgents && n == (double)(uint16_t)n) {
+    out.agents.known = true;
+    out.agents.busy = (uint16_t)n;
+    return;
+  }
+  add_diagnostic(out, "agents invalide");
+}
+
 void parse_quota(JsonVariantConst json, Message &out) {
   if (!json.is<JsonObjectConst>()) {
     add_diagnostic(out, "quota n'est pas un objet");
@@ -234,6 +250,7 @@ ParseStatus parse_message(const char *json, size_t length, Message &out) {
     out.pendingValid = false;
     return ParseStatus::Ok;
   }
+  parse_agents(root["agents"], out);
   parse_seconds(root["next_in_s"], "next_in_s", out.nextKnown, out.nextInS, out);
 
   return ParseStatus::Ok;

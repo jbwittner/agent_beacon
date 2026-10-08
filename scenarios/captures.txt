@@ -119,3 +119,15 @@
 // Nouvel appui : retour à Claude, dont les quotas n'ont pas bougé.
 @touch 240 240
 @wait 200
+
+// --- Agents en cours ---
+// L'hôte compte les sessions qui travaillent : Claude Code sur l'écran Claude,
+// OpenCode sur l'écran Copilot. Pastille à côté du nom, rien à zéro.
+{"quota":{"provider":"claude","test":false,"age_s":12,"next_in_s":420,"five_hour":{"used":0.62,"reset_in_s":5400},"seven_day":{"used":0.35,"reset_in_s":302400}},"agents":2}
+@wait 200
+@shot docs/captures/20-agents-claude.bmp
+
+{"quota":{"provider":"copilot","test":false,"age_s":30,"next_in_s":540,"month":{"used":0.3952,"reset_in_s":2037600,"count":2371,"limit":6000}},"agents":1}
+@touch 240 240
+@wait 200
+@shot docs/captures/21-agents-copilot.bmp

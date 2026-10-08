@@ -39,6 +39,7 @@ type Feed struct {
 	next     time.Time    // dernière échéance de mesure transmise
 	notes    string
 	measured time.Time // date de la dernière mesure journalisée
+	agents   *int      // agents en cours pour ce fournisseur ; nil : non compté
 }
 
 // New prépare le feed de `provider` ; `maxAge` est l'âge au-delà duquel une
@@ -118,9 +119,9 @@ func (f *Feed) Line(now time.Time) string {
 // sur toute mesure, même récente.
 func (f *Feed) message(now time.Time) (string, protocol.State, []string) {
 	if f.blocked != "" {
-		return protocol.UnavailableLine(f.provider, f.blocked), protocol.Unavailable, nil
+		return protocol.UnavailableLine(f.provider, f.blocked, f.agents), protocol.Unavailable, nil
 	}
-	return protocol.Message(f.provider, f.src.Current(), now, f.maxAge, f.src.NextAt())
+	return protocol.Message(f.provider, f.src.Current(), now, f.maxAge, f.src.NextAt(), f.agents)
 }
 
 func (f *Feed) logState(state protocol.State, now time.Time) {
@@ -178,23 +179,42 @@ func describeWindow(w *quota.Window) string {
 	return text
 }
 
-// Group émet les lignes de plusieurs fournisseurs ensemble (link.Feed) : à
-// chaque émission, une ligne par fournisseur, dans l'ordre donné.
-type Group []*Feed
+// Agents : le compte des agents en cours sur le PC (agents.Counter).
+type Agents interface {
+	Refresh(now time.Time) (changed bool)
+	Busy(provider string) int
+}
 
-// Refresh relit toutes les sources ; vrai si l'une a changé.
+// Group émet les lignes de plusieurs fournisseurs ensemble (link.Feed) : à
+// chaque émission, une ligne par fournisseur, dans l'ordre donné, avec les
+// agents en cours de son outil si Agents est fourni.
+type Group struct {
+	Feeds  []*Feed
+	Agents Agents // nil : pas de clé `agents`
+}
+
+// Refresh relit toutes les sources et le compte des agents ; vrai si l'un a
+// changé.
 func (g Group) Refresh(now time.Time) bool {
 	changed := false
-	for _, f := range g {
+	for _, f := range g.Feeds {
 		changed = f.Refresh(now) || changed // toutes relues, sans court-circuit
+	}
+	if g.Agents != nil {
+		changed = g.Agents.Refresh(now) || changed
 	}
 	return changed
 }
 
 // Lines rend la ligne de chaque fournisseur.
 func (g Group) Lines(now time.Time) []string {
-	lines := make([]string, len(g))
-	for i, f := range g {
+	lines := make([]string, len(g.Feeds))
+	for i, f := range g.Feeds {
+		f.agents = nil
+		if g.Agents != nil {
+			busy := g.Agents.Busy(f.provider)
+			f.agents = &busy
+		}
 		lines[i] = f.Line(now)
 	}
 	return lines

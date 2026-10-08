@@ -39,7 +39,7 @@ firmware/
     ├── core/                logique pure (C++, ArduinoJson) — testée
     │   ├── model.h            types : fournisseur, fenêtre, instantané
     │   ├── protocol.*         lignes série → Message (docs/protocole.md)
-    │   ├── beacon_state.*     liaison + derniers quotas, temps en paramètre
+    │   ├── beacon_state.*     liaison + derniers quotas et agents, temps en paramètre
     │   └── view_model.*       état → ce que l'écran doit montrer (textes, gris)
     ├── app/                 colle
     │   ├── app.*              boucle : octets → état → rendu
@@ -59,7 +59,7 @@ scenarios/                   scénarios rejouables, simulateur ou carte (capture
 test/                        tests Unity de core/ (pio test -e test)
 tools/gen_fonts.sh           régénère ui/fonts/
 host/                        outils du PC en Go : docs/hote.md
-  cmd/beacon-host/             alimente le Beacon (protocole v5, quotas Claude et Copilot ou API de test)
+  cmd/beacon-host/             alimente le Beacon (protocole v5, quotas Claude et Copilot ou API de test, agents en cours)
   cmd/beacon-send/             rejoue un scénario sur la carte (./dev.sh send)
   cmd/sim-port/                simulateur derrière un port série virtuel (./dev.sh sim-port)
 docs/                        protocole, écran, décisions, architecture, hôte

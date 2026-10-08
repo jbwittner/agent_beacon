@@ -210,6 +210,17 @@ void build_refresh(const ProviderQuotas &q, bool stale, uint32_t nowMs, char *ou
   }
 }
 
+// Pastille des agents : leur nombre, rien à zéro (l'écran au repos reste
+// sobre). Au-delà de 99, « 99+ » tient dans la pastille.
+void build_agents(const AgentCount &agents, char *out, size_t size) {
+  if (!agents.known || agents.busy == 0) return;
+  if (agents.busy > 99) {
+    copy(out, size, "99+");
+  } else {
+    snprintf(out, size, "%u", (unsigned)agents.busy);
+  }
+}
+
 // Sous « En attente de données » : quand arrive la mesure, si l'hôte le dit.
 void build_waiting_detail(const PendingMeasure &pending, uint32_t nowMs, char *out, size_t size) {
   if (!pending.known) {
@@ -241,6 +252,7 @@ ScreenView build_view(const BeaconState &state, Provider selected, uint32_t nowM
   // Liaison vivante : tout ce qui suit concerne le fournisseur choisi, même
   // si l'autre a déjà ses quotas.
   copy(view.providerName, sizeof(view.providerName), provider_name(selected));
+  build_agents(state.agents(selected), view.agents, sizeof(view.agents));
   const ProviderQuotas &q = state.quotas(selected);
   if (!q.received) {
     view.screen = Screen::Status;

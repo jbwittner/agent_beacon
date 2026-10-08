@@ -30,6 +30,10 @@ constexpr int kTestBadgeBelowRefreshY = 170;  // sous le minuteur : le disque y 
 constexpr int kStatusY = 20;           // centre du bloc titre + détail
 constexpr int kStatusTextWidth = 300;  // le titre passe à la ligne au-delà
 constexpr int kStatusGap = 16;
+// Pastille des agents : un rond de ce diamètre, élargi pour « 12 », « 99+ ».
+// L'en-tête de Claude doit rester dans le disque libre (rayon 190 px) : pas
+// de place pour un mot en plus.
+constexpr int kAgentsBadgeSize = 28;
 
 // Logo Claude : un pixel du dessin = 4 × 8 px (64 × 40 au total).
 constexpr uint8_t kClaudePixelWidth = 4;
@@ -147,6 +151,20 @@ void BeaconScreen::build(lv_obj_t *screen) {
   lv_obj_set_style_text_font(providerName_, &beacon_font_28, 0);
   lv_obj_set_style_text_color(providerName_, lv_color_hex(theme::kText), 0);
   lv_label_set_text(providerName_, "");
+  // Pastille ronde des agents en cours : un nombre, sur fond clair.
+  agentsBadge_ = lv_label_create(header_);
+  lv_obj_set_style_text_font(agentsBadge_, &beacon_font_20, 0);
+  lv_obj_set_style_text_color(agentsBadge_, lv_color_hex(theme::kAgentsBadgeText), 0);
+  lv_obj_set_style_text_align(agentsBadge_, LV_TEXT_ALIGN_CENTER, 0);
+  lv_obj_set_style_bg_color(agentsBadge_, lv_color_hex(theme::kAgentsBadge), 0);
+  lv_obj_set_style_bg_opa(agentsBadge_, LV_OPA_COVER, 0);
+  lv_obj_set_style_radius(agentsBadge_, LV_RADIUS_CIRCLE, 0);
+  lv_obj_set_style_min_width(agentsBadge_, kAgentsBadgeSize, 0);
+  lv_obj_set_style_min_height(agentsBadge_, kAgentsBadgeSize, 0);
+  lv_obj_set_style_pad_hor(agentsBadge_, 7, 0);
+  lv_obj_set_style_pad_ver(agentsBadge_, 2, 0);
+  lv_label_set_text(agentsBadge_, "");
+  lv_obj_add_flag(agentsBadge_, LV_OBJ_FLAG_HIDDEN);
 
   build_quota_view(screen);
   build_month_view(screen);
@@ -247,6 +265,8 @@ void BeaconScreen::render_identity(const ScreenView &view) {
   copilotLogo_.set_active(!claude && view.logoActive);
   set_visible(providerName_, view.providerName[0] != '\0');
   set_text(providerName_, view.providerName);
+  set_visible(agentsBadge_, view.agents[0] != '\0');
+  set_text(agentsBadge_, view.agents);
 }
 
 void BeaconScreen::render_footer(const ScreenView &view) {

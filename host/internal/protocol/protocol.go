@@ -77,7 +77,8 @@ type wireCopilot struct {
 }
 
 type wireMessage struct {
-	Quota any `json:"quota"`
+	Quota  any  `json:"quota"`
+	Agents *int `json:"agents,omitempty"`
 }
 
 // wireHeartbeat : battement d'un fournisseur encore sans mesure, avec
@@ -85,6 +86,7 @@ type wireMessage struct {
 type wireHeartbeat struct {
 	Provider string `json:"provider"`
 	NextInS  *int64 `json:"next_in_s,omitempty"`
+	Agents   *int   `json:"agents,omitempty"`
 }
 
 // Message rend la ligne à émettre à `now` pour `provider` (sans retour à la
@@ -103,10 +105,14 @@ type wireHeartbeat struct {
 // valeur ancienne), et, si `next` est connu, `next_in_s`, le temps avant la
 // prochaine mesure prévue (minuteur à l'écran).
 //
+// `agents`, s'il est connu, part à la racine de la ligne, quelle qu'elle soit :
+// agents en cours sur le PC pour ce fournisseur (sessions Claude Code pour
+// Claude, sessions OpenCode sur un modèle Copilot pour Copilot).
+//
 // `notes` signale les adaptations faites (reset trop lointain).
-func Message(provider string, snap *quota.Snapshot, now time.Time, maxAge time.Duration, next time.Time) (line string, state State, notes []string) {
+func Message(provider string, snap *quota.Snapshot, now time.Time, maxAge time.Duration, next time.Time, agents *int) (line string, state State, notes []string) {
 	if snap == nil {
-		heartbeat := wireHeartbeat{Provider: provider}
+		heartbeat := wireHeartbeat{Provider: provider, Agents: agents}
 		if !next.IsZero() {
 			heartbeat.NextInS = seconds(next.Round(0).Sub(now.Round(0)))
 		}
@@ -141,7 +147,7 @@ func Message(provider string, snap *quota.Snapshot, now time.Time, maxAge time.D
 		claude.SevenDay = win("seven_day", snap.SevenDay)
 		body = claude
 	}
-	return marshal(wireMessage{body}), state, notes
+	return marshal(wireMessage{body, agents}), state, notes
 }
 
 // marshal : une dizaine de champs bornés ne peut pas atteindre 511 octets ;
@@ -192,11 +198,11 @@ func window(key string, w *quota.Window, now time.Time, notes []string) (*wireWi
 // la source ne peut pas les lire tant que l'utilisateur n'a pas agi (#14) :
 // le Beacon affiche un état dédié (« En veille » pour un jeton Claude
 // expiré). Les fenêtres sont à null : un firmware qui ignore `status` les
-// grise, sans rien inventer.
-func UnavailableLine(provider string, status quota.Status) string {
+// grise, sans rien inventer. `agents` : comme pour Message.
+func UnavailableLine(provider string, status quota.Status, agents *int) string {
 	header := wireHeader{Provider: provider, Status: string(status)}
 	if provider == quota.Copilot {
-		return marshal(wireMessage{wireCopilot{wireHeader: header}})
+		return marshal(wireMessage{wireCopilot{wireHeader: header}, agents})
 	}
-	return marshal(wireMessage{wireClaude{wireHeader: header}})
+	return marshal(wireMessage{wireClaude{wireHeader: header}, agents})
 }

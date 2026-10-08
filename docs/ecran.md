@@ -117,3 +117,20 @@ cligne des yeux toutes les 2,5 s.
 | <img src="captures/18-copilot-seuil.png" width="240" alt="Copilot, seuil"> | **Seuil.** 87 % : anneau jaune ; rouge à partir de 95 %. En dépassement (autorisé par l'organisation), la valeur réelle est affichée (108 %, 324 / 300). |
 | <img src="captures/16-copilot-attente.png" width="240" alt="Copilot en attente"> | **En attente.** Claude a ses quotas, Copilot pas encore : l'écran de Copilot dit quand arrivera sa mesure. |
 | <img src="captures/19-copilot-introuvable.png" width="240" alt="Copilot introuvable"> | **Copilot introuvable.** Pas de jeton Copilot dans OpenCode sur le PC (`no_credentials`). Jeton refusé par GitHub, ou compte sans Copilot : « Accès Copilot refusé — Reconnecte OpenCode ». |
+
+## Agents en cours
+
+Une pastille à côté du nom du fournisseur compte les **agents qui travaillent
+sur le PC** pour son outil : sessions Claude Code sur l'écran Claude, sessions
+OpenCode sur un modèle GitHub Copilot sur l'écran Copilot, sous-agents exclus (comptées par `beacon-host`, voir
+[hote.md](hote.md#agents-en-cours)). Elle suit le démarrage et la fin d'un
+agent en 2 à 3 s, sur tous les écrans du fournisseur hors « Déconnecté », y
+compris « En attente de données » et les quotas illisibles : les agents ne
+dépendent pas des quotas. À zéro, ou si l'hôte ne compte pas, pas de
+pastille ; au-delà de 99, « 99+ ». Un nombre seul : un mot en plus ferait
+sortir l'en-tête de Claude du disque libre, au ras de l'anneau 7 jours.
+
+| | |
+|---|---|
+| <img src="captures/20-agents-claude.png" width="240" alt="Agents Claude Code"> | **Deux sessions Claude Code** en train de travailler. |
+| <img src="captures/21-agents-copilot.png" width="240" alt="Agents OpenCode"> | **Une session OpenCode** active, sur l'écran Copilot. |

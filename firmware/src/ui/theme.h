@@ -19,6 +19,9 @@ constexpr uint32_t kMuted = 0x888780;
 // Bandeau « données de test » : neutre, pour ne pas ressembler aux seuils.
 constexpr uint32_t kTestBadge = 0xD3D1C7;
 constexpr uint32_t kTestBadgeText = 0x111111;
+// Pastille des agents en cours, à côté du nom : neutre aussi.
+constexpr uint32_t kAgentsBadge = 0xF1EFE8;
+constexpr uint32_t kAgentsBadgeText = 0x111111;
 constexpr uint32_t kClaudeLogo = 0xD85A30;   // logo Claude (la mascotte de Claude Code)
 // Logo Copilot : couleurs de la mascotte de Copilot CLI.
 constexpr uint32_t kCopilotHead = 0xC875D1;     // tête et oreilles

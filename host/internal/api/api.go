@@ -122,7 +122,7 @@ func (s *Server) putQuota(w http.ResponseWriter, r *http.Request) {
 	for _, warning := range warnings {
 		s.Log.Printf("API : %s", warning)
 	}
-	line, state, _ := protocol.Message(snap.Provider, snap, now, s.MaxAge, time.Time{})
+	line, state, _ := protocol.Message(snap.Provider, snap, now, s.MaxAge, time.Time{}, nil)
 	if warnings == nil {
 		warnings = []string{}
 	}
@@ -148,7 +148,7 @@ func (s *Server) status(w http.ResponseWriter, _ *http.Request) {
 	out := StatusResponse{Link: s.Monitor.Status(), Quotas: map[string]QuotaStatus{}}
 	for provider, store := range s.Stores {
 		snap := store.Current()
-		line, state, _ := protocol.Message(provider, snap, now, s.MaxAge, time.Time{})
+		line, state, _ := protocol.Message(provider, snap, now, s.MaxAge, time.Time{}, nil)
 		status := QuotaStatus{State: stateCode(state), Snapshot: snap, NextLine: line}
 		if snap != nil {
 			age := int64(snap.Age(now) / time.Second)

@@ -18,6 +18,10 @@ GitHub, avec le jeton Copilot d'OpenCode. Chaque fournisseur a sa source, sa
 planification et sa ligne : le Beacon les reçoit tous, et l'utilisateur passe
 de l'un à l'autre en touchant l'écran.
 
+Il compte enfin les **agents en cours** sur le PC (sessions Claude Code et
+OpenCode qui travaillent), sans requête hors de la machine : le Beacon les
+affiche dans une pastille à côté du nom du fournisseur.
+
 Pour les essais, une **API de test** locale, fermée par défaut, remplace les
 quotas réels par des quotas d'essai.
 
@@ -317,6 +321,47 @@ changé, « mesure inchangée » sinon (environ 900 lignes par jour : Copilot
 toutes les 2 min, Claude toutes les 10 min), avec l'heure de la suivante.
 Chaque erreur, elle, n'est journalisée qu'une fois tant qu'elle se répète.
 
+## Agents en cours
+
+Toutes les 2 s, `beacon-host` relève les agents qui travaillent, par outil
+(`internal/agents`), et ajoute leur nombre à chaque ligne du fournisseur
+correspondant (clé `agents`, voir [protocole.md](protocole.md#agents-en-cours--agents)) :
+
+| Outil | Écran | Source | Compté |
+|---|---|---|---|
+| Claude Code | Claude | `$CLAUDE_CONFIG_DIR/sessions/<pid>.json`, sinon `~/.claude/sessions/` : un fichier par session ouverte, écrit par Claude Code (format **non documenté**) | `status` = `"busy"` et processus `pid` vivant |
+| OpenCode 2.x | selon le modèle de la session | service OpenCode local (`opencode serve --service`, auquel se connectent les TUI) : `GET <url>/api/session/active`, puis `GET <url>/api/session/<id>` pour chacune | sessions `"type":"running"`, hors sous-agents (`parentID`), rangées par `model.providerID` : `github-copilot` → Copilot ; autre fournisseur : pas compté |
+
+Un changement part dans la seconde (le Beacon suit un agent qui démarre ou
+s'arrête en 2 à 3 s). Les deux sources sont lues dans les deux modes, API
+de test comprise : ce ne sont pas des quotas.
+
+- **Claude Code** : les sous-agents ne comptent pas (ils travaillent dans la
+  session qui les lance). Un fichier laissé par une session plantée est
+  ignoré dès que son processus n'existe plus (hors Unix : pas de
+  vérification). Les fichiers `.key` voisins ne sont jamais lus.
+- **OpenCode** : adresse et mot de passe du service lus à chaque relevé, en
+  lecture seule, dans `$XDG_STATE_HOME/opencode/service.json` (sinon
+  `~/.local/state/opencode/service.json`) ; authentification Basic
+  `opencode` + mot de passe, **décision JB du 2026-10-08**. Le mot de passe
+  reste en mémoire, ne part que vers la boucle locale (adresse refusée
+  sinon, redirections refusées, délai 500 ms) et n'apparaît dans aucun log.
+  Service arrêté, fichier absent ou processus du service disparu : 0 sans
+  erreur. Autre échec (HTTP 401, réponse illisible) : 0, journalisé une fois
+  (« agents OpenCode : … (comptés 0) »), puis « relevé rétabli ». Une TUI
+  lancée avec `--standalone` a son propre serveur : ses sessions ne sont pas
+  comptées. OpenCode 1.x (sans service) n'est pas pris en charge.
+- **Fournisseur du modèle** : une session OpenCode n'est comptée que sur
+  l'écran du fournisseur de son modèle (table `openCodeProviders` dans
+  `internal/agents`). Une session sur un fournisseur sans écran au Beacon
+  (Anthropic, OpenAI…) n'est comptée nulle part, plutôt que sur l'écran d'un
+  autre. Ajouter un fournisseur au Beacon : ajouter sa ligne à la table.
+  Une session illisible fait échouer le relevé (0, journalisé) plutôt que
+  de donner un compte partiel.
+- Pourquoi pas un plugin OpenCode : l'API de plugins d'OpenCode 2.x (bêta)
+  n'expose pas les événements de session, et les plugins 1.x ne sont plus
+  chargés.
+
 ## API de test
 
 Ouverte seulement avec `-test-api`. Elle sert à essayer le Beacon et la
@@ -526,6 +571,9 @@ Détails :
 - **`age_s` et `next_in_s`** sont arrondis vers le bas, jamais négatifs ;
   `next_in_s` vaut `0` quand l'échéance est passée (mesure en cours). L'API
   de test n'envoie pas `next_in_s`.
+- **`agents`** part à la racine de chaque ligne, `0` compris : nombre
+  d'agents en cours de l'outil du fournisseur (voir
+  [Agents en cours](#agents-en-cours)).
 
 ### Pourquoi une mesure ancienne reste affichée
 

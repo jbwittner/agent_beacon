@@ -130,6 +130,27 @@ L'écran montre « 40 % » sur un seul anneau, et « 2 371 / 6 000 » dessous.
 `count` dépasse alors `limit`. Les mêmes seuils que Claude s'appliquent
 (jaune à 80 %, rouge à 95 %).
 
+### Agents en cours : `agents`
+
+Toute ligne d'un fournisseur (`quota` ou battement) peut porter à la racine
+le nombre d'**agents en cours** sur le PC pour l'outil de ce fournisseur :
+sessions Claude Code qui travaillent pour Claude, sessions OpenCode actives
+sur un modèle GitHub Copilot pour Copilot (comptées par l'hôte, voir [hote.md](hote.md#agents-en-cours)).
+
+```json
+{"quota":{"provider":"claude","test":false,"age_s":12,"five_hour":{"used":0.62,"reset_in_s":5400},"seven_day":{"used":0.35,"reset_in_s":302400}},"agents":2}
+{"provider":"copilot","next_in_s":300,"agents":1}
+```
+
+Le fournisseur est celui du `quota`, sinon celui du battement (Claude si
+absent). L'écran du fournisseur montre le nombre dans une pastille à côté de
+son nom, sur tous ses écrans hors « Déconnecté » ; rien à `0`. Chaque ligne
+remplace le compte précédent du fournisseur : une ligne sans `agents` le rend
+inconnu (pas de pastille). Entier de 0 à 999 ; autre valeur : inconnu, signalé
+(`agents invalide`). Oublié à la perte de liaison, comme les quotas.
+
+Protocole **inchangé (v5)** : un firmware plus ancien ignore la clé.
+
 ### Battement
 
 Tout objet JSON valide, même vide, prouve que la liaison est vivante. L'hôte

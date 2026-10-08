@@ -220,6 +220,46 @@ void test_revision_changes_only_on_visible_change() {
   TEST_ASSERT_NOT_EQUAL(r, s.revision());
 }
 
+// --- Agents en cours ----------------------------------------------------------
+
+static Message with_agents(Message m, uint16_t busy) {
+  m.agents.known = true;
+  m.agents.busy = busy;
+  return m;
+}
+
+void test_agents_are_kept_per_provider() {
+  BeaconState s;
+  Message copilot = with_agents(heartbeat(), 3);
+  copilot.pendingProvider = Provider::Copilot;
+  s.on_message(with_agents(quota(0.5f, 600), 1), 0);
+  s.on_message(copilot, 0);
+  TEST_ASSERT_EQUAL(1, s.agents(Provider::Claude).busy);
+  TEST_ASSERT_EQUAL(3, s.agents(Provider::Copilot).busy);
+
+  // Une ligne sans la clé : l'hôte ne compte plus, compte inconnu.
+  s.on_message(heartbeat(), 1000);
+  TEST_ASSERT_FALSE(s.agents(Provider::Claude).known);
+  TEST_ASSERT_TRUE(s.agents(Provider::Copilot).known);
+}
+
+void test_agents_change_revision_only_when_they_change() {
+  BeaconState s;
+  s.on_message(with_agents(heartbeat(), 2), 0);
+  const uint32_t revision = s.revision();
+  s.on_message(with_agents(heartbeat(), 2), 1000);
+  TEST_ASSERT_EQUAL(revision, s.revision());
+  s.on_message(with_agents(heartbeat(), 0), 2000);
+  TEST_ASSERT_NOT_EQUAL(revision, s.revision());
+}
+
+void test_agents_are_forgotten_on_link_loss() {
+  BeaconState s;
+  s.on_message(with_agents(heartbeat(), 2), 0);
+  TEST_ASSERT_TRUE(s.tick(kLinkTimeoutMs + 1));
+  TEST_ASSERT_FALSE(s.agents(Provider::Claude).known);
+}
+
 int main() {
   UNITY_BEGIN();
   RUN_TEST(test_starts_disconnected);
@@ -238,5 +278,8 @@ int main() {
   RUN_TEST(test_each_provider_keeps_its_own_snapshot);
   RUN_TEST(test_pending_measure_is_per_provider);
   RUN_TEST(test_revision_changes_only_on_visible_change);
+  RUN_TEST(test_agents_are_kept_per_provider);
+  RUN_TEST(test_agents_change_revision_only_when_they_change);
+  RUN_TEST(test_agents_are_forgotten_on_link_loss);
   return UNITY_END();
 }

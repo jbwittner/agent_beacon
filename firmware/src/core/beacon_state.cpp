@@ -18,6 +18,17 @@ void BeaconState::on_message(const Message &message, uint32_t nowMs) {
     revision_++;
   }
 
+  // Chaque ligne d'un fournisseur dit ce que l'hôte sait de ses agents (rien :
+  // inconnu). Une ligne sans fournisseur lisible n'en dit rien.
+  if (message.hasQuota || message.pendingValid) {
+    const Provider provider = message.hasQuota ? message.quota.provider : message.pendingProvider;
+    AgentCount &agents = agents_[(size_t)provider];
+    if (message.agents.known != agents.known || message.agents.busy != agents.busy) {
+      agents = message.agents;
+      revision_++;
+    }
+  }
+
   if (message.hasQuota) {
     // Instantané complet : une fenêtre absente du message devient inconnue,
     // même si un message précédent l'avait fournie.
@@ -70,6 +81,7 @@ const ProviderQuotas &BeaconState::quotas(Provider provider) const {
 void BeaconState::forget_everything() {
   for (ProviderQuotas &q : quotas_) q = ProviderQuotas();
   for (PendingMeasure &p : pending_) p = PendingMeasure();
+  for (AgentCount &a : agents_) a = AgentCount();
   revision_++;
 }
 

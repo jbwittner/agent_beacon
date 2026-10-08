@@ -30,6 +30,7 @@ import (
 	"syscall"
 	"time"
 
+	"forgejo.wittner.tech/jbwittner/agent_beacon/host/internal/agents"
 	"forgejo.wittner.tech/jbwittner/agent_beacon/host/internal/api"
 	"forgejo.wittner.tech/jbwittner/agent_beacon/host/internal/claude"
 	"forgejo.wittner.tech/jbwittner/agent_beacon/host/internal/copilot"
@@ -125,14 +126,20 @@ func run(args []string) error {
 	// Une seule source par fournisseur : quotas réels, ou quotas d'essai de
 	// l'API de test. Ne jamais mélanger les deux garde l'essai distinct du réel.
 	monitor := &link.Monitor{}
-	var feeds feed.Group
+	// Les agents en cours sont comptés dans les deux cas : ce ne sont pas des
+	// quotas, et l'essai de l'affichage en profite.
+	counter, err := agents.Default(logger)
+	if err != nil {
+		return err
+	}
+	feeds := feed.Group{Agents: counter}
 	if *testAPI {
 		stores := api.NewStores()
 		server := &api.Server{Stores: stores, Monitor: monitor, MaxAge: *maxAge, Log: logger, Now: time.Now}
 		if err := serve(ctx, *testAPIAddr, server.Handler(), logger); err != nil {
 			return err
 		}
-		feeds = feed.Group{
+		feeds.Feeds = []*feed.Feed{
 			feed.New(stores[quota.Claude], quota.Claude, "Claude (API de test)", *maxAge, logger),
 			feed.New(stores[quota.Copilot], quota.Copilot, "Copilot (API de test)", *maxAge, logger),
 		}
@@ -156,13 +163,14 @@ func run(args []string) error {
 		}
 		go claudeSource.Run(ctx)
 		go copilotSource.Run(ctx)
-		feeds = feed.Group{
+		feeds.Feeds = []*feed.Feed{
 			feed.New(claudeSource, quota.Claude, "Claude", *maxAge, logger),
 			feed.New(copilotSource, quota.Copilot, "Copilot", *maxAge, logger),
 		}
 		logger.Printf("source : quotas Claude (%s, jeton : %s) toutes les %s", claude.UsageURL, claudeStore.Describe(), *interval)
 		logger.Printf("source : crédits Copilot (%s, jeton : %s) toutes les %s", copilot.UserURL, copilotStore.Describe(), *copilotInterval)
 	}
+	logger.Printf("agents en cours : sessions Claude Code (%s), service OpenCode (%s)", counter.ClaudeDir, counter.OpenCode.ServiceFile)
 	logger.Printf("mesure périmée après %s ; émission toutes les %s", *maxAge, *heartbeat)
 
 	err = link.Run(ctx, link.Config{Heartbeat: *heartbeat, Verbose: *verbose, Log: logger, Monitor: monitor},
