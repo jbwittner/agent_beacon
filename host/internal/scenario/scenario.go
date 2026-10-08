@@ -7,6 +7,7 @@
 //	@wait <ms>      attend, en temps réel
 //	@shot <nom>     pause pour regarder l'écran (pas de capture sur la carte)
 //	@touch <x> <y>  ignoré : il faut toucher l'écran soi-même
+//	@swipe <sens>   ignoré : il faut glisser sur l'écran soi-même
 //	@quit           arrête le scénario
 package scenario
 
@@ -66,6 +67,8 @@ func (p *Player) RunLine(line string) (bool, error) {
 		p.Sleep(p.ShotPause)
 	case "@touch":
 		fmt.Fprintf(p.Console, "# @touch ignoré sur la carte : toucher l'écran soi-même (%s)\n", argument)
+	case "@swipe":
+		fmt.Fprintf(p.Console, "# @swipe ignoré sur la carte : glisser sur l'écran soi-même (%s)\n", argument)
 	case "@quit":
 		return false, nil
 	default:

@@ -5,11 +5,11 @@
  *
  *   program               fenêtre interactive. Les lignes tapées sur stdin
  *                         sont envoyées comme par le port série ; la souris
- *                         fait le doigt. Raccourcis (fenêtre au premier plan) :
+ *                         fait le doigt (glisser à gauche ou à droite change de
+ *                         fournisseur). Raccourcis (fenêtre au premier plan) :
  *                           espace  quotas au hasard (marqués données de test)
  *                           p       quotas partiels (fenêtre 7 jours absente)
  *                           c       quotas Copilot au hasard (données de test)
- *                         Clic (ou toucher) : alterne Claude / Copilot.
  *                           h       battement toutes les 10 s (oui/non)
  *                           q, Échap  quitter
  *
@@ -30,6 +30,7 @@
  *   @wait <ms>       attend (temps virtuel en mode --headless)
  *   @shot <fichier>  capture l'écran au format BMP
  *   @touch <x> <y>   appui bref à cette position (0 à 479)
+ *   @swipe left|right  glissement horizontal au milieu de l'écran
  *   @quit            quitte
  *
  * Sortie : ce que la carte enverrait à l'hôte, sur stdout.
@@ -54,6 +55,8 @@ constexpr int kHeight = 480;
 constexpr uint32_t kHeartbeatMs = 10000;  // comme l'hôte réel
 constexpr uint32_t kStepMs = 5;           // pas de la boucle principale
 constexpr uint32_t kTouchMs = 100;        // durée d'un @touch
+constexpr uint32_t kSwipeMs = 200;        // durée d'un @swipe
+constexpr int kSwipeDistance = 200;       // px parcourus, centrés sur l'écran
 
 // --- Écran ---------------------------------------------------------------------
 
@@ -101,7 +104,7 @@ bool save_screenshot(const char *path) {
   return ok;
 }
 
-// --- Doigt (souris ou @touch) --------------------------------------------------------
+// --- Doigt (souris, @touch ou @swipe) ----------------------------------------------
 
 int gPointerX = 0;
 int gPointerY = 0;
@@ -131,7 +134,12 @@ void advance_clock() {
 
 std::deque<std::string> gPending;  // lignes en attente d'exécution
 uint32_t gResumeAtMs = 0;          // fin du @wait en cours
-uint32_t gReleaseAtMs = 0;         // fin du @touch en cours
+uint32_t gReleaseAtMs = 0;         // fin du @touch ou @swipe en cours
+// @swipe en cours : le doigt va de gSwipeFromX à gSwipeToX pendant kSwipeMs.
+bool gSwiping = false;
+int gSwipeFromX = 0;
+int gSwipeToX = 0;
+uint32_t gSwipeStartMs = 0;
 bool gRunning = true;
 
 void send_to_beacon(const char *json) {
@@ -151,6 +159,7 @@ void run_line(const std::string &line) {
   }
 
   char path[512];
+  char direction[8];
   unsigned ms = 0;
   int x = 0, y = 0;
   if (sscanf(text, "@wait %u", &ms) == 1) {
@@ -163,6 +172,19 @@ void run_line(const std::string &line) {
     gPointerDown = true;
     gReleaseAtMs = gNowMs + kTouchMs;
     gResumeAtMs = gReleaseAtMs + kTouchMs;  // laisse LVGL voir l'appui puis le relâché
+  } else if (sscanf(text, "@swipe %7s", direction) == 1 &&
+             (strcmp(direction, "left") == 0 || strcmp(direction, "right") == 0)) {
+    const int half = kSwipeDistance / 2;
+    const bool left = strcmp(direction, "left") == 0;
+    gSwipeFromX = kWidth / 2 + (left ? half : -half);
+    gSwipeToX = kWidth / 2 + (left ? -half : half);
+    gSwipeStartMs = gNowMs;
+    gSwiping = true;
+    gPointerX = gSwipeFromX;
+    gPointerY = kHeight / 2;
+    gPointerDown = true;
+    gReleaseAtMs = gNowMs + kSwipeMs;
+    gResumeAtMs = gReleaseAtMs + kTouchMs;
   } else if (strncmp(text, "@quit", 5) == 0) {
     gRunning = false;
   } else {
@@ -171,7 +193,16 @@ void run_line(const std::string &line) {
 }
 
 void run_pending_lines() {
-  if (gPointerDown && gNowMs >= gReleaseAtMs) gPointerDown = false;
+  if (gSwiping) {
+    const uint32_t elapsed = gNowMs - gSwipeStartMs;
+    gPointerX = elapsed >= kSwipeMs
+                    ? gSwipeToX
+                    : gSwipeFromX + (gSwipeToX - gSwipeFromX) * (int)elapsed / (int)kSwipeMs;
+  }
+  if (gPointerDown && gNowMs >= gReleaseAtMs) {
+    gPointerDown = false;
+    gSwiping = false;
+  }
   while (gRunning && !gPending.empty() && gNowMs >= gResumeAtMs) {
     std::string line = gPending.front();
     gPending.pop_front();
@@ -358,7 +389,7 @@ int main(int argc, char **argv) {
   if (!gHeadless && !passive) {
     beacon::platform_send_line(
         "# simulateur : JSON ou @commande sur stdin ; espace quotas, p partiels, "
-        "c Copilot, clic alterne, h battement, q quitter");
+        "c Copilot, glisser change de fournisseur, h battement, q quitter");
     srand(SDL_GetTicks());
     send_random_quotas(true);
     send_random_copilot();

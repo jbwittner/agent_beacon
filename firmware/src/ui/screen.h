@@ -16,14 +16,19 @@ namespace beacon {
 class BeaconScreen {
  public:
   using TouchHandler = void (*)();
+  // `forward` : glissement vers la gauche (page suivante).
+  using SwipeHandler = void (*)(bool forward);
 
   // Construit l'interface sur `screen` (en général lv_scr_act()), après en
   // avoir retiré tout contenu existant.
   void build(lv_obj_t *screen);
 
-  // Appelé à chaque appui bref n'importe où sur l'écran (alternance des
-  // fournisseurs).
+  // Appelé à chaque appui bref n'importe où sur l'écran (acquittement).
   void set_touch_handler(TouchHandler handler) { touchHandler_ = handler; }
+
+  // Appelé à chaque glissement horizontal sur l'écran (changement de
+  // fournisseur) ; l'appui qui glisse n'est pas un appui bref.
+  void set_swipe_handler(SwipeHandler handler) { swipeHandler_ = handler; }
 
   // Met l'écran en conformité avec `view`. Ne touche que ce qui a changé :
   // l'écran étant redessiné entièrement à chaque modification (full_refresh),
@@ -51,11 +56,14 @@ class BeaconScreen {
   void set_background(uint32_t rgb);
   void render_notification(const NotificationView &view);
   void render_footer(const ScreenView &view);
+  void render_page_dots(const ScreenView &view);
   void render_window(WindowWidgets &widgets, const WindowView &view);
   static uint32_t arc_color(const WindowWidgets &widgets, Tone tone);
   static void on_clicked(lv_event_t *event);
+  static void on_gesture(lv_event_t *event);
 
   TouchHandler touchHandler_ = nullptr;
+  SwipeHandler swipeHandler_ = nullptr;
 
   // Fond de l'écran : sombre, ou la couleur d'une notification.
   lv_obj_t *screen_ = nullptr;
@@ -68,6 +76,10 @@ class BeaconScreen {
   lv_obj_t *providerName_ = nullptr;
   lv_obj_t *agentsBadge_ = nullptr;  // agents en cours, après le nom
   bool headerOnColor_ = false;       // en-tête sur pastille sombre (notification)
+
+  // Points de page au-dessus de l'en-tête : un par fournisseur.
+  lv_obj_t *pageDots_ = nullptr;
+  lv_obj_t *pageDot_[kProviderCount] = {};
 
   // Claude : deux anneaux.
   lv_obj_t *quotaView_ = nullptr;

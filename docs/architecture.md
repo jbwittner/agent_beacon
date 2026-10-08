@@ -58,7 +58,7 @@ firmware/
     │   ├── chime.*            son d'une notification (motif de bips par sorte)
     │   └── view_model.*       état → ce que l'écran doit montrer (textes, gris, vue)
     ├── app/                 colle
-    │   ├── app.*              boucle : octets → état → rendu, appui, écran de démarrage
+    │   ├── app.*              boucle : octets → état → rendu, appui, glissement, écran de démarrage
     │   └── platform.h         services à fournir par chaque plateforme
     ├── ui/                  LVGL
     │   ├── screen.*           objets de l'écran et rendu d'une ScreenView
@@ -96,6 +96,8 @@ flowchart LR
   view -->|"ScreenView"| render["BeaconScreen::render()"]
   state -->|"take_chime()"| chime["chime_for()<br/>platform_chime()"]
   touch["appui<br/>LV_EVENT_CLICKED"] -->|"on_touch()"| state
+  swipe["glissement<br/>LV_EVENT_GESTURE"] -->|"on_swipe()"| view
+|"on_touch()"| state
 ```
 
 1. La plateforme lit le port série et passe chaque octet à `app_feed()`.
@@ -106,7 +108,7 @@ flowchart LR
    battement, agents en cours, notifications ajoutées ou levées, message de
    l'hôte, liaison vivante. `BeaconState::tick()` détecte la perte de liaison.
    Un `show` change tout de suite le fournisseur choisi (`gSelected` dans
-   `app/`), comme un appui.
+   `app/`), comme un glissement.
 4. À chaque tour, `app_tick()` redessine si l'état a changé (`revision()`) ou
    au moins une fois par seconde pour les comptes à rebours.
 5. `build_view()` traduit l'état en `ScreenView` : vue à afficher, textes,
@@ -125,8 +127,13 @@ flowchart LR
    l'écran de démarrage s'il est affiché ; sinon le message de l'hôte
    (`shown_host_message`, `dismiss_host_message`) ; sinon la notification
    affichée (`shown_notice`, puis `dismiss_notice` par son numéro), la
-   suivante apparaît ; sinon le fournisseur choisi passe au suivant
-   (`next_provider`). L'écran est redessiné tout de suite.
+   suivante apparaît ; sur les quotas, rien. Un glissement horizontal
+   (`LV_EVENT_GESTURE` sur le même objet) appelle `on_swipe()` : le
+   fournisseur choisi passe au suivant (vers la gauche, `next_provider`) ou
+   au précédent (`previous_provider`), seulement si la vue montre les points
+   de page (`ScreenView::pages`, calculé par `build_view`). L'appui qui
+   glisse est abandonné (`lv_indev_wait_release`) : il ne finit pas en appui
+   bref. L'écran est redessiné tout de suite.
 8. Une notification qui entre en file sonne : `handle_line` prend
    `take_chime()` (la plus urgente de la ligne) et passe son motif
    (`chime_for`) à `platform_chime()`. Sur la carte, la tâche `Buzzer_Loop`
@@ -262,8 +269,9 @@ Claude et Copilot sont gérés ; un troisième suit le même chemin :
 2. `core/protocol.cpp` : nom JSON dans `parse_provider`, ses fenêtres dans
    `parse_quota`.
 3. `core/view_model.cpp` : nom dans `provider_name`, textes d'état dans
-   `unavailable_texts`, sa vue (`Screen`) dans `build_view`. `next_provider`
-   l'ajoute d'office à l'alternance au toucher.
+   `unavailable_texts`, sa vue (`Screen`) dans `build_view`. `next_provider`,
+   `previous_provider` et les points de page l'ajoutent d'office au
+   glissement.
 4. `ui/` : son logo (`ui/<fournisseur>_logo.*`, sur le modèle de
    `claude_logo` et `copilot_logo`), sa couleur dans `theme.h`, sa vue dans
    `screen.cpp`.
@@ -273,7 +281,7 @@ Claude et Copilot sont gérés ; un troisième suit le même chemin :
 
 | Commande | Vérifie |
 |---|---|
-| `./dev.sh test` | protocole, état, vue : quotas, Copilot et alternance au toucher, liaison, données absentes ou périmées, agents, notifications |
+| `./dev.sh test` | protocole, état, vue : quotas, Copilot et glissement, liaison, données absentes ou périmées, agents, notifications |
 | `./dev.sh scenario scenarios/parcours.txt` | parcours complet dans le simulateur ; captures dans `.pio/captures/` |
 | `./dev.sh shots` | régénère les captures de `docs/captures/` |
 | `./dev.sh build` | la carte compile |
@@ -288,15 +296,15 @@ PNG ; d'une règle de `core/` : `./dev.sh test` ; de `host/` :
 `./dev.sh host-test`. Valider au simulateur avant la carte.
 
 Les scénarios (`scenarios/`) sont des fichiers texte : une ligne JSON par
-message, plus des commandes `@wait`, `@shot`, `@touch` et `@quit` (détail
+message, plus des commandes `@wait`, `@shot`, `@touch`, `@swipe` et `@quit` (détail
 dans l'en-tête de `sim/main_sim.cpp`). Ils servent aux deux cibles :
 
 - **simulateur** (`./dev.sh scenario`, `./dev.sh shots`) : horloge virtuelle,
   une minute de scénario se rejoue en une fraction de seconde, de façon
   déterministe ; `@shot` produit une capture ;
 - **carte** (`./dev.sh send`) : temps réel ; `@shot` devient une pause pour
-  regarder l'écran, `@touch` est ignoré (d'où `show` dans les scénarios pour
-  changer de fournisseur).
+  regarder l'écran, `@touch` et `@swipe` sont ignorés (d'où `show` dans les
+  scénarios pour changer de fournisseur).
 
 ### Tester sur la carte
 
@@ -307,14 +315,6 @@ dans l'en-tête de `sim/main_sim.cpp`). Ils servent aux deux cibles :
 ./dev.sh send                           # interactif : taper des lignes JSON
 ```
 
-Avant de tester, vérifier que la carte tourne bien le dernier firmware : son
-message de démarrage `# pret (protocole 5, firmware xxxxxxxx)` doit porter la
-même empreinte que `./dev.sh version` (sinon : `./dev.sh upload`). Le
-simulateur, lui, annonce simplement `# pret (protocole 5)`.
-
-Le port est détecté par son identifiant USB (Espressif, VID `303A`) ;
-`-port` pour le forcer, `-shot-pause 4s` pour changer la pause sur chaque
-`@shot` (2 s par défaut). Le moniteur série (`./dev.sh monitor`), `send` et
 `send` commence toujours par **redémarrer la carte** (impulsion sur RTS,
 comme le « hard reset » d'esptool) : la démonstration ou le test part d'une
 carte vide, sans quotas, notifications ni fournisseur choisi laissés par
@@ -324,6 +324,14 @@ l'état de la carte ; derrière `sim-port` (pseudo-terminal, sans lignes de
 contrôle), le simulateur n'est pas redémarré. Ouvrir le port, lui, ne
 redémarre pas la carte.
 
+Avant de tester, vérifier que la carte tourne bien le dernier firmware : son
+message de démarrage `# pret (protocole 5, firmware xxxxxxxx)` doit porter la
+même empreinte que `./dev.sh version` (sinon : `./dev.sh upload`). Le
+simulateur, lui, annonce simplement `# pret (protocole 5)`.
+
+Le port est détecté par son identifiant USB (Espressif, VID `303A`) ;
+`-port` pour le forcer, `-shot-pause 4s` pour changer la pause sur chaque
+`@shot` (2 s par défaut). Le moniteur série (`./dev.sh monitor`), `send` et
 `beacon-host` ne peuvent pas ouvrir le port en même temps : chacun affiche
 lui-même les logs de la carte. `upload`, `monitor`, `flash`, `send` et `host`
 mettent en pause le service `beacon-host` installé le temps de leur usage.

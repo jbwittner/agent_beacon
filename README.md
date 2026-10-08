@@ -16,8 +16,8 @@ Ce qu'affiche l'écran :
 
 - **quotas Claude** : fenêtres 5 h et 7 jours, part utilisée, temps avant
   reset ; **crédits premium Copilot** du mois : part utilisée et crédits
-  consommés sur inclus. Un appui passe de l'un à l'autre (Claude au
-  démarrage) ;
+  consommés sur inclus. Un glissement passe de l'un à l'autre (Claude au
+  démarrage, des points en haut disent lequel) ;
 - les anneaux passent au jaune à 80 %, au rouge à 95 % ; une donnée absente
   ou périmée est grisée, jamais affichée comme 0 % ;
 - le nombre d'**agents en cours** (sessions Claude Code et OpenCode qui

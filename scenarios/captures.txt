@@ -91,12 +91,13 @@
 @wait 200
 @shot docs/captures/15-attente-mesure.bmp
 
-// --- Copilot et alternance au toucher ---
+// --- Copilot et glissement ---
 // Claude a ses quotas ; l'hôte n'a encore rien mesuré pour Copilot et annonce
-// sa mesure. Un appui sur l'écran passe à Copilot : en attente, avec son logo.
+// sa mesure. Un glissement vers la gauche passe à Copilot : en attente, avec
+// son logo ; le second point s'allume.
 {"quota":{"provider":"claude","test":false,"age_s":12,"next_in_s":420,"five_hour":{"used":0.62,"reset_in_s":5400},"seven_day":{"used":0.35,"reset_in_s":302400}}}
 {"provider":"copilot","next_in_s":300}
-@touch 240 240
+@swipe left
 @wait 200
 @shot docs/captures/16-copilot-attente.bmp
 
@@ -116,8 +117,8 @@
 @wait 200
 @shot docs/captures/19-copilot-introuvable.bmp
 
-// Nouvel appui : retour à Claude, dont les quotas n'ont pas bougé.
-@touch 240 240
+// Glissement vers la droite : retour à Claude, dont les quotas n'ont pas bougé.
+@swipe right
 @wait 200
 
 // --- Agents en cours ---
@@ -128,7 +129,7 @@
 @shot docs/captures/20-agents-claude.bmp
 
 {"quota":{"provider":"copilot","test":false,"age_s":30,"next_in_s":540,"month":{"used":0.3952,"reset_in_s":2037600,"count":2371,"limit":6000}},"agents":1}
-@touch 240 240
+@swipe left
 @wait 200
 @shot docs/captures/21-agents-copilot.bmp
 
@@ -161,7 +162,10 @@
 @wait 200
 @shot docs/captures/25-notif-echec.bmp
 
-// Un appui retire la notification affichée de la file : la suivante apparaît.
+// Un glissement ne fait rien sur une notification (ni masquée, ni changement
+// de fournisseur). Un appui retire la notification affichée de la file : la
+// suivante apparaît.
+@swipe left
 @touch 240 240
 @wait 200
 @shot docs/captures/26-notif-suivante.bmp

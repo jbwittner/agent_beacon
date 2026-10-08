@@ -40,8 +40,17 @@ flowchart LR
     B -- oui --> B1["Retire le message"]
     B -- non --> C{"Notification affichée ?"}
     C -- oui --> C1["La retire, la suivante s'affiche"]
-    C -- non --> D["Passe à l'autre fournisseur"]
+    C -- non --> D["Rien"]
 ```
+
+Un **glissement** horizontal (le doigt bouge d'au moins 50 px) change de
+fournisseur : vers la gauche le suivant, vers la droite le précédent (avec
+deux fournisseurs, les deux sens font de même). Seulement là où les **points
+de page** sont montrés, au-dessus du logo : un point par fournisseur, celui
+affiché en clair. Sur l'écran de démarrage, il le passe comme un appui ; sur
+un message de l'hôte, une notification ou « Déconnecté », il ne fait rien
+(rien n'est retiré par erreur). Dans le simulateur, glisser avec la souris
+bouton enfoncé.
 
 ## Vue quotas de Claude
 
@@ -49,7 +58,8 @@ flowchart LR
 
 | Élément | Sens |
 |---|---|
-| Logo orange (la mascotte de Claude Code) + « Claude » | fournisseur affiché ; un appui sur l'écran passe à Copilot. La mascotte marche sur place et cligne des yeux tant que les quotas sont là ; grise et immobile sinon |
+| Points en haut | page affichée : un point par fournisseur, le clair est celui à l'écran ; un glissement passe à l'autre |
+| Logo orange (la mascotte de Claude Code) + « Claude » | fournisseur affiché. La mascotte marche sur place et cligne des yeux tant que les quotas sont là ; grise et immobile sinon |
 | Anneau extérieur | fenêtre **5 h** : longueur = part utilisée ; vert sous 80 % |
 | Anneau intérieur | fenêtre **7 jours** : longueur = part utilisée ; bleu sous 80 % |
 | Grand chiffre | part utilisée de la fenêtre 5 h |
@@ -81,11 +91,12 @@ signal ne repose pas sur la couleur seule.
 |---|---|
 | <img src="captures/07-seuils.png" width="240" alt="Seuils"> | **5 h à 85 %** : anneau extérieur jaune. **7 jours à 96 %** : anneau intérieur rouge. |
 
-## Copilot et alternance au toucher
+## Copilot et glissement
 
 Le Beacon montre un fournisseur à la fois : Claude au démarrage, puis un
-**appui n'importe où sur l'écran** passe à Copilot, un autre revient à Claude.
-Le choix reste jusqu'au prochain appui, même après une perte de liaison. L'hôte
+**glissement sur l'écran** passe à Copilot, un autre revient à Claude ; le
+second point de page s'allume. Le choix reste jusqu'au prochain glissement,
+même après une perte de liaison. L'hôte
 peut aussi imposer le fournisseur affiché (`show`, voir
 [protocole.md](protocole.md#fournisseur-affiché--show)) : c'est ce que fait le
 scénario de démonstration.

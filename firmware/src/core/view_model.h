@@ -100,10 +100,16 @@ struct ScreenView {
   // Les deux logos côte à côte (Screen::Message) plutôt que celui de
   // `provider`.
   bool bothLogos = false;
+
+  // Points de page en haut de l'écran : un par fournisseur, celui de
+  // `page` allumé. Montrés quand un glissement change de fournisseur (écrans
+  // propres au fournisseur choisi) ; 0 : cachés, le glissement est ignoré.
+  uint8_t pages = 0;
+  uint8_t page = 0;
 };
 
 // Construit la vue du fournisseur choisi par l'utilisateur (`selected`,
-// alterné au toucher). `nowMs` sert aux comptes à rebours. Une notification
+// changé en glissant). `nowMs` sert aux comptes à rebours. Une notification
 // non masquée passe avant : elle porte l'identité de son fournisseur.
 ScreenView build_view(const BeaconState &state, Provider selected, uint32_t nowMs);
 
@@ -111,9 +117,10 @@ ScreenView build_view(const BeaconState &state, Provider selected, uint32_t nowM
 // l'écran des messages de l'hôte (Screen::Message).
 ScreenView build_splash_view(const char *version);
 
-// Fournisseur suivant, pour l'alternance au toucher : Claude → Copilot
-// → Claude.
+// Fournisseurs voisins, pour le glissement : vers la gauche le suivant
+// (Claude → Copilot → Claude), vers la droite le précédent.
 Provider next_provider(Provider provider);
+Provider previous_provider(Provider provider);
 
 // Notification affichée : son fournisseur et son numéro.
 struct ShownNotice {
@@ -122,8 +129,7 @@ struct ShownNotice {
 };
 
 // Vrai si l'écran de notification est affiché (`out` : laquelle) : un
-// toucher la retire de la file, et montre la suivante, plutôt que de changer
-// de fournisseur.
+// toucher la retire de la file, et montre la suivante.
 bool shown_notice(const BeaconState &state, uint32_t nowMs, ShownNotice &out);
 
 // Vrai si le message plein écran de l'hôte est affiché : un toucher le

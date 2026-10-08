@@ -108,6 +108,10 @@ Provider next_provider(Provider provider) {
   return (Provider)(((size_t)provider + 1) % kProviderCount);
 }
 
+Provider previous_provider(Provider provider) {
+  return (Provider)(((size_t)provider + kProviderCount - 1) % kProviderCount);
+}
+
 namespace {
 
 const char *provider_name(Provider provider) {
@@ -355,7 +359,10 @@ ScreenView build_view(const BeaconState &state, Provider selected, uint32_t nowM
   }
 
   // Liaison vivante : tout ce qui suit concerne le fournisseur choisi, même
-  // si l'autre a déjà ses quotas.
+  // si l'autre a déjà ses quotas. Un glissement passe à l'autre : les points
+  // le disent.
+  view.pages = kProviderCount;
+  view.page = (uint8_t)selected;
   copy(view.providerName, sizeof(view.providerName), provider_name(selected));
   build_agents(state.agents(selected), view.agents, sizeof(view.agents));
   const ProviderQuotas &q = state.quotas(selected);

@@ -29,9 +29,9 @@ BeaconState gState;
 BeaconScreen gScreen;
 uint32_t gRenderedRevision = 0;
 uint32_t gLastRenderMs = 0;
-// Fournisseur affiché, choisi au toucher ou imposé par l'hôte (`show`).
-// Claude au démarrage ; le choix reste jusqu'au prochain appui ou `show`,
-// même après une perte de liaison.
+// Fournisseur affiché, choisi en glissant ou imposé par l'hôte (`show`).
+// Claude au démarrage ; le choix reste jusqu'au prochain glissement ou
+// `show`, même après une perte de liaison.
 Provider gSelected = Provider::Claude;
 // Écran de démarrage affiché, depuis gSplashStartMs : jusqu'à kSplashMs ou
 // au premier appui. Les lignes reçues pendant ce temps s'appliquent dessous.
@@ -52,8 +52,8 @@ void render_now() {
 }
 
 // Appui bref sur l'écran : retire le message de l'hôte s'il est affiché,
-// sinon la notification affichée (la suivante apparaît), sinon fournisseur
-// suivant ; affiché tout de suite.
+// sinon la notification affichée (la suivante apparaît) ; sur les quotas,
+// sans effet. Affiché tout de suite.
 void on_touch() {
   ShownNotice shown;
   if (gSplash) {
@@ -62,8 +62,18 @@ void on_touch() {
     gState.dismiss_host_message();
   } else if (shown_notice(gState, platform_now_ms(), shown)) {
     gState.dismiss_notice(shown.seq);
-  } else {
-    gSelected = next_provider(gSelected);
+  }
+  render_now();
+}
+
+// Glissement horizontal : fournisseur suivant (vers la gauche) ou précédent,
+// seulement là où les points de page sont montrés. Ailleurs (message,
+// notification, déconnecté) il ne fait rien, pour ne rien masquer par erreur.
+void on_swipe(bool forward) {
+  if (gSplash) {
+    gSplash = false;  // comme un appui : passe l'écran de démarrage
+  } else if (build_view(gState, gSelected, platform_now_ms()).pages > 1) {
+    gSelected = forward ? next_provider(gSelected) : previous_provider(gSelected);
   }
   render_now();
 }
@@ -76,7 +86,7 @@ void handle_line(const char *line, size_t length) {
     return;
   }
   gState.on_message(message, platform_now_ms());
-  // L'hôte choisit le fournisseur affiché : comme un appui, tout de suite.
+  // L'hôte choisit le fournisseur affiché : comme un glissement, tout de suite.
   if (message.showKnown && message.show != gSelected) {
     gSelected = message.show;
     render_now();
@@ -97,6 +107,7 @@ void app_init(bool splash) {
   gSplashStartMs = platform_now_ms();
   gScreen.build(lv_scr_act());
   gScreen.set_touch_handler(on_touch);
+  gScreen.set_swipe_handler(on_swipe);
   render_now();
 }
 

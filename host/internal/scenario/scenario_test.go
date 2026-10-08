@@ -26,6 +26,7 @@ func TestPlaysAScenario(t *testing.T) {
   {}
 @shot .pio/captures/x.bmp
 @touch 240 240
+@swipe left
 @inconnue
 `))
 	if err != nil {
@@ -38,7 +39,7 @@ func TestPlaysAScenario(t *testing.T) {
 	if len(*slept) != 2 || (*slept)[0] != 200*time.Millisecond || (*slept)[1] != 4*time.Second {
 		t.Errorf("pauses %v, attendu [200ms 4s]", *slept)
 	}
-	for _, part := range []string{"> {}", "regarder l'écran : .pio/captures/x.bmp", "@touch ignoré", "commande inconnue : @inconnue"} {
+	for _, part := range []string{"> {}", "regarder l'écran : .pio/captures/x.bmp", "@touch ignoré", "@swipe ignoré", "commande inconnue : @inconnue"} {
 		if !strings.Contains(console.String(), part) {
 			t.Errorf("console sans %q :\n%s", part, console.String())
 		}

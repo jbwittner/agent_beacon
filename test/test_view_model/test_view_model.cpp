@@ -309,9 +309,11 @@ void test_format_count() {
   TEST_ASSERT_EQUAL_STRING("1 005 / 1 000 000", out);
 }
 
-void test_touch_alternates_providers() {
+void test_swipe_alternates_providers() {
   TEST_ASSERT_EQUAL(Provider::Copilot, next_provider(Provider::Claude));
   TEST_ASSERT_EQUAL(Provider::Claude, next_provider(Provider::Copilot));
+  TEST_ASSERT_EQUAL(Provider::Copilot, previous_provider(Provider::Claude));
+  TEST_ASSERT_EQUAL(Provider::Claude, previous_provider(Provider::Copilot));
 }
 
 void test_copilot_shows_one_ring_with_counts() {
@@ -743,6 +745,42 @@ void test_splash_shows_name_and_version() {
   TEST_ASSERT_EQUAL_STRING("", v.providerName);
 }
 
+// --- Points de page -----------------------------------------------------------
+
+static void assert_pages(const ScreenView &v, Provider selected) {
+  TEST_ASSERT_EQUAL_UINT8(kProviderCount, v.pages);
+  TEST_ASSERT_EQUAL_UINT8((uint8_t)selected, v.page);
+}
+
+void test_page_dots_on_provider_screens() {
+  // En attente, quotas et état illisible : le glissement change de
+  // fournisseur, les points montrent lequel.
+  BeaconState s;
+  s.on_message(Message(), 0);
+  assert_pages(build_view(s, Provider::Claude, 0), Provider::Claude);
+  assert_pages(build_view(s, Provider::Copilot, 0), Provider::Copilot);
+  s.on_message(quota_message(), 0);
+  assert_pages(build_view(s, Provider::Claude, 0), Provider::Claude);
+  Message expired = quota_message();
+  expired.quota.status = SourceStatus::TokenExpired;
+  s.on_message(expired, 0);
+  TEST_ASSERT_EQUAL(Screen::Status, build_view(s, Provider::Claude, 0).screen);
+  assert_pages(build_view(s, Provider::Claude, 0), Provider::Claude);
+}
+
+void test_no_page_dots_elsewhere() {
+  // Déconnecté : aucun fournisseur à choisir.
+  BeaconState s;
+  TEST_ASSERT_EQUAL_UINT8(0, build_view(s, Provider::Copilot, 0).pages);
+  // Notification : un glissement ne doit pas la faire passer.
+  s.on_message(notice_line(Provider::Claude, NoticeKind::Permission, 1, 0), 0);
+  TEST_ASSERT_EQUAL_UINT8(0, build_view(s, Provider::Claude, 0).pages);
+  // Message de l'hôte et écran de démarrage.
+  s.on_message(host_message_line("Agent Beacon", ""), 0);
+  TEST_ASSERT_EQUAL_UINT8(0, build_view(s, Provider::Claude, 0).pages);
+  TEST_ASSERT_EQUAL_UINT8(0, build_splash_view("v1.2.0").pages);
+}
+
 int main() {
   UNITY_BEGIN();
   RUN_TEST(test_format_duration);
@@ -774,7 +812,7 @@ int main() {
   RUN_TEST(test_old_measure_never_gets_threshold_colour);
   RUN_TEST(test_old_measure_refreshing_and_passed_reset);
   RUN_TEST(test_format_count);
-  RUN_TEST(test_touch_alternates_providers);
+  RUN_TEST(test_swipe_alternates_providers);
   RUN_TEST(test_copilot_shows_one_ring_with_counts);
   RUN_TEST(test_copilot_thresholds_and_missing_counts);
   RUN_TEST(test_stale_copilot_keeps_counts_greyed);
@@ -788,6 +826,8 @@ int main() {
   RUN_TEST(test_host_message_comes_before_everything);
   RUN_TEST(test_host_message_is_forgotten_on_link_loss);
   RUN_TEST(test_splash_shows_name_and_version);
+  RUN_TEST(test_page_dots_on_provider_screens);
+  RUN_TEST(test_no_page_dots_elsewhere);
   RUN_TEST(test_notification_shows_its_provider);
   RUN_TEST(test_notification_priority);
   RUN_TEST(test_notification_more_counts_the_next_ones);

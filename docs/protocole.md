@@ -257,8 +257,8 @@ Côté Beacon :
   quotas**, avec le logo et le nom de son fournisseur ; « +N » dit combien
   d'autres suivent.
 - Un appui retire de la file la notification affichée : la suivante
-  s'affiche aussitôt, et ainsi de suite jusqu'aux quotas. Sans écran de
-  notification, l'appui change de fournisseur.
+  s'affiche aussitôt, et ainsi de suite jusqu'aux quotas. Un glissement
+  sur une notification ne fait rien.
 - La file est vidée à la perte de liaison : l'hôte ne renvoie rien.
 
 | Erreur | Traitement | Log |
@@ -273,15 +273,16 @@ en entier.
 
 ### Fournisseur affiché : `show`
 
-L'hôte peut **imposer le fournisseur affiché**, comme un appui qui le
-choisirait (démonstration, scénario sur la carte où `@touch` est ignoré) :
+L'hôte peut **imposer le fournisseur affiché**, comme un glissement qui le
+choisirait (démonstration, scénario sur la carte où `@touch` et `@swipe`
+sont ignorés) :
 
 ```json
 {"show":"copilot"}
 ```
 
-`claude` ou `copilot` ; le choix reste jusqu'au prochain appui ou au prochain
-`show`, même après une perte de liaison. Une notification affichée reste
+`claude` ou `copilot` ; le choix reste jusqu'au prochain glissement ou au
+prochain `show`, même après une perte de liaison. Une notification affichée reste
 devant : `show` change l'écran d'en dessous. Valeur inconnue : ignorée et
 signalée (`show inconnu`).
 
@@ -356,8 +357,8 @@ stateDiagram-v2
 schéma vaut pour le fournisseur affiché : Claude peut avoir ses quotas
 pendant que Copilot attend encore les siens.
 
-Le Beacon affiche un fournisseur à la fois ; un appui sur l'écran passe à
-l'autre. Hors « Déconnecté » et message de l'hôte, l'écran décrit le
+Le Beacon affiche un fournisseur à la fois ; un glissement sur l'écran passe
+à l'autre. Hors « Déconnecté » et message de l'hôte, l'écran décrit le
 fournisseur affiché, ou celui de la notification. Par ordre de priorité :
 
 | Écran | Condition | Ce qui s'affiche |

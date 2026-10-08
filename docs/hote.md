@@ -968,7 +968,7 @@ ajouter sa ligne à `openCodeProviders` (voir [Agents en cours](#agents-en-cours
 | `api` | dépôt en donnée de test dans le magasin du fournisseur, ligne rendue, avertissements, refus (400, 405, 404, 413), état, refus d'un `Host` non local |
 | `dashboard` | page servie avec sa `Content-Security-Policy`, `Host` non local refusé, état avant la première relecture ; fenêtres Claude, mois Copilot avec son compte, mesure ancienne grisée, mesure périmée sans valeur, reset passé, `status` à la place des quotas, attente de la première mesure, liaison, durées et milliers |
 | `single` | seconde instance refusée avec le pid de la première, verrou repris après libération |
-| `scenario` | lecture d'un scénario : messages, commentaires, `@wait`, `@shot`, `@touch`, `@quit`, arrêt sur Ctrl-C |
+| `scenario` | lecture d'un scénario : messages, commentaires, `@wait`, `@shot`, `@touch`, `@swipe`, `@quit`, arrêt sur Ctrl-C |
 | `simport` | pont : hôte → simulateur, logs `#` seuls vers l'hôte, commandes de la console, fin du simulateur |
 
 Parcours manuel de bout en bout : `./dev.sh sim-port`, puis `./dev.sh host

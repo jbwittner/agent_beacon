@@ -22,6 +22,9 @@ constexpr uint32_t kTestBadgeText = 0x111111;
 // Pastille des agents en cours, à côté du nom : neutre aussi.
 constexpr uint32_t kAgentsBadge = 0xF1EFE8;
 constexpr uint32_t kAgentsBadgeText = 0x111111;
+// Points de page (un par fournisseur) : clair pour celui affiché.
+constexpr uint32_t kPageDot = 0xF1EFE8;
+constexpr uint32_t kPageDotOff = 0x5F5E5A;
 // Notifications d'agents : tout l'écran dans la couleur de la sorte, pour
 // se voir de loin. Orange et rouge disent l'urgence ; bleu et vert reprennent
 // les couleurs calmes des fenêtres.

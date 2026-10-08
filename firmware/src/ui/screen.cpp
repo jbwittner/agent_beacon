@@ -34,6 +34,11 @@ constexpr int kStatusGap = 16;
 // L'en-tête de Claude doit rester dans le disque libre (rayon 190 px) : pas
 // de place pour un mot en plus.
 constexpr int kAgentsBadgeSize = 28;
+// Points de page : entre le haut de l'anneau intérieur (rayon ~190 px) et
+// l'en-tête ; à cette hauteur, le disque libre fait ~170 px de large.
+constexpr int kPageDotsY = -168;
+constexpr int kPageDotSize = 8;
+constexpr int kPageDotGap = 10;
 // Notification : sans anneau intérieur, le disque libre a un rayon de
 // ~210 px ; à ces hauteurs, une ligne de kNoticeTextWidth y tient.
 constexpr int kNoticeTitleY = -56;
@@ -119,6 +124,13 @@ void set_arc_color(lv_obj_t *arc, uint32_t rgb) {
   }
 }
 
+void set_bg_color(lv_obj_t *obj, uint32_t rgb) {
+  lv_color_t color = lv_color_hex(rgb);
+  if (lv_obj_get_style_bg_color(obj, 0).full != color.full) {
+    lv_obj_set_style_bg_color(obj, color, 0);
+  }
+}
+
 void set_visible(lv_obj_t *obj, bool visible) {
   if (visible == lv_obj_has_flag(obj, LV_OBJ_FLAG_HIDDEN)) {
     if (visible) {
@@ -138,9 +150,11 @@ void BeaconScreen::build(lv_obj_t *screen) {
   lv_obj_set_style_bg_color(screen, lv_color_hex(theme::kBackground), 0);
   lv_obj_set_style_bg_opa(screen, LV_OPA_COVER, 0);
   lv_obj_clear_flag(screen, LV_OBJ_FLAG_SCROLLABLE);
-  // Aucun objet de l'écran n'est cliquable : un appui n'importe où arrive ici.
+  // Aucun objet de l'écran n'est cliquable : un appui ou un glissement
+  // n'importe où arrive ici.
   lv_obj_add_flag(screen, LV_OBJ_FLAG_CLICKABLE);
   lv_obj_add_event_cb(screen, on_clicked, LV_EVENT_CLICKED, this);
+  lv_obj_add_event_cb(screen, on_gesture, LV_EVENT_GESTURE, this);
 
   // Les arcs sont communs à toutes les vues : grisés et vides hors des
   // quotas. L'arc extérieur sert aussi au mois de Copilot.
@@ -185,6 +199,25 @@ void BeaconScreen::build(lv_obj_t *screen) {
   lv_obj_set_style_pad_ver(agentsBadge_, 2, 0);
   lv_label_set_text(agentsBadge_, "");
   lv_obj_add_flag(agentsBadge_, LV_OBJ_FLAG_HIDDEN);
+
+  // Points de page : une rangée centrée, un rond par fournisseur.
+  pageDots_ = lv_obj_create(screen);
+  lv_obj_remove_style_all(pageDots_);
+  lv_obj_set_size(pageDots_, LV_SIZE_CONTENT, LV_SIZE_CONTENT);
+  lv_obj_set_flex_flow(pageDots_, LV_FLEX_FLOW_ROW);
+  lv_obj_set_style_pad_column(pageDots_, kPageDotGap, 0);
+  lv_obj_clear_flag(pageDots_, LV_OBJ_FLAG_CLICKABLE | LV_OBJ_FLAG_SCROLLABLE);
+  lv_obj_align(pageDots_, LV_ALIGN_CENTER, 0, kPageDotsY);
+  for (lv_obj_t *&dot : pageDot_) {
+    dot = lv_obj_create(pageDots_);
+    lv_obj_remove_style_all(dot);
+    lv_obj_set_size(dot, kPageDotSize, kPageDotSize);
+    lv_obj_set_style_radius(dot, LV_RADIUS_CIRCLE, 0);
+    lv_obj_set_style_bg_color(dot, lv_color_hex(theme::kPageDotOff), 0);
+    lv_obj_set_style_bg_opa(dot, LV_OPA_COVER, 0);
+    lv_obj_clear_flag(dot, LV_OBJ_FLAG_CLICKABLE | LV_OBJ_FLAG_SCROLLABLE);
+  }
+  lv_obj_add_flag(pageDots_, LV_OBJ_FLAG_HIDDEN);
 
   build_quota_view(screen);
   build_month_view(screen);
@@ -316,6 +349,7 @@ void BeaconScreen::render(const ScreenView &view) {
   set_visible(sevenDay_.arc, view.innerRing);
   if (!notification) set_background(theme::kBackground);
   render_identity(view, notification);
+  render_page_dots(view);
 
   switch (view.screen) {
     case Screen::Quotas:
@@ -402,9 +436,30 @@ void BeaconScreen::render_footer(const ScreenView &view) {
   }
 }
 
+void BeaconScreen::render_page_dots(const ScreenView &view) {
+  set_visible(pageDots_, view.pages > 1);
+  for (uint8_t i = 0; i < kProviderCount; i++) {
+    set_visible(pageDot_[i], i < view.pages);
+    set_bg_color(pageDot_[i], i == view.page ? theme::kPageDot : theme::kPageDotOff);
+  }
+}
+
 void BeaconScreen::on_clicked(lv_event_t *event) {
   BeaconScreen *self = static_cast<BeaconScreen *>(lv_event_get_user_data(event));
   if (self->touchHandler_ != nullptr) self->touchHandler_();
+}
+
+// Glissement : LVGL l'annonce dès que le doigt a assez bougé. L'appui en cours
+// est alors abandonné jusqu'au relâché : il ne finit pas en appui bref (pas
+// d'acquittement par erreur).
+void BeaconScreen::on_gesture(lv_event_t *event) {
+  BeaconScreen *self = static_cast<BeaconScreen *>(lv_event_get_user_data(event));
+  lv_indev_t *indev = lv_indev_get_act();
+  if (indev == nullptr) return;
+  const lv_dir_t dir = lv_indev_get_gesture_dir(indev);
+  lv_indev_wait_release(indev);
+  if (dir != LV_DIR_LEFT && dir != LV_DIR_RIGHT) return;  // vertical : ignoré
+  if (self->swipeHandler_ != nullptr) self->swipeHandler_(dir == LV_DIR_LEFT);
 }
 
 // Couleur du cercle d'une fenêtre. Seul le cercle change avec les seuils :
