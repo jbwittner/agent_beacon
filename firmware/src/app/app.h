@@ -12,7 +12,9 @@
 
 namespace beacon {
 
-void app_init();
+// `splash` : écran de démarrage (nom et version) pendant kSplashMs ; le
+// simulateur sans fenêtre s'en passe (captures de la documentation).
+void app_init(bool splash = true);
 void app_feed(char c);
 void app_tick();
 

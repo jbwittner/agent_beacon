@@ -52,6 +52,8 @@ constexpr const char *kWaitingFor = "depuis %s";  // attente en cours
 constexpr const char *kEndedAgo = "il y a %s";    // tour fini
 constexpr const char *kJustNow = "à l'instant";
 constexpr const char *kMore = "+%u";
+constexpr const char *kAppName = "Agent Beacon";
+constexpr const char *kVersion = "Version %s";
 }  // namespace text
 
 void format_duration(uint32_t seconds, char *out, size_t size) {
@@ -293,6 +295,17 @@ void build_notification(const BeaconState &state, const QueuedNotice &queued, ui
 }
 
 }  // namespace
+
+ScreenView build_splash_view(const char *version) {
+  ScreenView view;
+  view.screen = Screen::Message;
+  view.innerRing = false;
+  view.bothLogos = true;
+  view.logoActive = true;
+  copy(view.message.title, sizeof(view.message.title), text::kAppName);
+  snprintf(view.message.text, sizeof(view.message.text), text::kVersion, version);
+  return view;
+}
 
 bool shown_host_message(const BeaconState &state) {
   return state.link() != LinkStatus::Disconnected && state.has_host_message();

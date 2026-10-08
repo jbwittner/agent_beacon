@@ -732,6 +732,17 @@ void test_host_message_is_forgotten_on_link_loss() {
   TEST_ASSERT_EQUAL(Screen::Status, build_view(s, Provider::Claude, kLinkTimeoutMs + 1).screen);
 }
 
+void test_splash_shows_name_and_version() {
+  const ScreenView v = build_splash_view("v1.2.0");
+  TEST_ASSERT_EQUAL(Screen::Message, v.screen);
+  TEST_ASSERT_EQUAL_STRING("Agent Beacon", v.message.title);
+  TEST_ASSERT_EQUAL_STRING("Version v1.2.0", v.message.text);
+  TEST_ASSERT_TRUE(v.bothLogos);
+  TEST_ASSERT_TRUE(v.logoActive);
+  TEST_ASSERT_FALSE(v.innerRing);
+  TEST_ASSERT_EQUAL_STRING("", v.providerName);
+}
+
 int main() {
   UNITY_BEGIN();
   RUN_TEST(test_format_duration);
@@ -776,6 +787,7 @@ int main() {
   RUN_TEST(test_notification_titles);
   RUN_TEST(test_host_message_comes_before_everything);
   RUN_TEST(test_host_message_is_forgotten_on_link_loss);
+  RUN_TEST(test_splash_shows_name_and_version);
   RUN_TEST(test_notification_shows_its_provider);
   RUN_TEST(test_notification_priority);
   RUN_TEST(test_notification_more_counts_the_next_ones);

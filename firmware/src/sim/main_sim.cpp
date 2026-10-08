@@ -353,7 +353,7 @@ int main(int argc, char **argv) {
   advance_clock();
   if (gHeadless) read_stdin(true);
 
-  beacon::app_init();
+  beacon::app_init(!gHeadless);  // sans fenêtre : pas d'écran de démarrage (captures)
   beacon::platform_send_line("# pret (protocole 5)");
   if (!gHeadless && !passive) {
     beacon::platform_send_line(

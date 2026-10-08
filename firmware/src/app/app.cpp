@@ -16,6 +16,13 @@ namespace {
 // L'écran est redessiné à chaque changement d'état, et au moins à ce rythme
 // pour faire avancer les comptes à rebours de reset.
 constexpr uint32_t kRefreshMs = 1000;
+// Écran de démarrage : nom de l'application et version, le temps de les lire.
+constexpr uint32_t kSplashMs = 4000;
+
+// Version du firmware, fournie au build (tools/version_flag.sh).
+#ifndef BEACON_VERSION
+#define BEACON_VERSION "inconnue"
+#endif
 
 LineAssembler gLines;
 BeaconState gState;
@@ -25,6 +32,10 @@ uint32_t gLastRenderMs = 0;
 // Fournisseur affiché, choisi au toucher (#6). Claude au démarrage ; le
 // choix reste jusqu'au prochain appui, même après une perte de liaison.
 Provider gSelected = Provider::Claude;
+// Écran de démarrage affiché, depuis gSplashStartMs : jusqu'à kSplashMs ou
+// au premier appui. Les lignes reçues pendant ce temps s'appliquent dessous.
+bool gSplash = false;
+uint32_t gSplashStartMs = 0;
 
 void log_line(const char *prefix, const char *detail) {
   char line[kDiagnosticSize + 32];
@@ -34,7 +45,7 @@ void log_line(const char *prefix, const char *detail) {
 
 void render_now() {
   const uint32_t now = platform_now_ms();
-  gScreen.render(build_view(gState, gSelected, now));
+  gScreen.render(gSplash ? build_splash_view(BEACON_VERSION) : build_view(gState, gSelected, now));
   gRenderedRevision = gState.revision();
   gLastRenderMs = now;
 }
@@ -44,7 +55,9 @@ void render_now() {
 // suivant ; affiché tout de suite.
 void on_touch() {
   ShownNotice shown;
-  if (shown_host_message(gState)) {
+  if (gSplash) {
+    gSplash = false;  // l'appui passe l'écran de démarrage, sans autre effet
+  } else if (shown_host_message(gState)) {
     gState.dismiss_host_message();
   } else if (shown_notice(gState, platform_now_ms(), shown)) {
     gState.dismiss_notice(shown.seq);
@@ -78,7 +91,9 @@ void handle_line(const char *line, size_t length) {
 
 }  // namespace
 
-void app_init() {
+void app_init(bool splash) {
+  gSplash = splash;
+  gSplashStartMs = platform_now_ms();
   gScreen.build(lv_scr_act());
   gScreen.set_touch_handler(on_touch);
   render_now();
@@ -101,6 +116,10 @@ void app_tick() {
   const uint32_t now = platform_now_ms();
   if (gState.tick(now)) {
     platform_send_line("# liaison perdue : quotas effaces");
+  }
+  if (gSplash && now - gSplashStartMs >= kSplashMs) {
+    gSplash = false;
+    render_now();
   }
   if (gState.revision() != gRenderedRevision || now - gLastRenderMs >= kRefreshMs) {
     render_now();

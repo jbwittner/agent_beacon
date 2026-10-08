@@ -108,6 +108,10 @@ struct ScreenView {
 // non masquée passe avant : elle porte l'identité de son fournisseur.
 ScreenView build_view(const BeaconState &state, Provider selected, uint32_t nowMs);
 
+// Écran de démarrage : nom de l'application et `version` (tag git), sur
+// l'écran des messages de l'hôte (Screen::Message).
+ScreenView build_splash_view(const char *version);
+
 // Fournisseur suivant, pour l'alternance au toucher (#6) : Claude → Copilot
 // → Claude.
 Provider next_provider(Provider provider);

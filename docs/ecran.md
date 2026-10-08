@@ -43,6 +43,12 @@ signal ne repose pas sur la couleur seule.
 
 ## Liaison (#11)
 
+Au démarrage, la carte affiche **pendant 4 s** le nom de l'application et sa
+version : « Agent Beacon », « Version v1.1.0 » (le tag git le plus proche ;
+« v1.1.0-6-g3d8910d-dirty » entre deux versions), sur l'écran des messages de
+l'hôte. Un appui le passe. Les lignes reçues pendant ce temps s'appliquent
+dessous. Le simulateur sans fenêtre (captures) s'en passe.
+
 | | |
 |---|---|
 | <img src="captures/01-deconnecte.png" width="240" alt="Déconnecté"> | **Déconnecté.** Au démarrage, ou après 30 s sans message. Aucun quota affiché, logo gris et immobile (celui du fournisseur choisi), sans nom. |

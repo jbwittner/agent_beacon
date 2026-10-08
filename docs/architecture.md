@@ -122,7 +122,10 @@ L'ordre de `setup()` compte :
    l'écran, et réinitialisée si l'écran l'est).
 3. `Lvgl_Init()` : les deux tampons de la dalle RGB en PSRAM servent de
    tampons LVGL, avec `full_refresh`.
-4. `app_init()` : construit l'écran (et retire le label de démo de `Lvgl_Init`).
+4. `app_init()` : construit l'écran (et retire le label de démo de `Lvgl_Init`),
+   puis montre l'écran de démarrage (`build_splash_view` : nom et
+   `BEACON_VERSION`, le `git describe --tags` du build, fourni par
+   `tools/version_flag.sh`) pendant `kSplashMs` (4 s) ou jusqu'au premier appui.
 
 ## Recettes
 
