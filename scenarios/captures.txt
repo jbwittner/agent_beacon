@@ -52,3 +52,20 @@
 {"quota":{"provider":"claude","test":true,"five_hour":{"used":0.25,"reset_in_s":12600},"seven_day":{"used":0.5,"reset_in_s":518400}}}
 @wait 200
 @shot docs/captures/09-donnees-de-test.bmp
+
+// --- Quotas illisibles côté PC (#14) ---
+// Jeton Claude Code expiré : le PC ne peut plus lire les quotas tant que
+// Claude Code ne l'a pas renouvelé (décision JB). L'état remplace les quotas.
+{"quota":{"provider":"claude","test":false,"status":"token_expired","five_hour":null,"seven_day":null}}
+@wait 200
+@shot docs/captures/10-en-veille.bmp
+
+// Anthropic refuse le jeton, même relu.
+{"quota":{"provider":"claude","test":false,"status":"auth_refused","five_hour":null,"seven_day":null}}
+@wait 200
+@shot docs/captures/11-acces-refuse.bmp
+
+// Identifiants de Claude Code absents ou illisibles sur le PC.
+{"quota":{"provider":"claude","test":false,"status":"no_credentials","five_hour":null,"seven_day":null}}
+@wait 200
+@shot docs/captures/12-claude-code-introuvable.bmp

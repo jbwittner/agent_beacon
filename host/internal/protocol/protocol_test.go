@@ -139,3 +139,17 @@ func TestLineFitsTheBeacon(t *testing.T) {
 		t.Errorf("%d octets, limite %d", len(line), MaxLineBytes)
 	}
 }
+
+func TestUnavailableLine(t *testing.T) {
+	want := `{"quota":{"provider":"claude","test":false,"status":"token_expired","five_hour":null,"seven_day":null}}`
+	if got := UnavailableLine(quota.TokenExpired); got != want {
+		t.Errorf("ligne %s\nattendu %s", got, want)
+	}
+}
+
+func TestStatusAbsentFromMeasuredQuota(t *testing.T) {
+	line, _, _ := Message(&quota.Snapshot{Provider: "claude", AcquiredAt: t0}, t0, time.Minute)
+	if strings.Contains(line, "status") {
+		t.Errorf("status dans une mesure : %s", line)
+	}
+}

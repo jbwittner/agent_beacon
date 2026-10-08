@@ -58,7 +58,7 @@ scenarios/                   scénarios rejouables, simulateur ou carte (capture
 test/                        tests Unity de core/ (pio test -e test)
 tools/gen_fonts.sh           régénère ui/fonts/
 host/                        outils du PC en Go : docs/hote.md
-  cmd/beacon-host/             alimente le Beacon (protocole v2, API de test)
+  cmd/beacon-host/             alimente le Beacon (protocole v3, quotas Claude ou API de test)
   cmd/beacon-send/             rejoue un scénario sur la carte (./dev.sh send)
   cmd/sim-port/                simulateur derrière un port série virtuel (./dev.sh sim-port)
 docs/                        protocole, écran, décisions, architecture, hôte
@@ -189,9 +189,9 @@ dans l'en-tête de `sim/main_sim.cpp`). Ils servent aux deux cibles :
 ```
 
 Avant de tester, vérifier que la carte tourne bien le dernier firmware : son
-message de démarrage `# pret (protocole 2, firmware xxxxxxxx)` doit porter la
+message de démarrage `# pret (protocole 3, firmware xxxxxxxx)` doit porter la
 même empreinte que `./dev.sh version` (sinon : `./dev.sh upload`). Le
-simulateur, lui, annonce simplement `# pret (protocole 2)`.
+simulateur, lui, annonce simplement `# pret (protocole 3)`.
 
 Le port est détecté par son identifiant USB (Espressif, VID `303A`) ;
 `-port` pour le forcer, `-shot-pause 2s` pour changer la pause sur chaque

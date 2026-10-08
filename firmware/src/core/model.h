@@ -25,10 +25,21 @@ struct QuotaWindow {
   uint32_t resetInS = 0;    // secondes avant le reset, au moment de l'émission
 };
 
+// Lecture des quotas par l'hôte (#14). Hors Ok, l'hôte ne peut pas lire les
+// quotas tant que l'utilisateur n'a pas agi : un état dédié remplace la vue.
+enum class SourceStatus : uint8_t {
+  Ok,             // quotas lus (ou champ `status` absent)
+  TokenExpired,   // jeton Claude Code expiré : « En veille »
+  AuthRefused,    // Anthropic refuse le jeton
+  NoCredentials,  // identifiants Claude Code introuvables sur le PC
+  Unavailable,    // autre motif, inconnu de ce firmware
+};
+
 // Instantané complet des quotas d'un fournisseur, tel qu'un message le décrit.
 struct QuotaReport {
   Provider provider = Provider::Claude;
   bool isTest = false;  // données de fixture : à signaler à l'écran
+  SourceStatus status = SourceStatus::Ok;
   QuotaWindow fiveHour;
   QuotaWindow sevenDay;
 };

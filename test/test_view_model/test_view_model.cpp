@@ -219,6 +219,56 @@ void test_back_to_normal_after_reset() {
   TEST_ASSERT_EQUAL(Tone::Normal, build_view(s, 61000).fiveHour.tone);
 }
 
+// --- Quotas illisibles côté PC (#14) -----------------------------------------
+
+static Message status_message(SourceStatus status) {
+  Message m;
+  m.hasQuota = true;
+  m.quota.status = status;
+  return m;
+}
+
+void test_expired_token_shows_standby() {
+  ScreenView v = view_after(status_message(SourceStatus::TokenExpired), 0, 0);
+  TEST_ASSERT_EQUAL(Screen::Status, v.screen);
+  TEST_ASSERT_EQUAL_STRING("En veille", v.statusTitle);
+  TEST_ASSERT_EQUAL_STRING("Ouvre Claude Code", v.statusDetail);
+  TEST_ASSERT_FALSE(v.mascotActive);
+}
+
+void test_each_status_has_its_own_screen() {
+  const struct {
+    SourceStatus status;
+    const char *title;
+    const char *detail;
+  } cases[] = {
+      {SourceStatus::AuthRefused, "Accès Claude refusé", "Reconnecte Claude Code"},
+      {SourceStatus::NoCredentials, "Claude Code introuvable", "Connecte-toi à Claude Code"},
+      {SourceStatus::Unavailable, "Quotas indisponibles", "Voir beacon-host sur le PC"},
+  };
+  for (const auto &c : cases) {
+    ScreenView v = view_after(status_message(c.status), 0, 0);
+    TEST_ASSERT_EQUAL(Screen::Status, v.screen);
+    TEST_ASSERT_EQUAL_STRING(c.title, v.statusTitle);
+    TEST_ASSERT_EQUAL_STRING(c.detail, v.statusDetail);
+  }
+}
+
+void test_status_replaces_quotas_then_quotas_come_back() {
+  BeaconState s;
+  s.on_message(quota_message(), 0);
+  TEST_ASSERT_EQUAL(Screen::Quotas, build_view(s, 0).screen);
+
+  s.on_message(status_message(SourceStatus::TokenExpired), 1000);
+  TEST_ASSERT_EQUAL(Screen::Status, build_view(s, 1000).screen);
+
+  // Claude Code a renouvelé le jeton : reprise sans action sur le Beacon.
+  s.on_message(quota_message(), 2000);
+  ScreenView v = build_view(s, 2000);
+  TEST_ASSERT_EQUAL(Screen::Quotas, v.screen);
+  TEST_ASSERT_EQUAL_STRING("62 %", v.fiveHour.value);
+}
+
 int main() {
   UNITY_BEGIN();
   RUN_TEST(test_format_duration);
@@ -239,5 +289,8 @@ int main() {
   RUN_TEST(test_thresholds_apply_to_each_window_independently);
   RUN_TEST(test_missing_window_never_gets_threshold_colour);
   RUN_TEST(test_back_to_normal_after_reset);
+  RUN_TEST(test_expired_token_shows_standby);
+  RUN_TEST(test_each_status_has_its_own_screen);
+  RUN_TEST(test_status_replaces_quotas_then_quotas_come_back);
   return UNITY_END();
 }

@@ -1,5 +1,5 @@
 // Package protocol fabrique les lignes envoyées au Beacon (protocole série
-// version 2, docs/protocole.md).
+// version 3, docs/protocole.md).
 //
 // Chaque émission est recalculée à partir de l'instantané et de l'heure
 // courante : le temps restant avant reset décroît, et une mesure trop
@@ -15,7 +15,7 @@ import (
 )
 
 // Version du protocole parlé, annoncée par le Beacon dans « # pret ».
-const Version = 2
+const Version = 3
 
 // MaxLineBytes : au-delà, le Beacon ignore la ligne entière.
 const MaxLineBytes = 511
@@ -30,9 +30,10 @@ const Heartbeat = "{}"
 type State int
 
 const (
-	NoData State = iota // aucun instantané : simple battement
-	Fresh               // instantané récent : valeurs transmises
-	Stale               // instantané trop ancien : fenêtres envoyées absentes
+	NoData      State = iota // aucun instantané : simple battement
+	Fresh                    // instantané récent : valeurs transmises
+	Stale                    // instantané trop ancien : fenêtres envoyées absentes
+	Unavailable              // source bloquée (jeton expiré…) : état dédié à la place des quotas
 )
 
 func (s State) String() string {
@@ -41,6 +42,8 @@ func (s State) String() string {
 		return "à jour"
 	case Stale:
 		return "périmé"
+	case Unavailable:
+		return "indisponible"
 	default:
 		return "aucune donnée"
 	}
@@ -56,6 +59,7 @@ type wireWindow struct {
 type wireQuota struct {
 	Provider string      `json:"provider"`
 	Test     bool        `json:"test"`
+	Status   string      `json:"status,omitempty"`
 	FiveHour *wireWindow `json:"five_hour"`
 	SevenDay *wireWindow `json:"seven_day"`
 }
@@ -117,4 +121,16 @@ func window(key string, w *quota.Window, now time.Time, notes []string) (*wireWi
 	seconds := int64(remaining / time.Second) // arrondi vers le bas : jamais plus tard que prévu
 	out.ResetInS = &seconds
 	return out, notes
+}
+
+// UnavailableLine rend le message qui remplace les quotas quand la source ne
+// peut pas les lire tant que l'utilisateur n'a pas agi (#14) : le Beacon
+// affiche un état dédié (« En veille » pour un jeton expiré). Les fenêtres
+// sont à null : un firmware qui ignore `status` les grise, sans rien inventer.
+func UnavailableLine(status quota.Status) string {
+	data, err := json.Marshal(wireMessage{wireQuota{Provider: quota.Provider, Status: string(status)}})
+	if err != nil {
+		panic(err) // structure fixe : impossible
+	}
+	return string(data)
 }

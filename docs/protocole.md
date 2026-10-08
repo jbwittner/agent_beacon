@@ -1,9 +1,10 @@
-# Protocole série — version 2
+# Protocole série — version 3
 
 Contrat entre l'ordinateur hôte et le Beacon. Il est partagé par le lot 1
 ([#12](https://forgejo.wittner.tech/jbwittner/agent_beacon/issues/12), réception
 et affichage) et le lot 2 ([#13](https://forgejo.wittner.tech/jbwittner/agent_beacon/issues/13),
-émission côté hôte). Toute évolution se fait ici d'abord, puis dans le code
+émission côté hôte), puis étendu par le lot 3 ([#14](https://forgejo.wittner.tech/jbwittner/agent_beacon/issues/14),
+quotas réels). Toute évolution se fait ici d'abord, puis dans le code
 des deux côtés et leurs tests : Beacon (`firmware/src/core/protocol.cpp`,
 `test/test_protocol`) et hôte (`host/internal/protocol`, voir
 [hote.md](hote.md)).
@@ -39,6 +40,7 @@ récent que le firmware ne le casse pas.
 |---|---|---|---|
 | `provider` | chaîne | oui | fournisseur ; seule valeur acceptée : `"claude"` |
 | `test` | booléen | non (`false`) | `true` pour toute donnée de fixture : l'écran affiche « données de test » |
+| `status` | chaîne | non (absent) | l'hôte **ne peut pas lire** les quotas : l'écran affiche un état dédié à la place des quotas (voir plus bas) |
 | `five_hour` | objet ou `null` | non | fenêtre glissante de 5 heures |
 | `seven_day` | objet ou `null` | non | fenêtre de 7 jours (« hebdomadaire ») |
 | `….used` | nombre ≥ 0 | non | **part utilisée** du quota : `0.62` = 62 % utilisés. Peut dépasser `1.0` |
@@ -66,6 +68,34 @@ Règles :
 6. Un `test` qui n'est pas un booléen compte comme `true` : mieux vaut un
    bandeau de trop qu'une fixture prise pour une mesure réelle.
 
+### Quotas illisibles : `status`
+
+Quand l'hôte ne peut pas lire les quotas tant que l'utilisateur n'a pas agi
+(#14), il envoie un message `quota` avec `status` et les deux fenêtres à
+`null` :
+
+```json
+{"quota":{"provider":"claude","test":false,"status":"token_expired","five_hour":null,"seven_day":null}}
+```
+
+| `status` | Cause côté PC | Écran |
+|---|---|---|
+| `token_expired` | jeton de Claude Code expiré ; Claude Code le renouvellera à sa prochaine utilisation | « En veille — Ouvre Claude Code » |
+| `auth_refused` | Anthropic refuse le jeton, même relu | « Accès Claude refusé — Reconnecte Claude Code » |
+| `no_credentials` | identifiants de Claude Code absents ou illisibles | « Claude Code introuvable — Connecte-toi à Claude Code » |
+| autre valeur | motif ajouté par un hôte plus récent | « Quotas indisponibles — Voir beacon-host sur le PC » |
+
+Comme tout message `quota`, il remplace l'instantané : les anciennes valeurs
+ne reviennent pas. Le prochain `quota` sans `status` réaffiche les quotas.
+Un `status` qui n'est pas une chaîne compte comme « autre valeur ».
+
+Une erreur passagère (réseau, serveur, limite de requêtes) n'est **pas** un
+`status` : l'hôte continue d'envoyer la dernière mesure, puis ses fenêtres à
+`null` quand elle a vieilli (voir [hote.md](hote.md), « Ce qui est émis »).
+
+Un firmware en version 2 ignore `status` : il grise les deux fenêtres
+(« donnée absente »), sans rien inventer.
+
 ### Battement : `{}`
 
 Tout objet JSON valide, même vide, prouve que la liaison est vivante. L'hôte
@@ -80,7 +110,7 @@ l'hôte peut afficher pour la mise au point mais ne doit pas interpréter.
 
 | Log | Cause |
 |---|---|
-| `# pret (protocole 2, firmware 46783bf4)` | démarrage terminé ; l'empreinte identifie le firmware flashé (`./dev.sh version`) |
+| `# pret (protocole 3, firmware 46783bf4)` | démarrage terminé ; l'empreinte identifie le firmware flashé (`./dev.sh version`) |
 | `# ok` | message compris entièrement |
 | `# partiellement ignore : …` | message valide dont une partie a été ignorée (le détail suit) |
 | `# ligne ignoree : …` | JSON illisible ou qui n'est pas un objet |
@@ -94,9 +124,15 @@ l'hôte peut afficher pour la mise au point mais ne doit pas interpréter.
 | Déconnecté | rien reçu depuis le démarrage, ou depuis **30 s** | « Déconnecté — Aucune information reçue » |
 | En attente de données | messages reçus, mais aucun `quota` depuis la (re)connexion | « En attente de données » |
 | Actif | au moins un `quota` reçu depuis la (re)connexion | quotas |
+| Quotas illisibles | dernier `quota` reçu avec un `status` | état dédié (voir `status`) |
 
 À la perte de liaison, le Beacon **oublie** les quotas. Rien n'est restauré à
 la reprise : il faut un nouveau message `quota` (#11).
+
+## Migration depuis la version 2
+
+Ajout du champ facultatif `status` dans `quota` (#14). Rien d'autre ne change :
+un hôte v2 reste compris tel quel.
 
 ## Migration depuis la version 1
 
@@ -116,6 +152,7 @@ quand il reçoit les anciennes clés de quotas.
 L'hôte de référence est `beacon-host` ([hote.md](hote.md)) :
 
 ```bash
+./dev.sh host                      # vers la carte ; quotas réels de Claude
 ./dev.sh host -test-api            # vers la carte ; quotas d'essai par l'API de test (Bruno, curl)
 ./dev.sh host -test-api -port -    # lignes affichées sur la sortie standard
 ```

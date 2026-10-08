@@ -70,7 +70,7 @@ static void announce_ready() {
   char sha[9];
   esp_app_get_elf_sha256(sha, sizeof(sha));
   char line[48];
-  snprintf(line, sizeof(line), "# pret (protocole 2, firmware %s)", sha);
+  snprintf(line, sizeof(line), "# pret (protocole 3, firmware %s)", sha);
   beacon::platform_send_line(line);
 }
 

@@ -25,7 +25,8 @@ Usage : ./dev.sh <commande> [arguments...]
   scenario <fichier> rejoue un scénario sans fenêtre (captures dans .pio/captures/)
   shots              régénère les captures de la documentation (docs/captures/)
   host <options>     compile et lance beacon-host, le programme du PC qui alimente
-                     le Beacon ; Ctrl-C arrête. -test-api ouvre l'API de test (fermée par défaut)
+                     le Beacon ; Ctrl-C arrête. Quotas Claude réels ; -test-api les remplace
+                     par l'API de test (fermée par défaut)
   host-test          tests du programme du PC (Go)
   api-test           rejoue la collection Bruno (host/bruno) contre un host lancé avec -test-api
   sim-port           simulateur derrière un port série virtuel, pour essayer host sans carte

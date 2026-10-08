@@ -4,6 +4,7 @@
 package feed
 
 import (
+	"errors"
 	"fmt"
 	"log"
 	"time"
@@ -29,6 +30,7 @@ type Feed struct {
 	state   protocol.State
 	started bool
 	lastErr string
+	blocked quota.Status // non vide : la source attend une action de l'utilisateur
 	notes   string
 }
 
@@ -39,17 +41,27 @@ func New(src Source, name string, maxAge time.Duration, logger *log.Logger) *Fee
 }
 
 // Refresh relit la source. Vrai quand ce qui doit être affiché a changé :
-// nouvel instantané, ou mesure devenue périmée (le Beacon doit cesser de
-// l'afficher sans attendre le prochain battement).
+// nouvel instantané, mesure devenue périmée (le Beacon doit cesser de
+// l'afficher sans attendre le prochain battement), source bloquée ou débloquée.
 func (f *Feed) Refresh(now time.Time) bool {
 	changed, warnings, err := f.src.Refresh(now)
+	var unavailable *quota.UnavailableError
+	previouslyBlocked := f.blocked
+	f.blocked = ""
 	switch {
+	case errors.As(err, &unavailable):
+		f.blocked = unavailable.Status
+		if err.Error() != f.lastErr {
+			f.log.Printf("%s : %v", f.name, err)
+			f.lastErr = err.Error()
+		}
 	case err != nil:
 		if err.Error() != f.lastErr {
 			f.log.Printf("%s : %v (la dernière mesure valide est conservée)", f.name, err)
 			f.lastErr = err.Error()
 		}
-	case changed:
+	case f.lastErr != "":
+		f.log.Printf("%s : récupération rétablie", f.name)
 		f.lastErr = ""
 	}
 	for _, w := range warnings {
@@ -59,8 +71,8 @@ func (f *Feed) Refresh(now time.Time) bool {
 		f.log.Printf("%s : nouvel instantané, %s", f.name, Describe(f.src.Current()))
 	}
 
-	_, state, _ := protocol.Message(f.src.Current(), now, f.maxAge)
-	stateChanged := f.started && state != f.state
+	_, state, _ := f.message(now)
+	stateChanged := f.started && (state != f.state || f.blocked != previouslyBlocked)
 	if !f.started || stateChanged {
 		f.logState(state, now)
 	}
@@ -70,7 +82,7 @@ func (f *Feed) Refresh(now time.Time) bool {
 
 // Line rend la ligne à émettre maintenant.
 func (f *Feed) Line(now time.Time) string {
-	line, _, notes := protocol.Message(f.src.Current(), now, f.maxAge)
+	line, _, notes := f.message(now)
 	if text := fmt.Sprint(notes); len(notes) > 0 && text != f.notes {
 		for _, n := range notes {
 			f.log.Printf("%s : %s", f.name, n)
@@ -78,6 +90,15 @@ func (f *Feed) Line(now time.Time) string {
 		f.notes = text
 	}
 	return line
+}
+
+// message : ligne à émettre et ce qu'elle transmet. Une source bloquée prime
+// sur toute mesure, même récente.
+func (f *Feed) message(now time.Time) (string, protocol.State, []string) {
+	if f.blocked != "" {
+		return protocol.UnavailableLine(f.blocked), protocol.Unavailable, nil
+	}
+	return protocol.Message(f.src.Current(), now, f.maxAge)
 }
 
 func (f *Feed) logState(state protocol.State, now time.Time) {
@@ -89,6 +110,8 @@ func (f *Feed) logState(state protocol.State, now time.Time) {
 	case protocol.Stale:
 		age := f.src.Current().Age(now).Round(time.Second)
 		f.log.Printf("mesure périmée (%s, limite %s) : fenêtres envoyées absentes", age, f.maxAge)
+	case protocol.Unavailable:
+		f.log.Printf("quotas illisibles (%s) : état dédié transmis au Beacon", f.blocked)
 	}
 }
 

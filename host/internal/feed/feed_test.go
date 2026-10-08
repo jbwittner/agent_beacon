@@ -98,3 +98,56 @@ func TestDescribe(t *testing.T) {
 		}
 	}
 }
+
+func blocked(status quota.Status) error {
+	return &quota.UnavailableError{Status: status, Err: errors.New(string(status))}
+}
+
+func TestBlockedSourceReplacesQuotasImmediately(t *testing.T) {
+	src := &fakeSource{snap: &quota.Snapshot{Provider: "claude", AcquiredAt: t0, FiveHour: &quota.Window{Used: 0.5}}}
+	f, logs := newFeed(src)
+	f.Refresh(t0)
+
+	src.err = blocked(quota.TokenExpired)
+	if !f.Refresh(t0) {
+		t.Error("le blocage doit partir sans attendre le battement")
+	}
+	if line := f.Line(t0); !strings.Contains(line, `"status":"token_expired"`) || strings.Contains(line, "0.5") {
+		t.Errorf("mesure récente envoyée malgré le blocage : %s", line)
+	}
+	if strings.Contains(logs.String(), "dernière mesure valide est conservée") {
+		t.Errorf("un blocage n'est pas une erreur passagère : %q", logs.String())
+	}
+
+	src.err = blocked(quota.AuthRefused)
+	if !f.Refresh(t0) {
+		t.Error("un autre motif de blocage doit partir tout de suite")
+	}
+	if line := f.Line(t0); !strings.Contains(line, `"status":"auth_refused"`) {
+		t.Errorf("motif non mis à jour : %s", line)
+	}
+	if f.Refresh(t0) {
+		t.Error("même blocage : pas d'émission anticipée")
+	}
+
+	src.err = nil
+	if !f.Refresh(t0) {
+		t.Error("la reprise doit partir tout de suite")
+	}
+	if line := f.Line(t0); strings.Contains(line, "status") || !strings.Contains(line, `"used":0.5`) {
+		t.Errorf("reprise : %s", line)
+	}
+	if !strings.Contains(logs.String(), "récupération rétablie") {
+		t.Errorf("reprise non journalisée : %q", logs.String())
+	}
+}
+
+func TestTransientErrorDoesNotBlock(t *testing.T) {
+	src := &fakeSource{snap: &quota.Snapshot{Provider: "claude", AcquiredAt: t0, FiveHour: &quota.Window{Used: 0.5}},
+		err: errors.New("connexion refusée")}
+	f, _ := newFeed(src)
+	f.Refresh(t0)
+	if line := f.Line(t0); !strings.Contains(line, `"used":0.5`) || strings.Contains(line, "status") {
+		t.Errorf("erreur passagère : la dernière mesure doit rester (#7) : %s", line)
+	}
+}

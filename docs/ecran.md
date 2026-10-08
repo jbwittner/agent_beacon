@@ -59,6 +59,24 @@ valeur. Elle n'est jamais présentée comme 0 %.
 | <img src="captures/05-reset-inconnu.png" width="240" alt="Reset inconnu"> | **Reset inconnu.** `used` est fourni, pas `reset_in_s` : la valeur est affichée, le reset est signalé inconnu. |
 | <img src="captures/06-reset-atteint.png" width="240" alt="Reset atteint"> | **Reset atteint.** Le compte à rebours est arrivé à zéro sans nouveau message : la valeur décrit une fenêtre terminée, elle est retirée et grisée. |
 
+## Quotas illisibles côté PC (#14)
+
+La liaison est active, mais `beacon-host` ne peut pas lire les quotas tant que
+l'utilisateur n'a pas agi. Le message `quota` porte un `status` (voir
+[protocole.md](protocole.md)) : l'état remplace les quotas, mascotte grise.
+Le prochain `quota` sans `status` réaffiche les quotas, sans action sur le
+Beacon.
+
+| | |
+|---|---|
+| <img src="captures/10-en-veille.png" width="240" alt="En veille"> | **En veille.** Le jeton de Claude Code est expiré ; Claude Code le renouvellera à sa prochaine utilisation (`token_expired`). |
+| <img src="captures/11-acces-refuse.png" width="240" alt="Accès Claude refusé"> | **Accès Claude refusé.** Anthropic refuse le jeton, même relu (`auth_refused`). |
+| <img src="captures/12-claude-code-introuvable.png" width="240" alt="Claude Code introuvable"> | **Claude Code introuvable.** Identifiants de Claude Code absents ou illisibles sur le PC (`no_credentials`). Un `status` inconnu du firmware donne « Quotas indisponibles — Voir beacon-host sur le PC ». |
+
+Une erreur passagère (réseau, serveur) n'a pas d'écran dédié : la dernière
+mesure reste affichée, puis ses fenêtres sont grisées « donnée absente »
+après 5 min.
+
 ## Cas particuliers
 
 | | |

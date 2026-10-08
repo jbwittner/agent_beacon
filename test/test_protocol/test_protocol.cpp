@@ -158,6 +158,44 @@ void test_legacy_format_is_reported() {
   TEST_ASSERT_NOT_NULL(strstr(m.diagnostic, "ancien format"));
 }
 
+// --- Quotas illisibles côté PC (#14) -----------------------------------------
+
+void test_status_absent_means_ok() {
+  Message m;
+  parse("{\"quota\":{\"provider\":\"claude\",\"five_hour\":{\"used\":0.1}}}", m);
+  TEST_ASSERT_EQUAL(SourceStatus::Ok, m.quota.status);
+}
+
+void test_known_statuses() {
+  const struct {
+    const char *json;
+    SourceStatus status;
+  } cases[] = {
+      {"{\"quota\":{\"provider\":\"claude\",\"status\":\"token_expired\",\"five_hour\":null,\"seven_day\":null}}", SourceStatus::TokenExpired},
+      {"{\"quota\":{\"provider\":\"claude\",\"status\":\"auth_refused\"}}", SourceStatus::AuthRefused},
+      {"{\"quota\":{\"provider\":\"claude\",\"status\":\"no_credentials\"}}", SourceStatus::NoCredentials},
+  };
+  for (const auto &c : cases) {
+    Message m;
+    TEST_ASSERT_EQUAL(ParseStatus::Ok, parse(c.json, m));
+    TEST_ASSERT_TRUE(m.hasQuota);
+    TEST_ASSERT_EQUAL(c.status, m.quota.status);
+    TEST_ASSERT_FALSE(m.quota.fiveHour.known);
+    TEST_ASSERT_EQUAL_STRING("", m.diagnostic);
+  }
+}
+
+void test_unknown_status_is_generic_unavailable() {
+  Message m;
+  parse("{\"quota\":{\"provider\":\"claude\",\"status\":\"quota_exploded\"}}", m);
+  TEST_ASSERT_EQUAL(SourceStatus::Unavailable, m.quota.status);
+  TEST_ASSERT_NOT_NULL(strstr(m.diagnostic, "quota.status inconnu"));
+
+  Message n;
+  parse("{\"quota\":{\"provider\":\"claude\",\"status\":3}}", n);
+  TEST_ASSERT_EQUAL(SourceStatus::Unavailable, n.quota.status);
+}
+
 int main() {
   UNITY_BEGIN();
   RUN_TEST(test_line_is_returned_at_newline);
@@ -176,5 +214,8 @@ int main() {
   RUN_TEST(test_test_flag);
   RUN_TEST(test_malformed_test_flag_counts_as_test);
   RUN_TEST(test_legacy_format_is_reported);
+  RUN_TEST(test_status_absent_means_ok);
+  RUN_TEST(test_known_statuses);
+  RUN_TEST(test_unknown_status_is_generic_unavailable);
   return UNITY_END();
 }

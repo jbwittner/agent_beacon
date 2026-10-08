@@ -1,8 +1,9 @@
 # Décisions et points ouverts
 
 Choix faits pendant l'implémentation de
-[#12](https://forgejo.wittner.tech/jbwittner/agent_beacon/issues/12) et
-[#13](https://forgejo.wittner.tech/jbwittner/agent_beacon/issues/13) (lots 1 et 2
+[#12](https://forgejo.wittner.tech/jbwittner/agent_beacon/issues/12),
+[#13](https://forgejo.wittner.tech/jbwittner/agent_beacon/issues/13) et
+[#14](https://forgejo.wittner.tech/jbwittner/agent_beacon/issues/14) (lots 1 à 3
 de [#4](https://forgejo.wittner.tech/jbwittner/agent_beacon/issues/4)). Les tickets
 laissent plusieurs points « à affiner » : le code a dû trancher pour
 fonctionner, mais **ce ne sont pas des décisions produit**. Chaque choix est
@@ -17,6 +18,12 @@ indique l'endroit.
 | Délai de perte de liaison (#11) | 30 s sans ligne valide ; l'hôte émet au moins toutes les 10 s. | `core/beacon_state.h` `kLinkTimeoutMs` ; `host/internal/link` `Defaults.Heartbeat` |
 | Programme du PC (#13) | En Go, lancé à la main par une commande (`./dev.sh host`), pas installé comme service. | `host/`, `dev.sh` |
 | Entrée des essais (#13) | Une API de test plutôt qu'un fichier, fermée par défaut, avec une collection Bruno. | `host/internal/api`, `host/bruno/` |
+| Source des quotas réels (#14, décision du ticket) | `GET https://api.anthropic.com/api/oauth/usage` (en-tête `anthropic-beta: oauth-2025-04-20`), endpoint non documenté. `utilization` / 100 → `used`, `resets_at` → heure absolue du reset. Une mesure par minute, réglable (`-interval`). | `host/internal/claude` `usage.go` |
+| Jeton OAuth (#14, décision du ticket) | Lu en lecture seule là où Claude Code le range (trousseau macOS par `security`, `~/.claude/.credentials.json` ailleurs), en mémoire seulement ; jamais de refresh token ni d'écriture. Expire dans moins de 60 s → relire ; relu expiré → pas de requête, « En veille / Ouvre Claude Code » ; 401 → relire puis un seul nouvel essai. Redirections refusées. | `host/internal/claude` `credentials.go`, `source.go` `measure` |
+| Quotas illisibles à l'écran (#14, proposé à l'implémentation, approuvé par JB le 2026-10-08) | Champ `status` dans `quota` (protocole v3) ; l'état remplace **les quotas seulement** (pas d'alertes à effacer pour l'instant). Écrans distincts : jeton expiré « En veille », 401 persistant ou 403 « Accès Claude refusé », identifiants absents ou illisibles « Claude Code introuvable ». | `host/internal/feed`, `core/protocol.cpp` `parse_status`, `core/view_model.cpp` `unavailable_texts` |
+| Erreurs passagères et péremption (#14, #7, approuvé par JB le 2026-10-08) | Réseau, délai, 5xx, 429 : la dernière mesure est gardée, sans être rajeunie, puis grisée après `-max-age` (D16 maintenu). Garder la valeur avec son âge (#7) demandera de transporter l'âge dans le protocole : traité avec #7. | `host/internal/claude` `source.go` `Poll`, `host/internal/protocol` |
+| Délais réseau (#14, approuvé par JB le 2026-10-08) | Requête bornée à 10 s. Après un 429 : `Retry-After` s'il est donné, sinon double de l'attente précédente, 10 min au plus, jamais moins que `-interval`. Autres erreurs : mesure suivante à l'intervalle normal. | `host/internal/claude` `RequestTimeout`, `nextBackoff` |
+| Windows (#14, approuvé par JB le 2026-10-08) | Lecture du fichier `%USERPROFILE%\.claude\.credentials.json`, sans recette Windows (le port série et les essais se font sur macOS et Linux). | `host/internal/claude` `DefaultStore` |
 
 ## Choix à valider par le PO
 
@@ -42,6 +49,11 @@ indique l'endroit.
 | D18 | Essais distingués du réel (#13) | Tout ce qui passe par l'API de test part avec `test: true`, quoi que dise la requête. | Un essai ne doit jamais passer pour le parcours réel. | `host/internal/quota/parse.go` `ParseTest` |
 | D19 | Qui va chercher la donnée | Le **PC pousse** par USB ; la carte ne va rien chercher (ni par Wi-Fi, ni en interrogeant le PC). | Pas de secret Claude sur la carte (#14), liaison USB actée (#3), les alertes (#8, #9) viennent du PC ; le `# pret` de la carte suffit à demander un renvoi. | `docs/protocole.md` |
 | D20 | Exposition de l'API de test | Boucle locale uniquement (adresse refusée sinon), en-tête `Host` vérifié, `PUT` seul pour déposer, corps ≤ 4 Ko. | Aucun autre ordinateur ni page web ne doit pouvoir changer ce qu'affiche le Beacon. | `host/internal/api` `localOnly`, `host/cmd/beacon-host` `serve` |
+| D21 | Une source à la fois (#14) | `-test-api` **remplace** la source réelle au lieu de s'y ajouter. | Un essai et une mesure réelle ne se mélangent jamais à l'écran ; aucune requête chez Anthropic pendant les essais. | `host/cmd/beacon-host` `run` |
+| D22 | Mesure identique (#14) | Une mesure réelle aux mêmes valeurs que la précédente n'est pas envoyée tout de suite : elle rajeunit l'instantané et part au battement suivant (≤ 10 s). | Évite une émission et un log par minute sans changement visible. | `host/internal/claude` `sameValues` |
+| D23 | Version du protocole (#14) | `status` fait passer le protocole en **v3**. Un firmware v2 l'ignore et grise les deux fenêtres ; `beacon-host` signale une carte qui n'annonce pas `protocole 3`. | Ajout compatible, mais le contrat a changé : la version le dit. | `docs/protocole.md`, `host/internal/link` |
+| D24 | `status` inconnu du firmware | Écran générique « Quotas indisponibles — Voir beacon-host sur le PC ». | Un hôte plus récent peut ajouter un motif : mieux vaut un état explicite que deux fenêtres vides. | `core/protocol.cpp` `parse_status` |
+| D25 | Unité de `expiresAt` (#14 : schéma à vérifier) | Millisecondes (format observé de Claude Code) ; une valeur sous 10^12 est lue en secondes. Absente ou illisible : expiration inconnue, le jeton est essayé et un 401 déclenche la relecture. | Le schéma n'est pas documenté : ne pas bloquer sur une unité inattendue. | `host/internal/claude` `parseCredentials` |
 
 ## Retiré pour l'instant
 
@@ -54,15 +66,19 @@ indique l'endroit.
 
 ## Pas encore traité
 
-- **Quota temporairement indisponible (#7)** : l'hôte n'a pas encore de moyen
-  de dire « la récupération a échoué ». En attendant, une mesure trop ancienne
-  part avec ses fenêtres absentes (D16). Le Beacon garde la date de réception
+- **Quota temporairement indisponible (#7)** : le protocole ne dit pas encore
+  « la récupération a échoué, voici l'âge de la dernière valeur ». En
+  attendant, une mesure trop ancienne part avec ses fenêtres absentes (D16) ;
+  seuls les blocages qui demandent une action (jeton expiré…) ont un état
+  dédié (`status`). Le Beacon garde la date de réception
   de chaque instantané (`WindowState::receivedAtMs`), ce qui permettra
   d'afficher l'âge de la dernière valeur réussie.
 - **Lancement automatique de `beacon-host`** (LaunchAgent macOS, service
   systemd) : non fait, le programme se lance à la main.
 - **Alternance Claude / Copilot au toucher (#6)** : la vue est construite pour
   un fournisseur à la fois ; le choix se fera dans `build_view`.
-- **Cadence d'actualisation (#4, #14)** : elle est décidée par la source des
-  quotas (#14). `beacon-host` émet toutes les 10 s quelle que soit la cadence
-  de mesure ; le Beacon affiche ce qu'il reçoit.
+- **Recette réelle (#14)** : parcours Claude → PC → USB → Beacon à vérifier sur
+  la carte, et schéma des identifiants (nom de l'élément du trousseau, unité
+  de `expiresAt`) à confirmer sur la machine de JB.
+- **`CLAUDE_CONFIG_DIR` sous macOS** : Claude Code range alors son jeton sous un
+  autre nom d'élément du trousseau ; non pris en charge.

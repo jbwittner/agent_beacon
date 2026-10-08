@@ -332,7 +332,7 @@ int main(int argc, char **argv) {
   if (gHeadless) read_stdin(true);
 
   beacon::app_init();
-  beacon::platform_send_line("# pret (protocole 2)");
+  beacon::platform_send_line("# pret (protocole 3)");
   if (!gHeadless && !passive) {
     beacon::platform_send_line(
         "# simulateur : JSON ou @commande sur stdin ; espace quotas, p partiels, "

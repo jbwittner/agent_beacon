@@ -12,6 +12,15 @@ constexpr const char *kDisconnected = "Déconnecté";
 constexpr const char *kNoInformation = "Aucune information reçue";
 constexpr const char *kWaiting = "En attente de données";
 constexpr const char *kLinkActive = "Liaison USB active";
+// Quotas illisibles côté PC (#14) : l'action attendue de l'utilisateur.
+constexpr const char *kTokenExpired = "En veille";
+constexpr const char *kOpenClaudeCode = "Ouvre Claude Code";
+constexpr const char *kAuthRefused = "Accès Claude refusé";
+constexpr const char *kReconnectClaudeCode = "Reconnecte Claude Code";
+constexpr const char *kNoCredentials = "Claude Code introuvable";
+constexpr const char *kLogInClaudeCode = "Connecte-toi à Claude Code";
+constexpr const char *kUnavailable = "Quotas indisponibles";
+constexpr const char *kSeeHost = "Voir beacon-host sur le PC";
 constexpr const char *kUnknownValue = "--";
 constexpr const char *kFiveHourCaption = "5 h · utilisé";
 constexpr const char *kSevenDayCaption = "7 jours · utilisé";
@@ -52,6 +61,32 @@ const char *provider_name(Provider provider) {
     case Provider::Claude: return "Claude";
   }
   return "?";
+}
+
+// Écran d'état quand l'hôte ne peut pas lire les quotas (#14). Rend false si
+// les quotas sont lisibles.
+bool unavailable_texts(SourceStatus status, const char *&title, const char *&detail) {
+  switch (status) {
+    case SourceStatus::Ok:
+      return false;
+    case SourceStatus::TokenExpired:
+      title = text::kTokenExpired;
+      detail = text::kOpenClaudeCode;
+      return true;
+    case SourceStatus::AuthRefused:
+      title = text::kAuthRefused;
+      detail = text::kReconnectClaudeCode;
+      return true;
+    case SourceStatus::NoCredentials:
+      title = text::kNoCredentials;
+      detail = text::kLogInClaudeCode;
+      return true;
+    case SourceStatus::Unavailable:
+      break;
+  }
+  title = text::kUnavailable;
+  detail = text::kSeeHost;
+  return true;
 }
 
 Tone tone_for_percent(long percent) {
@@ -124,6 +159,16 @@ ScreenView build_view(const BeaconState &state, uint32_t nowMs) {
       // choisira ici lequel afficher.
       const Provider provider = Provider::Claude;
       const ProviderQuotas &q = state.quotas(provider);
+      const char *title = nullptr;
+      const char *detail = nullptr;
+      if (unavailable_texts(q.status, title, detail)) {
+        // Liaison vivante mais quotas illisibles : l'état remplace les quotas,
+        // sans valeur ni mascotte animée.
+        view.screen = Screen::Status;
+        copy(view.statusTitle, sizeof(view.statusTitle), title);
+        copy(view.statusDetail, sizeof(view.statusDetail), detail);
+        break;
+      }
       view.screen = Screen::Quotas;
       view.mascotActive = true;
       copy(view.providerName, sizeof(view.providerName), provider_name(provider));

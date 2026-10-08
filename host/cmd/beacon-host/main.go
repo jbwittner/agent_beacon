@@ -1,17 +1,18 @@
-// beacon-host : programme du PC qui alimente le Beacon par USB (#13).
+// beacon-host : programme du PC qui alimente le Beacon par USB (#13, #14).
 //
-// Il envoie au Beacon les quotas connus du PC selon le protocole série v2 :
+// Il mesure les quotas Claude (#14) et les envoie au Beacon selon le protocole
+// série v3 :
 // un message au moins toutes les 10 s, recalculé à chaque fois, renvoyé dès
 // que la carte redémarre, et repris automatiquement après un débranchement.
 // Documentation : docs/hote.md.
 //
-// La récupération réelle des quotas Claude viendra avec #14. D'ici là, seuls
-// des quotas d'essai peuvent être injectés, par l'API de test, qui n'est
-// ouverte qu'à la demande (-test-api) :
+// Les quotas réels sont lus chez Anthropic avec le jeton de Claude Code (lu
+// en lecture seule). L'API de test, ouverte à la demande, les remplace par des
+// quotas d'essai :
 //
-//	beacon-host                          battements seuls (Beacon « En attente de données »)
-//	beacon-host -test-api                + API de test sur 127.0.0.1:7341
-//	beacon-host -test-api -port -        lignes sur la sortie standard, sans carte
+//	beacon-host                          quotas réels, une mesure par minute
+//	beacon-host -test-api                quotas d'essai par l'API de test sur 127.0.0.1:7341
+//	beacon-host -port -                  lignes sur la sortie standard, sans carte
 package main
 
 import (
@@ -30,15 +31,20 @@ import (
 	"time"
 
 	"forgejo.wittner.tech/jbwittner/agent_beacon/host/internal/api"
+	"forgejo.wittner.tech/jbwittner/agent_beacon/host/internal/claude"
 	"forgejo.wittner.tech/jbwittner/agent_beacon/host/internal/feed"
 	"forgejo.wittner.tech/jbwittner/agent_beacon/host/internal/link"
 	"forgejo.wittner.tech/jbwittner/agent_beacon/host/internal/serialport"
 )
 
 // DefaultMaxAge : âge au-delà duquel une mesure n'est plus affichée comme
-// actuelle. Le lot 3 (#14) prévoit une mesure par minute : 5 minutes laissent
-// passer quelques échecs de récupération sans afficher de valeur dépassée.
+// actuelle. Avec une mesure par minute (#14), 5 minutes laissent passer
+// quelques échecs de récupération sans afficher de valeur dépassée.
 const DefaultMaxAge = 5 * time.Minute
+
+// minInterval : en dessous, on interrogerait Anthropic plus souvent que le
+// Beacon ne reçoit de lignes.
+const minInterval = 10 * time.Second
 
 func main() {
 	log.SetFlags(log.Ltime)
@@ -52,9 +58,10 @@ func main() {
 func run(args []string) error {
 	flags := flag.NewFlagSet("beacon-host", flag.ContinueOnError)
 	flags.Usage = func() { usage(flags.Output(), flags) }
-	testAPI := flags.Bool("test-api", false, "ouvre l'API de test (quotas d'essai, état de la liaison) ; fermée par défaut")
+	testAPI := flags.Bool("test-api", false, "ouvre l'API de test (quotas d'essai, état de la liaison) à la place des quotas réels ; fermée par défaut")
 	testAPIAddr := flags.String("test-api-addr", api.DefaultAddr, "adresse d'écoute de l'API de test (boucle locale uniquement)")
 	portPath := flags.String("port", "", "port série du Beacon (détecté si absent), ou - pour la sortie standard")
+	interval := flags.Duration("interval", claude.DefaultInterval, "intervalle entre deux mesures des quotas Claude")
 	maxAge := flags.Duration("max-age", DefaultMaxAge, "âge au-delà duquel une mesure est envoyée comme absente")
 	heartbeat := flags.Duration("heartbeat", link.Defaults.Heartbeat, "intervalle maximal entre deux émissions (le Beacon coupe après 30 s)")
 	verbose := flags.Bool("v", false, "journalise chaque ligne envoyée et reçue")
@@ -73,6 +80,12 @@ func run(args []string) error {
 	if *maxAge <= 0 {
 		return fmt.Errorf("-max-age %s : doit être positif", *maxAge)
 	}
+	if *interval < minInterval {
+		return fmt.Errorf("-interval %s : au moins %s", *interval, minInterval)
+	}
+	if !*testAPI && *maxAge <= *interval {
+		return fmt.Errorf("-max-age %s : doit dépasser -interval %s, sinon chaque mesure serait envoyée comme périmée", *maxAge, *interval)
+	}
 
 	// Les logs vont sur la sortie d'erreur : avec -port -, la sortie
 	// standard ne porte que les lignes du protocole.
@@ -80,22 +93,32 @@ func run(args []string) error {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 
-	// Seule source de quotas tant que #14 n'est pas fait : l'API de test.
-	// Fermée, le magasin reste vide et seuls des battements partent.
-	store := &api.Store{}
+	// Une seule source à la fois : quotas réels, ou quotas d'essai de l'API
+	// de test. Ne jamais mélanger les deux garde l'essai distinct du réel.
 	monitor := &link.Monitor{}
-	source := "aucune source de quotas (récupération Claude : #14)"
+	var quotas feed.Source
+	var name, source string
 	if *testAPI {
+		store := &api.Store{}
 		server := &api.Server{Store: store, Monitor: monitor, MaxAge: *maxAge, Log: logger, Now: time.Now}
 		if err := serve(ctx, *testAPIAddr, server.Handler(), logger); err != nil {
 			return err
 		}
-		source = "API de test http://" + *testAPIAddr
+		quotas, name, source = store, "API de test", "API de test http://"+*testAPIAddr
+	} else {
+		credentials, err := claude.DefaultStore()
+		if err != nil {
+			return err
+		}
+		measured := &claude.Source{Store: credentials, Client: claude.NewClient(nil), Interval: *interval, Now: time.Now}
+		go measured.Run(ctx)
+		quotas, name = measured, "Claude"
+		source = fmt.Sprintf("quotas Claude (%s, jeton : %s) toutes les %s", claude.UsageURL, credentials.Describe(), *interval)
 	}
 	logger.Printf("source : %s ; mesure périmée après %s ; émission toutes les %s", source, *maxAge, *heartbeat)
 
 	err := link.Run(ctx, link.Config{Heartbeat: *heartbeat, Verbose: *verbose, Log: logger, Monitor: monitor},
-		opener(*portPath, logger), feed.New(store, "API de test", *maxAge, logger))
+		opener(*portPath, logger), feed.New(quotas, name, *maxAge, logger))
 	logger.Print("arrêt")
 	return err
 }
@@ -176,9 +199,10 @@ func (s *stdout) Close() error {
 func usage(w io.Writer, flags *flag.FlagSet) {
 	fmt.Fprint(w, `Usage : beacon-host [options]
 
-Alimente le Beacon par USB (protocole série v2). Tourne jusqu'à Ctrl-C ;
-reprend seul après un débranchement. Sans -test-api, aucune source de quotas
-n'existe encore (#14) : seuls des battements partent.
+Alimente le Beacon par USB (protocole série v3). Tourne jusqu'à Ctrl-C ;
+reprend seul après un débranchement. Mesure les quotas Claude avec le jeton
+de Claude Code (lu, jamais modifié) ; -test-api les remplace par des quotas
+d'essai.
 
 Options :
 `)

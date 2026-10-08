@@ -155,9 +155,9 @@ func TestWaitsForReadyBeforeSending(t *testing.T) {
 	b := h.board(t)
 	// Rien avant « # pret » : la carte redémarre et perdrait la ligne.
 	b.silent(t, 150*time.Millisecond)
-	b.say(t, "# pret (protocole 2, firmware 1234abcd)")
+	b.say(t, "# pret (protocole 3, firmware 1234abcd)")
 	b.expect(t, "L1", time.Second)
-	if !strings.Contains(h.logs.String(), "< # pret (protocole 2, firmware 1234abcd)") {
+	if !strings.Contains(h.logs.String(), "< # pret (protocole 3, firmware 1234abcd)") {
 		t.Errorf("« # pret » non journalisé : %q", h.logs.String())
 	}
 }
@@ -175,7 +175,7 @@ func TestSendsAnywayWithoutReady(t *testing.T) {
 func TestHeartbeatKeepsTheLinkAlive(t *testing.T) {
 	h := start(t, fast, &fakeFeed{}, true)
 	b := h.board(t)
-	b.say(t, "# pret (protocole 2)")
+	b.say(t, "# pret (protocole 3)")
 	b.expect(t, "L1", time.Second)
 	b.silent(t, 70*time.Millisecond) // pas avant l'intervalle
 	b.expect(t, "L2", 100*time.Millisecond)
@@ -188,7 +188,7 @@ func TestNewSnapshotIsSentImmediately(t *testing.T) {
 	feed := &fakeFeed{}
 	h := start(t, cfg, feed, true)
 	b := h.board(t)
-	b.say(t, "# pret (protocole 2)")
+	b.say(t, "# pret (protocole 3)")
 	b.expect(t, "L1", time.Second)
 	feed.changed.Store(true)
 	b.expect(t, "L2", 200*time.Millisecond)
@@ -199,22 +199,22 @@ func TestBoardRebootGetsCurrentStateAgain(t *testing.T) {
 	cfg.Heartbeat = time.Hour
 	h := start(t, cfg, &fakeFeed{}, true)
 	b := h.board(t)
-	b.say(t, "# pret (protocole 2)")
+	b.say(t, "# pret (protocole 3)")
 	b.expect(t, "L1", time.Second)
 	b.say(t, "# ok")
-	b.say(t, "# pret (protocole 2)") // bouton reset : la carte a tout oublié
+	b.say(t, "# pret (protocole 3)") // bouton reset : la carte a tout oublié
 	b.expect(t, "L2", 200*time.Millisecond)
 }
 
 func TestReconnectsAfterUnplug(t *testing.T) {
 	h := start(t, fast, &fakeFeed{}, true)
 	b := h.board(t)
-	b.say(t, "# pret (protocole 2)")
+	b.say(t, "# pret (protocole 3)")
 	b.expect(t, "L1", time.Second)
 
 	b.conn.Close() // débranchement
 	b2 := h.board(t)
-	b2.say(t, "# pret (protocole 2)")
+	b2.say(t, "# pret (protocole 3)")
 	b2.expect(t, "L2", time.Second)
 	if h.opens.Load() != 2 {
 		t.Errorf("%d ouvertures, attendu 2", h.opens.Load())
@@ -269,7 +269,7 @@ func TestBoardLogsAreShownNotInterpreted(t *testing.T) {
 	h := start(t, fast, &fakeFeed{}, true)
 	b := h.board(t)
 	b.say(t, "ESP-ROM:esp32s3-20210327") // bruit de démarrage
-	b.say(t, "# pret (protocole 2)")
+	b.say(t, "# pret (protocole 3)")
 	b.expect(t, "L1", time.Second)
 	b.say(t, "# ok")
 	b.say(t, "# partiellement ignore : seven_day.used invalide")
@@ -286,7 +286,7 @@ func TestBoardLogsAreShownNotInterpreted(t *testing.T) {
 func TestWarnsOnOtherProtocolVersion(t *testing.T) {
 	h := start(t, fast, &fakeFeed{}, true)
 	b := h.board(t)
-	b.say(t, "# pret (protocole 3, firmware 00000000)")
+	b.say(t, "# pret (protocole 2, firmware 00000000)")
 	b.expect(t, "L1", time.Second)
 	if !strings.Contains(h.logs.String(), "attention") {
 		t.Errorf("version différente non signalée : %q", h.logs.String())
@@ -299,14 +299,14 @@ func TestMonitorFollowsTheLink(t *testing.T) {
 	cfg.Monitor = &Monitor{}
 	h := start(t, cfg, &fakeFeed{}, true)
 	b := h.board(t)
-	b.say(t, "# pret (protocole 2, firmware 1234abcd)")
+	b.say(t, "# pret (protocole 3, firmware 1234abcd)")
 	b.expect(t, "L1", time.Second)
 	b.say(t, "# ok")
 	b.say(t, "# partiellement ignore : x")
 	time.Sleep(50 * time.Millisecond)
 
 	st := cfg.Monitor.Status()
-	if !st.Connected || st.Port != "pipe" || st.Board != "# pret (protocole 2, firmware 1234abcd)" ||
+	if !st.Connected || st.Port != "pipe" || st.Board != "# pret (protocole 3, firmware 1234abcd)" ||
 		st.LastLine != "L1" || st.LastSentAt.IsZero() || st.Acks != 1 || st.LastLog != "# partiellement ignore : x" {
 		t.Errorf("état : %+v", st)
 	}

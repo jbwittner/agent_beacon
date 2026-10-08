@@ -1,25 +1,27 @@
 # Programme du PC : beacon-host
 
 `beacon-host` est le programme qui tourne sur l'ordinateur et alimente le
-Beacon par USB. Il implémente le lot 2 de
-[#4](https://forgejo.wittner.tech/jbwittner/agent_beacon/issues/4)
-([#13](https://forgejo.wittner.tech/jbwittner/agent_beacon/issues/13)) :
-**acheminer vers le Beacon les quotas connus du PC**, sans altération, en
-gardant distinctes les données absentes, sans faire passer une ancienne mesure
-pour fraîche, et en distinguant les essais du parcours réel.
+Beacon par USB. Il implémente deux lots de
+[#4](https://forgejo.wittner.tech/jbwittner/agent_beacon/issues/4) :
 
-La récupération des quotas Claude n'en fait pas partie : c'est le lot 3
-([#14](https://forgejo.wittner.tech/jbwittner/agent_beacon/issues/14)). En
-attendant, des quotas **d'essai** peuvent être injectés par une **API de
-test** locale, fermée par défaut.
+- lot 2 ([#13](https://forgejo.wittner.tech/jbwittner/agent_beacon/issues/13)) :
+  **acheminer vers le Beacon les quotas connus du PC**, sans altération, en
+  gardant distinctes les données absentes, sans faire passer une ancienne
+  mesure pour fraîche, et en distinguant les essais du parcours réel ;
+- lot 3 ([#14](https://forgejo.wittner.tech/jbwittner/agent_beacon/issues/14)) :
+  **mesurer les quotas réels de Claude**, chez Anthropic, avec le jeton de
+  Claude Code.
+
+Pour les essais, une **API de test** locale, fermée par défaut, remplace les
+quotas réels par des quotas d'essai.
 
 ```
-                       ┌──────────────── beacon-host ────────────────┐
- Bruno, curl ──PUT───▶ │ API de test ─▶ instantané ─▶ protocole v2 ─▶│──USB──▶ Beacon
- (-test-api seulement) │ (127.0.0.1)    heures        recalculé,     │
-                       │                absolues      toutes les 10 s│
- récupération Claude ─▶│  (#14, à venir)                             │
-                       └─────────────────────────────────────────────┘
+                       ┌───────────────────── beacon-host ─────────────────────┐
+ Anthropic ◀───GET──── │ source Claude ──┐                                     │
+ (jeton Claude Code)   │ (chaque minute) ├─▶ instantané ─▶ protocole v3 ──────▶│──USB──▶ Beacon
+ Bruno, curl ──PUT───▶ │ API de test ────┘   heures        recalculé,          │
+ (-test-api seulement) │ (127.0.0.1)         absolues      toutes les 10 s     │
+                       └───────────────────────────────────────────────────────┘
 ```
 
 ## Lancer
@@ -27,8 +29,8 @@ test** locale, fermée par défaut.
 Prérequis : Go 1.27 ou plus (voir le [README](../README.md#prérequis)).
 
 ```bash
-./dev.sh host                 # battements seuls : le Beacon reste « En attente de données »
-./dev.sh host -test-api       # + API de test sur http://127.0.0.1:7341
+./dev.sh host                 # quotas réels de Claude, une mesure par minute
+./dev.sh host -test-api       # quotas d'essai par l'API de test sur http://127.0.0.1:7341
 ```
 
 `./dev.sh host` compile le programme (dans `.pio/host/beacon-host`) puis le
@@ -38,18 +40,20 @@ service : pour le garder en fond, le lancer dans un terminal à part.
 Le Beacon peut être branché avant ou après : le programme l'attend, puis
 reprend seul après un débranchement.
 
-Sans `-test-api`, `beacon-host` n'a pas encore de source de quotas (#14) : il
-tient la liaison par des battements, et le Beacon affiche « En attente de
-données ».
+Sans `-test-api`, `beacon-host` mesure les quotas réels : Claude Code doit
+être installé et connecté sur cet ordinateur (voir [Quotas réels](#quotas-réels-de-claude)).
+Tant qu'aucune mesure n'a réussi, il tient la liaison par des battements, et
+le Beacon affiche « En attente de données ».
 
 ### Options
 
 | Option | Défaut | Sens |
 |---|---|---|
-| `-test-api` | fermée | ouvre l'API de test |
+| `-test-api` | fermée | ouvre l'API de test, **à la place** des quotas réels |
 | `-test-api-addr <hôte:port>` | `127.0.0.1:7341` | adresse de l'API ; boucle locale obligatoire |
+| `-interval <durée>` | `1m` | intervalle entre deux mesures des quotas Claude ; au moins `10s` |
 | `-port <chemin>` | détecté | port série du Beacon ; `-` = sortie standard (voir plus bas) |
-| `-max-age <durée>` | `5m` | au-delà, la mesure est envoyée comme absente |
+| `-max-age <durée>` | `5m` | au-delà, la mesure est envoyée comme absente ; doit dépasser `-interval` |
 | `-heartbeat <durée>` | `10s` | intervalle maximal entre deux émissions ; doit rester sous 30 s |
 | `-v` | | journalise chaque ligne envoyée et chaque `# ok` reçu |
 
@@ -62,11 +66,120 @@ de choisir.
 `./dev.sh upload`, `monitor` et `send` ne peuvent pas ouvrir le port : arrêter
 `beacon-host` d'abord (Ctrl-C), le relancer ensuite.
 
+## Quotas réels de Claude
+
+Source choisie par JB (#14) : l'endpoint qu'utilise `/usage` dans Claude Code.
+
+```
+GET https://api.anthropic.com/api/oauth/usage
+Authorization: Bearer <jeton OAuth de Claude Code>
+anthropic-beta: oauth-2025-04-20
+```
+
+Il **n'est pas documenté** par Anthropic : son format peut changer sans
+préavis. Une mesure par minute par défaut (`-interval`), premier essai demandé
+par #14, pas un SLA. La mesure tourne dans sa propre goroutine : une requête
+lente ne retarde jamais l'émission USB.
+
+### Ce qui est retenu de la réponse
+
+| Réponse | Instantané | Remarque |
+|---|---|---|
+| `five_hour.utilization` | `FiveHour.Used` = valeur / 100 | pourcentage : `3.0` → `0.03` |
+| `seven_day.utilization` | `SevenDay.Used` = valeur / 100 | |
+| `….resets_at` | heure absolue du reset | RFC 3339, fractions de seconde et fuseau acceptés |
+| moment de la réponse réussie | `AcquiredAt` | jamais une tentative échouée, jamais un champ de la réponse |
+| | `Test` = faux | seule source réelle |
+
+- Fenêtre `null` : absente (grisée). Clé absente de la réponse : absente,
+  et signalée dans les logs (donnée demandée non accessible, à remonter à JB).
+- `utilization` absent, `null`, non numérique ou négatif : fenêtre absente,
+  signalée. Un `0` mesuré reste `0`. Au-delà de 100, la valeur est gardée.
+- `resets_at` absent ou `null` : reset inconnu ; illisible : reset inconnu,
+  signalé. La valeur est gardée dans les deux cas.
+- Les autres clés (`seven_day_opus`, `extra_usage`…) sont ignorées : ce ne
+  sont pas les quotas globaux retenus pour #4, et le corps de la réponse ne
+  part jamais vers le Beacon.
+
+### Jeton de Claude Code (décision JB)
+
+Lu directement là où Claude Code le range, **en lecture seule** :
+
+| OS | Stockage |
+|---|---|
+| macOS | trousseau, élément `Claude Code-credentials`, lu par `/usr/bin/security find-generic-password -s … -w` |
+| Linux | `~/.claude/.credentials.json` (ou `$CLAUDE_CONFIG_DIR/.credentials.json`) ; permissions attendues `0600`, signalées sinon |
+| Windows | `%USERPROFILE%\.claude\.credentials.json` (protégé par les ACL du profil) |
+
+Champs lus : `claudeAiOauth.accessToken` et `claudeAiOauth.expiresAt` (date
+Unix en millisecondes ; en secondes aussi accepté). Le reste, dont le
+**refresh token, n'est jamais lu**.
+
+À vérifier sur chaque machine (le schéma n'est pas documenté) : nom de
+l'élément du trousseau, chemins et unité de `expiresAt`. Sous macOS, le
+premier accès peut ouvrir une demande d'autorisation (« Toujours
+autoriser ») ; la mesure attend la réponse jusqu'à 2 min. Avec
+`CLAUDE_CONFIG_DIR`, Claude Code range son élément du trousseau sous un autre
+nom : non pris en charge.
+
+Cycle de vie, à chaque mesure :
+
+1. Jeton absent de la mémoire, ou expirant dans moins de **60 s** : relire le
+   stockage.
+2. Jeton relu **expiré** : aucune requête, Beacon « En veille ». Jamais de
+   renouvellement par `beacon-host` : Claude Code reste seul à le faire, à sa
+   prochaine utilisation.
+3. Réponse **401** : relire le stockage, puis **un seul** nouvel essai si le
+   jeton relu n'est pas expiré. Second 401 : « Accès Claude refusé ».
+4. Au tick suivant, tout recommence : dès que Claude Code a renouvelé le
+   jeton, les quotas reviennent seuls, sans action sur le Beacon.
+
+### Erreurs
+
+| Cas | Beacon | Ligne envoyée |
+|---|---|---|
+| jeton expiré | « En veille — Ouvre Claude Code » | `quota` avec `status: token_expired` |
+| 401 persistant, 403 | « Accès Claude refusé — Reconnecte Claude Code » | `status: auth_refused` |
+| identifiants absents, illisibles, accès refusé | « Claude Code introuvable — Connecte-toi à Claude Code » | `status: no_credentials` |
+| réseau, délai (10 s), 5xx, réponse illisible | dernière mesure gardée, puis grisée après `-max-age` | dernière mesure, puis fenêtres `null` |
+| 429 | idem ; mesure suivante après `Retry-After`, sinon 2 × l'attente précédente (10 min au plus, jamais moins que `-interval`) | idem |
+
+Les états avec `status` remplacent les quotas tout de suite, même si la
+dernière mesure est récente. Voir [protocole.md](protocole.md) (`status`).
+
+### Sécurité
+
+- Le jeton ne vit qu'en mémoire (`claude.Source`) : jamais copié sur disque,
+  jamais journalisé, jamais envoyé au Beacon, jamais rendu par l'API de test.
+- Il ne part que dans l'en-tête `Authorization`, vers
+  `https://api.anthropic.com` : TLS vérifié (transport par défaut de Go),
+  **redirections refusées** (le jeton ne suit pas une redirection).
+- Les erreurs ne reprennent ni le jeton, ni les en-têtes, ni le corps des
+  réponses, ni la sortie de `security` : seulement un code de sortie ou un
+  statut HTTP.
+- Aucune écriture dans le stockage de Claude Code.
+- Limite : les permissions du compte ne protègent pas contre un programme
+  malveillant lancé sous le même compte, un administrateur ou une machine
+  compromise. `beacon-host` lit un secret ; il doit être traité comme tel.
+
+### Logs
+
+```
+beacon-host 14:00:00 source : quotas Claude (https://api.anthropic.com/api/oauth/usage, jeton : trousseau macOS (« Claude Code-credentials »)) toutes les 1m0s ; mesure périmée après 5m0s ; émission toutes les 10s
+beacon-host 14:00:01 Claude : nouvel instantané, mesuré le 2026-10-08 14:00:01, 5 h used=0.03 reset 2026-10-08 16:59, 7 jours used=0.06 reset 2026-10-13 09:00
+beacon-host 14:00:01 mesure à jour : quotas transmis
+beacon-host 18:02:00 Claude : jeton Claude Code expiré : ouvrir Claude Code pour le renouveler
+beacon-host 18:02:00 quotas illisibles (token_expired) : état dédié transmis au Beacon
+beacon-host 18:40:00 Claude : récupération rétablie
+```
+
+Chaque erreur n'est journalisée qu'une fois tant qu'elle se répète.
+
 ## API de test
 
 Ouverte seulement avec `-test-api`. Elle sert à essayer le Beacon et la
-liaison avec des quotas choisis, avant que la récupération réelle (#14)
-existe.
+liaison avec des quotas choisis. Elle **remplace** les quotas réels : les deux
+sources ne sont jamais mélangées.
 
 | Requête | Effet |
 |---|---|
@@ -164,7 +277,7 @@ une valeur par défaut. Les avertissements sont rendus dans la réponse et
   "link": {
     "connected": true,
     "port": "/dev/cu.usbmodem1101",
-    "board": "# pret (protocole 2, firmware 46783bf4)",
+    "board": "# pret (protocole 3, firmware 46783bf4)",
     "last_line": "{\"quota\":{…}}",
     "last_sent_at": "2026-10-08T14:00:10+02:00",
     "acks": 12,
@@ -215,13 +328,14 @@ requête par cas, avec ses assertions.
 
 ## Ce qui est émis
 
-Toutes les lignes suivent le [protocole v2](protocole.md).
+Toutes les lignes suivent le [protocole v3](protocole.md).
 
 | Situation | Ligne envoyée | Écran du Beacon |
 |---|---|---|
-| aucune mesure (pas de `-test-api`, ou rien déposé) | `{}` (battement) | « En attente de données » |
+| aucune mesure (pas encore de mesure réussie, ou rien déposé dans l'API de test) | `{}` (battement) | « En attente de données » |
 | mesure plus récente que `-max-age` | `{"quota":{…}}` avec les valeurs, `reset_in_s` recalculé | quotas |
 | mesure plus vieille que `-max-age` | `{"quota":{"provider":"claude","test":…,"five_hour":null,"seven_day":null}}` | deux fenêtres grisées « donnée absente » |
+| quotas illisibles (jeton expiré, refusé, identifiants absents) | `{"quota":{"provider":"claude","test":false,"status":"…","five_hour":null,"seven_day":null}}` | état dédié (« En veille »…) |
 | `beacon-host` arrêté | rien | « Déconnecté » au bout de 30 s |
 
 Détails :
@@ -230,8 +344,10 @@ Détails :
   message `quota` sert aussi de battement. Le Beacon tolère deux émissions
   manquées (perte de liaison à 30 s).
 - **Envoi immédiat** (dans la seconde) quand un instantané est déposé, quand
-  la mesure devient périmée, et quand la carte annonce son démarrage
-  (`# pret`).
+  la mesure devient périmée, quand les quotas deviennent illisibles ou
+  lisibles à nouveau, et quand la carte annonce son démarrage (`# pret`).
+  Une mesure réelle aux mêmes valeurs que la précédente part au battement
+  suivant.
 - **Une fenêtre inconnue part à `null`**, jamais omise : un message `quota`
   est un instantané complet, et omettre une fenêtre connue l'effacerait.
 - **`reset_in_s`** est arrondi vers le bas (le reset n'est jamais annoncé
@@ -242,14 +358,15 @@ Détails :
 
 ### Pourquoi une mesure périmée est envoyée « absente »
 
-Le protocole v2 ne transporte pas l'âge d'une mesure, et le Beacon garde
+Le protocole ne transporte pas l'âge d'une mesure, et le Beacon garde
 affiché le dernier `quota` reçu tant que la liaison vit. Si la source se tait
 (récupération en échec), continuer à émettre la dernière valeur la ferait
 passer pour actuelle ; n'envoyer que des battements laisserait l'ancienne
 valeur à l'écran. Envoyer les fenêtres à `null` est la seule façon, dans le
 protocole actuel, de dire « je ne sais plus ». La limite par défaut (5 min)
-laisse passer quelques échecs du rafraîchissement prévu chaque minute par #14.
-Voir [decisions.md](decisions.md) (D16).
+laisse passer quelques échecs de la mesure faite chaque minute. #7 demande à
+terme de garder la dernière valeur avec son âge : il faudra pour cela
+transporter l'âge dans le protocole. Voir [decisions.md](decisions.md) (D16).
 
 ## Liaison avec la carte
 
@@ -274,7 +391,7 @@ Les logs de `beacon-host` vont sur la sortie d'erreur, horodatés :
 beacon-host 14:00:00 API de test ouverte : http://127.0.0.1:7341 (PUT /v1/quota, GET /v1/status)
 beacon-host 14:00:00 source : API de test http://127.0.0.1:7341 ; mesure périmée après 5m0s ; émission toutes les 10s
 beacon-host 14:00:00 liaison ouverte : /dev/cu.usbmodem1101
-beacon-host 14:00:01 < # pret (protocole 2, firmware 46783bf4)
+beacon-host 14:00:01 < # pret (protocole 3, firmware 46783bf4)
 beacon-host 14:00:01 aucune mesure valide : battements seuls (Beacon « En attente de données »)
 beacon-host 14:00:05 API de test : nouvel instantané, mesuré le 2026-10-08 14:00:05, données de test, 5 h used=0.62 reset 2026-10-08 15:30, 7 jours used=0.35 reset 2026-10-11 22:00
 beacon-host 14:00:05 mesure à jour : quotas transmis
@@ -319,9 +436,10 @@ pipe se ferme.
 ```
 host/
 ├── go.mod                      module Go (go.bug.st/serial pour le port série)
-├── cmd/beacon-host/main.go     options, ouverture de l'API, choix du port, lancement
+├── cmd/beacon-host/main.go     options, choix de la source (Claude ou API de test), choix du port, lancement
 ├── internal/quota/             instantané (heures absolues), lecture et validation du JSON d'essai
-├── internal/protocol/          instantané → ligne du protocole v2 (péremption, reset_in_s)
+├── internal/claude/            quotas réels : jeton de Claude Code (lecture seule), requête, réponse → instantané, mesure en fond
+├── internal/protocol/          instantané → ligne du protocole v3 (péremption, reset_in_s, status)
 ├── internal/feed/              relie source et protocole ; journalise les changements une fois
 ├── internal/link/              liaison : attente de « # pret », émission, reprise, état (Monitor)
 ├── internal/api/               API de test : magasin de l'instantané, routes, contrôle du Host
@@ -343,8 +461,12 @@ Règles :
   inconnue, `ResetsAt` nul pour un reset inconnu.
 - **L'API ne touche pas la liaison** : elle dépose dans un `api.Store`, que
   la liaison relit chaque seconde (deux goroutines, un mutex).
+- **La mesure réelle ne touche pas la liaison** non plus : `claude.Source.Run`
+  mesure dans sa goroutine, la liaison lit le dernier résultat (un mutex).
+  `Poll` fait une mesure et rend l'attente suivante : les tests le pilotent
+  avec une horloge fixée, un faux stockage et un faux client.
 
-### Brancher la récupération réelle (#14)
+### Ajouter une source de quotas
 
 `feed.Source` est l'interface d'une source de quotas :
 
@@ -355,11 +477,12 @@ type Source interface {
 }
 ```
 
-#14 en ajoute une implémentation dans `host/internal/`, branchée dans
-`main.go` à la place du magasin de l'API quand l'API de test est fermée, sans
-toucher à `link` ni à `protocol`. Elle doit dater chaque mesure
-(`AcquiredAt`) du moment de la récupération réussie, donner des heures de
-reset absolues, et laisser `Test` à faux.
+Deux implémentations : `api.Store` (essais) et `claude.Source` (réel). Une
+source doit dater chaque mesure (`AcquiredAt`) du moment de la récupération
+réussie, donner des heures de reset absolues, ne jamais rajeunir une mesure
+sur un échec, et rendre un `*quota.UnavailableError` quand l'utilisateur doit
+agir (le feed envoie alors un `status`). Elle se branche dans `main.go`, sans
+toucher à `link` ni à `protocol`.
 
 ## Tests
 
@@ -372,16 +495,17 @@ reset absolues, et laisser `Test` à faux.
 | Paquet | Vérifie |
 |---|---|
 | `quota` | lecture du JSON : valeurs intactes, toujours `test`, datation à la réception, fenêtre invalide → absente seule, rendu au format d'entrée |
-| `protocol` | ligne identique à l'exemple de `protocole.md`, `null` pour l'inconnu, `0` mesuré ≠ absent, `reset_in_s` décroissant, péremption, reset passé/lointain, taille ≤ 511 octets |
-| `feed` | envoi immédiat d'un nouvel instantané et du passage à « périmé », erreurs journalisées une fois |
+| `claude` | identifiants : lecture seule, ms ou s, champs absents, JSON corrompu, trousseau absent ou refusé, permissions, aucune erreur ne cite le secret ; requête : URL et en-têtes, 401/403/429/5xx/délai distincts, corps limité, certificat invalide et redirection refusés sans envoi du jeton ; réponse : pourcentages, fractions et fuseaux, zéro mesuré, fenêtre null/absente/invalide, reset invalide, clés en plus ignorées ; cycle du jeton : marge de 60 s (59/60/61 s), jeton relu expiré sans requête, 401 puis succès, second 401 sans troisième appel, 403, reprise après renouvellement ; erreur réseau sans rajeunir la mesure, attente après 429, `Refresh` jamais bloqué par une requête |
+| `protocol` | ligne identique à l'exemple de `protocole.md`, ligne `status`, `null` pour l'inconnu, `0` mesuré ≠ absent, `reset_in_s` décroissant, péremption, reset passé/lointain, taille ≤ 511 octets |
+| `feed` | envoi immédiat d'un nouvel instantané, du passage à « périmé », d'un blocage, de son changement de motif et de la reprise ; erreur passagère sans blocage ; erreurs journalisées une fois |
 | `link` | attente de `# pret`, émission sans `# pret` après délai, battement, renvoi au redémarrage de la carte, reprise après débranchement, sortie standard, état exposé |
 | `api` | dépôt en donnée de test, ligne rendue, avertissements, refus (400, 405, 404, 413), état, refus d'un `Host` non local |
 | `scenario` | lecture d'un scénario : messages, commentaires, `@wait`, `@shot`, `@touch`, `@quit`, arrêt sur Ctrl-C |
 | `simport` | pont : hôte → simulateur, logs `#` seuls vers l'hôte, commandes de la console, fin du simulateur |
 
-Parcours manuel de bout en bout : `./dev.sh sim-port`, `./dev.sh host
--test-api -port …`, puis la collection Bruno (voir plus haut), ou la vraie
-carte.
+Parcours manuel de bout en bout : `./dev.sh sim-port`, puis `./dev.sh host
+-port …` (quotas réels) ou `./dev.sh host -test-api -port …` et la collection
+Bruno (voir plus haut), ou la vraie carte.
 
 ## Vérifications de #13
 
@@ -391,3 +515,13 @@ carte.
 | Les informations manquantes restent distinctes des valeurs mesurées | fenêtre inconnue ou invalide → `null`, reset inconnu → pas de `reset_in_s` ; un 0 mesuré part comme `0` |
 | Une retransmission ne transforme pas une ancienne acquisition en donnée fraîche | heures absolues : `reset_in_s` recalculé à chaque émission ; au-delà de `-max-age`, fenêtres envoyées absentes |
 | Les essais avec fixtures sont distingués du parcours réel | tout ce qui passe par l'API de test part avec `test: true` → bandeau « données de test » ; l'API est fermée par défaut |
+
+## Vérifications de #14
+
+| Vérification du ticket | Comment |
+|---|---|
+| Accès et provenance Claude démontrés sur une source réelle, sans secret dans les preuves ni vers le Beacon | à faire sur la machine de JB (`./dev.sh host`) : log « nouvel instantané » sans bandeau « données de test », valeurs comparées à `/usage` dans Claude Code. Le jeton n'apparaît dans aucun log, aucune erreur, aucune ligne (tests `claude`) |
+| Fenêtres, valeur, unités et resets identifiés sans inventer de champ | `five_hour` / `seven_day`, `utilization` en %, `resets_at` RFC 3339 (réponse rapportée par JB) ; clé absente signalée dans les logs |
+| Le résultat réel alimente l'émission USB du lot 2 | `claude.Source` branchée sur `feed` / `link`, `Test` faux |
+| Intervalle configurable, un essai par minute | `-interval`, `1m` par défaut ; un 429 allonge l'attente (limite à remonter au PO s'il se répète) |
+| Parcours réel Claude → PC → USB → Beacon | à faire sur la carte avant de clore #4 |

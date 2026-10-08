@@ -68,6 +68,21 @@ bool parse_provider(const char *name, Provider &out) {
   return false;
 }
 
+// `status` absent : quotas lus. Valeur inconnue de ce firmware (hôte plus
+// récent) : état « indisponible » générique, plutôt que des fenêtres vides
+// sans explication.
+SourceStatus parse_status(JsonVariantConst json, Message &out) {
+  if (json.isNull()) return SourceStatus::Ok;
+  const char *name = json.as<const char *>();
+  if (name != nullptr) {
+    if (strcmp(name, "token_expired") == 0) return SourceStatus::TokenExpired;
+    if (strcmp(name, "auth_refused") == 0) return SourceStatus::AuthRefused;
+    if (strcmp(name, "no_credentials") == 0) return SourceStatus::NoCredentials;
+  }
+  add_diagnostic(out, "quota.status inconnu");
+  return SourceStatus::Unavailable;
+}
+
 // Fenêtre absente ou null : inconnue, c'est normal (donnée non fournie).
 // Fenêtre présente mais invalide : inconnue aussi, avec un avertissement,
 // pour ne jamais afficher une valeur douteuse comme si elle était mesurée.
@@ -129,6 +144,7 @@ void parse_quota(JsonVariantConst json, Message &out) {
     out.quota.isTest = test | false;
   }
 
+  out.quota.status = parse_status(json["status"], out);
   out.quota.fiveHour = parse_window(json["five_hour"], "five_hour", out);
   out.quota.sevenDay = parse_window(json["seven_day"], "seven_day", out);
   out.hasQuota = true;

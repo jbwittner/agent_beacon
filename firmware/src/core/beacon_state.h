@@ -47,6 +47,7 @@ struct WindowState {
 struct ProviderQuotas {
   bool received = false;  // au moins un instantané depuis la (re)connexion
   bool isTest = false;
+  SourceStatus status = SourceStatus::Ok;  // hors Ok : état dédié à la place des quotas
   WindowState fiveHour;
   WindowState sevenDay;
 };

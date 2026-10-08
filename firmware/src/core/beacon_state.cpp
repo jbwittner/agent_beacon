@@ -24,6 +24,7 @@ void BeaconState::on_message(const Message &message, uint32_t nowMs) {
     ProviderQuotas &q = quotas_[(size_t)message.quota.provider];
     q.received = true;
     q.isTest = message.quota.isTest;
+    q.status = message.quota.status;
     q.fiveHour = {message.quota.fiveHour, nowMs};
     q.sevenDay = {message.quota.sevenDay, nowMs};
     revision_++;

@@ -61,11 +61,13 @@ dans `host/cmd/` ; le reste de l'outillage est en shell.
 ```
 
 Alimenter le Beacon depuis l'ordinateur (jusqu'à Ctrl-C ; détail dans
-[docs/hote.md](docs/hote.md)). La récupération réelle des quotas Claude
-arrive avec #14 ; d'ici là, des quotas d'essai s'injectent par l'API de test,
-fermée par défaut :
+[docs/hote.md](docs/hote.md)). Par défaut, `beacon-host` mesure les quotas
+réels de Claude avec le jeton de Claude Code (lu, jamais modifié) : Claude
+Code doit être installé et connecté. Pour les essais, l'API de test, fermée
+par défaut, les remplace par des quotas d'essai :
 
 ```bash
+./dev.sh host              # quotas réels de Claude, une mesure par minute
 ./dev.sh host -test-api    # API de test sur http://127.0.0.1:7341 (collection Bruno : host/bruno)
 ./dev.sh api-test          # rejoue la collection Bruno contre ce beacon-host
 ./dev.sh sim-port          # sans carte : simulateur derrière un port virtuel (puis host -port …)
@@ -82,8 +84,8 @@ ligne JSON par message :
 
 | Document | Contenu |
 |---|---|
-| [docs/protocole.md](docs/protocole.md) | protocole série v2 : contrat avec l'hôte |
+| [docs/protocole.md](docs/protocole.md) | protocole série v3 : contrat avec l'hôte |
 | [docs/ecran.md](docs/ecran.md) | chaque état de l'écran, avec captures |
 | [docs/architecture.md](docs/architecture.md) | organisation du code, règles, recettes de modification |
-| [docs/hote.md](docs/hote.md) | programme du PC `beacon-host` : lancement, API de test, émission, tests |
-| [docs/decisions.md](docs/decisions.md) | choix faits pour #12 et #13, points à valider |
+| [docs/hote.md](docs/hote.md) | programme du PC `beacon-host` : lancement, quotas réels, API de test, émission, tests |
+| [docs/decisions.md](docs/decisions.md) | choix faits pour #12, #13 et #14, points à valider |
