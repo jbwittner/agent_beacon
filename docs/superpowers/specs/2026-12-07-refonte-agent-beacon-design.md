@@ -39,6 +39,7 @@ Repères `F…` pour le plan. ✅ = v1, ⏳ = plus tard.
 | F7 | Demande répondue ailleurs (dialogue Desktop, terminal) retirée automatiquement | ✅ |
 | F8 | Installation et retrait des hooks Claude Code (commande + bouton) | ✅ |
 | F9 | Autre outil d'agent ajouté par une nouvelle source | ⏳ |
+| F52 | Source Hermes Agent (hook shell `pre_tool_call` + binaire Go, webhooks), après un essai | ⏳ |
 
 ### Actions sur les agents
 
@@ -123,6 +124,7 @@ Repères `F…` pour le plan. ✅ = v1, ⏳ = plus tard.
 - CI GitHub Actions, firmwares publiés en Release, page de flashage GitHub Pages (ESP Web Tools).
 - Linux. Windows n'est pas envisagé.
 - Message libre ou réponse vocale vers une session (possible seulement côté opencode).
+- Source **Hermes Agent** : pas d'API documentée pour répondre à sa propre validation (trois modes fixes : manuel, intelligent, désactivé) ; la voie envisagée est une barrière à nous, un hook shell `pre_tool_call` qui appelle un binaire Go attendant la décision du serveur (sans réponse : aucune décision), plus les webhooks sortants pour les états. Points à vérifier par un essai : où tourne Hermes (le serveur reste local), double validation avec la sienne.
 - Réponse aux **questions** depuis un afficheur (elles sont montrées, on y répond sur le PC).
 - Nouvelle source de quotas (fenêtres Claude Max, etc.) au-delà de ce que mesure déjà beacon-host.
 - Fenêtre d'application native (Wails ou autre) : l'interface web le permettra sans réécriture.

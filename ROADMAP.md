@@ -114,6 +114,7 @@ Code jetable ; chaque essai laisse une note de constats dans `docs/essais/`.
 ## Plus tard
 
 - [ ] Autre outil d'agent par une nouvelle source (F9)
+- [ ] Source **Hermes Agent** (F52), précédée d'un essai : hook shell `pre_tool_call` → binaire Go (le même que le plan B Claude) qui attend la décision du serveur, webhooks pour les états ; vérifier où tourne Hermes (local seulement, sinon liaison réseau sécurisée) et la cohabitation avec sa validation intégrée
 - [ ] Approuver un plan, répondre à une question depuis un afficheur (F13)
 - [ ] Message libre ou réponse vocale vers une session opencode (F14)
 - [ ] Nouvelles sources de quotas, fenêtres du forfait Max (F27)
