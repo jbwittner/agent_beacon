@@ -23,6 +23,45 @@ flowchart LR
     E6 --> E7
 ```
 
+## Découpage en sessions
+
+Une session = quelques heures de travail (Claude code, l'auteur relit et teste), qui se termine par quelque chose de **vérifiable** et sa doc, commité. Estimation au jugé : environ **30 sessions**, dont ~21 pour le serveur et l'interface et ~9 pour les firmwares (les firmwares sont les plus incertains). À recaler après l'étape 1 : si le socle (S5–S8) dépasse 5 sessions, revoir l'ensemble à la hausse.
+
+| | Étape | Contenu | Fin de session : on vérifie que… |
+| --- | --- | --- | --- |
+| S1 | 0 | Essai hooks HTTP Claude Code (CLI et Desktop) | la note `docs/essais/hooks-claude.md` tranche : hooks HTTP ou plan B binaire Go |
+| S2 | 0 | Essai barre des menus Go depuis un LaunchAgent ; choix de l'outil de compilation des firmwares | une icône tourne en service ; note `docs/essais/barre-menus.md` et choix `idf.py` / PlatformIO noté |
+| S3 | 0 | Essai allumage CrowPanel (ESP-IDF 5.4.2, LVGL 9, tactile, USB série) | un écran LVGL réagit au toucher et écrit sur le port série ; note de constats |
+| S4 | 0 | Essai rond en ESP-IDF (ST7701, CST820, TCA9554, buzzer) | même chose sur le rond ; note de constats |
+| S5 | 1 | Arborescence, `dev.sh`, squelette du serveur : config, verrou, logs plafonnés, version, service LaunchAgent au nom distinct, vérification des outils | `./dev.sh install` installe le nouveau serveur à côté de beacon-host ; `README.md` et `CLAUDE.md` à jour |
+| S6 | 1 | Cœur : modèle commun, interface de source, source factice, cycle des demandes (routage, première décision gagne, délai, pause) | les tests font vivre sessions et demandes de bout en bout ; aucune autorisation implicite possible |
+| S7 | 1 | File de notifications et règles d'affichage (niveaux, textes, durées, compteur d'agents), reprises du `view_model` actuel | tests en tableau sur chaque seuil et chaque règle |
+| S8 | 1 | Protocole : `protocol/README.md`, exemples, types Go, construction de l'instantané | les exemples servent de tests ; `docs/architecture.md` écrit |
+| S9 | 2 | Claude Code : point d'écoute des hooks, `PermissionRequest` bloquant, événements, classement, filtrage, demande répondue ailleurs | une vraie session Claude (CLI et Desktop) apparaît, une permission est autorisée/refusée par un appel de test |
+| S10 | 2 | Claude Code : transcript, amorçage `sessions/<pid>.json`, installation des hooks | titre, modèle, branche, contexte corrects ; installer deux fois = aucun doublon ; `rtk` intact |
+| S11 | 2 | opencode : découverte du service, flux SSE, reconnexion, état initial | sessions opencode (CLI et Desktop) suivies, y compris après redémarrage du service |
+| S12 | 2 | opencode : réponses ; essai de bout en bout sur les quatre outils | autoriser et refuser marchent sur Claude CLI, Claude Desktop, opencode CLI, opencode Desktop ; `docs/sources.md` |
+| S13 | 3 | Interface : serveur HTTP, htmx embarqué, mise en page, sessions et demandes en direct (SSE) | la page suit les agents en direct sans rafraîchir |
+| S14 | 3 | Interface : actions et sécurité (jeton local, `Host`, `Origin`) | on répond à une permission depuis la page ; tests : un site tiers ne peut rien déclencher |
+| S15 | 3 | Interface : santé (sources, afficheur, version), journal | une source arrêtée se voit avec sa raison ; `docs/interface.md` avec captures |
+| S16 | 3 | Interface : configuration (formulaires, validation, écriture atomique, à chaud) | changer un réglage depuis la page s'applique sans redémarrer ; `docs/configuration.md` |
+| S17 | 3 | Barre des menus intégrée (compteur, état, alerte, Ouvrir / Pause / Quitter) | l'icône suit les demandes en attente ; Pause bloque les décisions |
+| S18 | 3 | Marge : finitions de l'interface selon les retours | l'auteur valide l'aspect de la page |
+| S19 | 4 | Liaison côté serveur : USB, `hello`, instantanés, `decision` / `dismiss`, libérer le port, version de firmware | tests `net.Pipe` / pty : poignée de main, débranchement, carte figée, libération |
+| S20 | 4 | `displays/common/` (C++ testé sur Mac) et outils de dev (scénario, simulateur derrière un pty) | le simulateur branché par pty reçoit les instantanés et renvoie décisions et acquittements |
+| S21 | 5 | CrowPanel : simulateur 1024×600, cartes de session | captures des cartes validées |
+| S22 | 5 | CrowPanel : demandes avec Autoriser / Refuser, quotas (données de test), notifications | captures de chaque état ; décision renvoyée au serveur dans le simulateur |
+| S23 | 5 | CrowPanel : sur la carte (pilotes de l'essai S3, tactile, son, démarrage, « Déconnecté ») | sur la carte, on autorise une vraie commande d'agent ; `docs/afficheurs/crowpanel-p4.md` |
+| S24 | 6 | Rond : simulateur 480×480, quotas, glissement, points de page, badge | captures comparées aux actuelles |
+| S25 | 6 | Rond : notifications en file, appui = suivante, sons, démarrage, message, « Déconnecté » | scénarios rejoués à l'identique de l'ancien rond |
+| S26 | 6 | Rond : sur la carte (pilotes de l'essai S4) | le rond fait tout ce qu'il fait aujourd'hui ; `docs/afficheurs/round-s3.md` |
+| S27 | 7 | Quotas branchés (désactivés par défaut), historique, graphes SVG dans l'interface | tests repris au vert ; aucune requête quota tant que c'est désactivé |
+| S28 | 7 | Import depuis beacon-host, bascule, vérification de la parité | premier démarrage après import sans requête en trop ; ancien service désinstallé |
+| S29 | 7 | Suppression de `host/` et `firmware/`, doc finale (ancienne doc remplacée, `decisions.md`, `installation.md`) | un seul programme, doc complète, `CLAUDE.md` à jour |
+| S30 | — | Marge générale (imprévus des essais, API opencode, firmwares) | — |
+
+S3–S4 peuvent attendre juste avant l'étape 4 si l'on veut d'abord un serveur utilisable avec l'interface seule (S5–S18).
+
 ## 0 · Essais : lever les risques
 
 Code jetable ; chaque essai laisse une note de constats dans `docs/essais/`.
