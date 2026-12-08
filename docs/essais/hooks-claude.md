@@ -90,7 +90,7 @@ sequenceDiagram
 - Hooks HTTP : erreurs visibles (`UserPromptSubmit hook error`, `SessionEnd hook … failed: connect ECONNREFUSED`), pas de latence mesurable (refus de connexion immédiat).
 - Binaire : rien d'affiché, ni en CLI ni en Desktop, aucun ralentissement senti ; `-p` sans serveur : sortie propre.
 
-## Conséquences pour la source Claude Code (S9–S10)
+## Conséquences pour la source Claude Code (S8–S9)
 
 - `beacon-hook` dans `server/cmd/`, installé à côté du serveur ; toutes les entrées de `settings.json` en `command` vers son chemin absolu. Événements observés en `async: true` avec un délai court ; `PermissionRequest` synchrone, délai du hook (ex. 360 s) > délai du serveur (5 min).
 - Le binaire ne décide jamais rien lui-même : il ne fait que recopier la réponse du serveur. Toute erreur = rien écrit.

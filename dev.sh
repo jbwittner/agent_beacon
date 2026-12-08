@@ -6,6 +6,7 @@ cd "$(dirname "$0")"
 
 BUILD=.build                       # programmes compilés (ignoré par git)
 SERVER_BIN="$BUILD/agent-beacon"
+MENUBAR_BIN="$BUILD/beacon-menubar"   # icône de barre des menus (cgo), à côté du serveur
 
 # Versions épinglées des outils (docs/poste-de-dev.md).
 GO_MIN=1.27
@@ -18,6 +19,7 @@ NAME=agent-beacon
 SERVICE_LABEL=tech.wittner.agent-beacon
 SERVICE_DIR="$HOME/Library/Application Support/$NAME"   # aussi le dossier de config.json
 SERVICE_BIN="$SERVICE_DIR/agent-beacon"
+SERVICE_MENUBAR="$SERVICE_DIR/beacon-menubar"
 SERVICE_PLIST="$HOME/Library/LaunchAgents/$SERVICE_LABEL.plist"
 LOG_DIR="$HOME/Library/Logs/$NAME"
 LOG_FILE="$LOG_DIR/agent-beacon.log"    # journal plafonné, écrit par le serveur
@@ -35,9 +37,12 @@ usage() {
   cat <<'EOF'
 Usage : ./dev.sh <commande> [arguments...]
 
-  build              compile le serveur (.build/agent-beacon)
-  test               go vet et tests du serveur (arguments en plus : go test, ex. -race)
-  run [options]      compile et lance le serveur au premier plan (Ctrl-C arrête)
+  build              compile le serveur (.build/agent-beacon) et, sur macOS, l'icône de
+                     barre des menus (.build/beacon-menubar)
+  test               go vet et tests du serveur et de l'icône (arguments en plus :
+                     go test, ex. -race)
+  run [options]      compile et lance le serveur au premier plan (Ctrl-C arrête) ;
+                     -demo ajoute une source de démonstration
   check [options]    vérifie la configuration (config.json) et les outils suivis
   devices            liste les afficheurs branchés (port, VID/PID), sans ouvrir leur port
   doctor             vérifie le poste de dev (outils pour compiler et flasher), n'installe rien
@@ -71,7 +76,20 @@ build_server() {
   need_go
   mkdir -p "$BUILD"
   (cd server && go build -ldflags "-X main.version=$(repo_version)" -o "../$SERVER_BIN" ./cmd/agent-beacon)
+  build_menubar
 }
+
+# Icône de barre des menus : cgo (AppKit), donc macOS et les outils en ligne
+# de commande Xcode. Sans eux, le serveur tourne sans icône.
+build_menubar() {
+  [ "$(uname -s)" = Darwin ] || return 0
+  if ! xcode-select -p >/dev/null 2>&1; then
+    echo "Icône non compilée : outils en ligne de commande Xcode absents (./dev.sh doctor)." >&2
+    return 0
+  fi
+  (cd menubar && CGO_ENABLED=1 go build -o "../$MENUBAR_BIN" ./cmd/beacon-menubar)
+}
+
 
 # --- ESP-IDF -----------------------------------------------------------------
 # L'environnement Python d'IDF porte la version de Python dans son nom
@@ -321,6 +339,11 @@ service_install() {
   # Copie hors du dépôt : ./dev.sh clean ne casse pas le service.
   cp "$SERVER_BIN" "$SERVICE_BIN.new"
   mv "$SERVICE_BIN.new" "$SERVICE_BIN"
+  # L'icône, lancée par le serveur, vit à côté de lui.
+  if [ -x "$MENUBAR_BIN" ]; then
+    cp "$MENUBAR_BIN" "$SERVICE_MENUBAR.new"
+    mv "$SERVICE_MENUBAR.new" "$SERVICE_MENUBAR"
+  fi
   # La sortie brute de launchd n'a que les plantages ; plafonnée à chaque install.
   if [ -f "$LAUNCHD_LOG" ] && [ "$(wc -c < "$LAUNCHD_LOG")" -gt 1048576 ]; then
     mv "$LAUNCHD_LOG" "$LAUNCHD_LOG.1"
@@ -368,7 +391,7 @@ service_status() {
 service_uninstall() {
   need_macos
   stop_label "$SERVICE_LABEL"
-  rm -f "$SERVICE_PLIST" "$SERVICE_BIN"
+  rm -f "$SERVICE_PLIST" "$SERVICE_BIN" "$SERVICE_MENUBAR"
   rmdir "$SERVICE_DIR" 2>/dev/null || true  # gardé s'il contient config.json
   echo "Service agent-beacon retiré. Gardés : journal ($LOG_DIR)$( [ -f "$SERVICE_DIR/config.json" ] && echo ", $SERVICE_DIR/config.json")."
 }
@@ -379,8 +402,8 @@ cmd="${1:-help}"
 shift || true
 
 case "$cmd" in
-  build)   build_server; echo "$SERVER_BIN ($(repo_version))" ;;
-  test)    need_go; (cd server && go vet ./... && go test ./... "$@") ;;
+  build)   build_server; echo "$SERVER_BIN ($(repo_version))"; [ -x "$MENUBAR_BIN" ] && echo "$MENUBAR_BIN" || true ;;
+  test)    need_go; (cd server && go vet ./... && go test ./... "$@") && (cd menubar && go vet ./... && go test ./... "$@") ;;
   run)     build_server; exec "$SERVER_BIN" serve "$@" ;;
   check)   build_server; "$SERVER_BIN" check "$@" ;;
   devices) build_server; "$SERVER_BIN" devices ;;

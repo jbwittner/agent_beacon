@@ -1,0 +1,121 @@
+/* Page de suivi d'Agent Beacon : sobre, clair ou sombre selon le système. */
+:root {
+  color-scheme: light dark;
+  --fond: #f6f7f9;
+  --carte: #ffffff;
+  --texte: #1d2129;
+  --doux: #6b7280;
+  --trait: #e3e6eb;
+  --vert: #1f8a4c;
+  --orange: #b45f06;
+  --rouge: #c0392b;
+  --bleu: #2563eb;
+  --gris: #6b7280;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --fond: #121418;
+    --carte: #1b1e24;
+    --texte: #e6e8eb;
+    --doux: #9aa1ab;
+    --trait: #2c3038;
+    --vert: #4cc38a;
+    --orange: #f0a04b;
+    --rouge: #f07167;
+    --bleu: #6ea8fe;
+    --gris: #9aa1ab;
+  }
+}
+* { box-sizing: border-box; }
+body {
+  margin: 0;
+  font: 14px/1.45 -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  background: var(--fond);
+  color: var(--texte);
+}
+header {
+  display: flex;
+  align-items: baseline;
+  gap: 12px;
+  padding: 16px 24px;
+  background: var(--carte);
+}
+h1 { font-size: 18px; margin: 0; }
+.version { color: var(--doux); font-family: ui-monospace, Menlo, monospace; font-size: 12px; }
+.liaison { margin-left: auto; font-size: 12px; color: var(--doux); }
+.liaison.ok::before { content: "● "; color: var(--vert); }
+.liaison.ko { color: var(--rouge); }
+.liaison.ko::before { content: "● "; }
+main { padding: 8px 24px 24px; max-width: 1400px; }
+section {
+  margin-top: 16px;
+  background: var(--carte);
+  border: 1px solid var(--trait);
+  border-radius: 8px;
+  padding: 12px 16px;
+}
+h2 { font-size: 14px; margin: 0 0 8px; }
+.nb {
+  display: inline-block;
+  min-width: 20px;
+  padding: 0 6px;
+  border-radius: 10px;
+  background: var(--trait);
+  color: var(--doux);
+  font-size: 12px;
+  text-align: center;
+}
+table { width: 100%; border-collapse: collapse; }
+th, td { text-align: left; padding: 6px 8px; border-top: 1px solid var(--trait); vertical-align: top; }
+th { color: var(--doux); font-weight: 500; font-size: 12px; border-top: none; }
+code { font-family: ui-monospace, Menlo, monospace; font-size: 12px; }
+code.texte { white-space: pre-wrap; word-break: break-all; }
+.desc { color: var(--doux); font-size: 12px; margin-top: 2px; }
+.delai { font-variant-numeric: tabular-nums; }
+.vide { color: var(--doux); margin: 4px 0; }
+.maj { color: var(--doux); font-size: 12px; }
+.fournisseur { color: var(--doux); font-size: 12px; }
+.pause {
+  margin: 16px 0 0;
+  padding: 8px 12px;
+  border-radius: 8px;
+  border: 1px solid var(--orange);
+  color: var(--orange);
+}
+footer { padding: 0 24px 24px; color: var(--doux); font-size: 12px; }
+.badge {
+  display: inline-block;
+  padding: 1px 8px;
+  border-radius: 10px;
+  font-size: 12px;
+  border: 1px solid currentColor;
+}
+.badge.ok, .badge.running { color: var(--vert); }
+.badge.waiting, .badge.permission, .badge.deciding { color: var(--orange); }
+.badge.question, .badge.starting { color: var(--bleu); }
+.badge.error, .badge.failed { color: var(--rouge); }
+.badge.done, .badge.stopped { color: var(--gris); }
+table.infos th { width: 160px; font-size: 13px; border-top: 1px solid var(--trait); }
+table.infos tr:first-child th, table.infos tr:first-child td { border-top: none; }
+table.infos td div + div { margin-top: 4px; }
+nav.onglets {
+  display: flex;
+  gap: 4px;
+  padding: 0 24px;
+  border-bottom: 1px solid var(--trait);
+  background: var(--carte);
+}
+.onglet {
+  padding: 10px 14px 9px;
+  color: var(--doux);
+  text-decoration: none;
+  border-bottom: 2px solid transparent;
+  margin-bottom: -1px;
+}
+.onglet:hover { color: var(--texte); }
+body[data-page="encours"] .onglet.encours,
+body[data-page="statut"] .onglet.statut { color: var(--texte); border-bottom-color: var(--bleu); font-weight: 500; }
+.nb.attente { background: var(--orange); color: var(--carte); }
+.alerte { color: var(--rouge); font-size: 10px; vertical-align: 2px; }
+#onglets .pause { margin: 16px 24px 0; }
+a { color: var(--bleu); }

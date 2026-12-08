@@ -1,0 +1,558 @@
+package web
+
+import (
+	"bufio"
+	"context"
+	"crypto/sha256"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"net"
+	"net/http"
+	"net/http/httptest"
+	"strconv"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/jbwittner/agent_beacon/server/internal/core"
+	"github.com/jbwittner/agent_beacon/server/internal/ressources"
+	"github.com/jbwittner/agent_beacon/server/internal/sources/fake"
+)
+
+var t0 = time.Date(2026, 12, 8, 10, 0, 0, 0, time.Local)
+
+// setup : un cœur lancé avec une source factice, et la page sur le port 7342
+// (les requêtes passent par le Handler, aucun port n'est ouvert).
+func setup(t *testing.T) (*Server, *fake.Source, *core.Core) {
+	t.Helper()
+	now := func() time.Time { return t0 }
+	c := core.New(core.Options{Timeout: 5 * time.Minute, Now: now})
+	src := fake.New("essai", core.Capabilities{ReplyPermission: true})
+	c.Add(src)
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan struct{})
+	go func() { c.Run(ctx); close(done) }()
+	t.Cleanup(func() { cancel(); <-done })
+	if !src.WaitStarted(2 * time.Second) {
+		t.Fatal("source jamais lancée")
+	}
+	return &Server{Core: c, Version: "v-essai", Port: 7342, Now: now}, src, c
+}
+
+func get(t *testing.T, s *Server, method, host, path string) *httptest.ResponseRecorder {
+	t.Helper()
+	r := httptest.NewRequest(method, path, nil)
+	r.Host = host
+	w := httptest.NewRecorder()
+	s.Handler().ServeHTTP(w, r)
+	return w
+}
+
+func TestHostChecked(t *testing.T) {
+	s, _, _ := setup(t)
+	for _, host := range []string{"127.0.0.1:7342", "localhost:7342", "LOCALHOST:7342"} {
+		if w := get(t, s, "GET", host, "/"); w.Code != http.StatusOK {
+			t.Errorf("%s : %d", host, w.Code)
+		}
+	}
+	for _, host := range []string{"evil.example:7342", "127.0.0.1", "127.0.0.1:80", "localhost:7343", "", "127.0.0.1.evil.example:7342"} {
+		for _, path := range []string{"/", "/statut", "/etat", "/events", "/static/page.js", "/api/etat", "/api/events"} {
+			if w := get(t, s, "GET", host, path); w.Code != http.StatusMisdirectedRequest {
+				t.Errorf("%q %s : %d", host, path, w.Code)
+			}
+		}
+	}
+}
+
+func TestReadOnly(t *testing.T) {
+	s, _, _ := setup(t)
+	for _, m := range []string{"POST", "PUT", "DELETE", "PATCH"} {
+		w := get(t, s, m, "127.0.0.1:7342", "/")
+		if w.Code != http.StatusMethodNotAllowed {
+			t.Errorf("%s : %d", m, w.Code)
+		}
+	}
+	if w := get(t, s, "HEAD", "127.0.0.1:7342", "/"); w.Code != http.StatusOK {
+		t.Errorf("HEAD : %d", w.Code)
+	}
+	if w := get(t, s, "GET", "127.0.0.1:7342", "/inconnu"); w.Code != http.StatusNotFound {
+		t.Errorf("route inconnue : %d", w.Code)
+	}
+}
+
+func TestSecurityHeaders(t *testing.T) {
+	s, _, _ := setup(t)
+	w := get(t, s, "GET", "127.0.0.1:7342", "/")
+	csp := w.Header().Get("Content-Security-Policy")
+	for _, want := range []string{"default-src 'self'", "frame-ancestors 'none'"} {
+		if !strings.Contains(csp, want) {
+			t.Errorf("CSP sans %q : %q", want, csp)
+		}
+	}
+	if strings.Contains(csp, "unsafe-inline") {
+		t.Errorf("CSP trop large : %q", csp)
+	}
+	if w.Header().Get("X-Content-Type-Options") != "nosniff" {
+		t.Error("nosniff absent")
+	}
+	if w.Header().Get("Access-Control-Allow-Origin") != "" {
+		t.Error("CORS ouvert")
+	}
+}
+
+func TestPageWithoutSources(t *testing.T) {
+	c := core.New(core.Options{})
+	s := &Server{Core: c, Version: "v-essai", Port: 7342}
+	body := get(t, s, "GET", "127.0.0.1:7342", "/").Body.String()
+	for _, want := range []string{"Agent Beacon", "v-essai", "Aucune demande en attente", "Aucune session suivie", "aucune source", `href="/statut"`, `src="/static/page.js"`} {
+		if !strings.Contains(body, want) {
+			t.Errorf("page sans %q", want)
+		}
+	}
+	status := get(t, s, "GET", "127.0.0.1:7342", "/statut").Body.String()
+	for _, want := range []string{"Aucune source", "-demo", "Agent Beacon · Statut"} {
+		if !strings.Contains(status, want) {
+			t.Errorf("onglet Statut sans %q", want)
+		}
+	}
+	if strings.Contains(body, "<script>") {
+		t.Error("script en ligne : interdit par la CSP")
+	}
+}
+
+func TestStateShowsCore(t *testing.T) {
+	s, src, c := setup(t)
+	sink := src.Sink()
+	sink.Health(core.Health{State: core.Error, Reason: "outil absent"})
+	sink.Session(core.Session{ID: "s1", Tool: "claude-code", Origin: "Desktop", Project: "beacon", Title: "Refonte",
+		Model: "claude-opus-5-5", Branch: "main", State: core.Waiting, ContextTokens: 42000})
+	sink.Request(core.Request{ID: "r1", SessionID: "s1", Kind: core.Permission, Text: "rm -rf <build>", Description: "Nettoyer"})
+	c.SetPaused(true)
+
+	body := get(t, s, "GET", "127.0.0.1:7342", "/etat").Body.String()
+	for _, want := range []string{
+		"<code>essai</code>", "outil absent", // source
+		"beacon · Refonte", "rm -rf &lt;build&gt;", "Nettoyer", "<code>allow_once</code> · <code>deny</code>", "300 s", // demande
+		"claude-code", "Desktop", "claude-opus-5-5", "42000 tokens", `badge waiting`, // session
+		"En pause", "10:00:00",
+	} {
+		if !strings.Contains(body, want) {
+			t.Errorf("état sans %q", want)
+		}
+	}
+	if strings.Contains(body, "<build>") {
+		t.Error("texte non échappé")
+	}
+	if strings.Contains(body, "<html") {
+		t.Error("/etat rend la page entière")
+	}
+}
+
+func TestRemainingNeverNegative(t *testing.T) {
+	s, src, _ := setup(t)
+	sink := src.Sink()
+	sink.Session(core.Session{ID: "s", State: core.Waiting})
+	sink.Request(core.Request{ID: "r", SessionID: "s", Kind: core.Question, Text: "Quel nom ?"})
+	s.Now = func() time.Time { return t0.Add(time.Hour) }
+	body := get(t, s, "GET", "127.0.0.1:7342", "/etat").Body.String()
+	if !strings.Contains(body, ">0 s<") || !strings.Contains(body, "aucune (montrée seulement)") {
+		t.Errorf("délai ou réponses : %s", body)
+	}
+}
+
+func TestStaticFiles(t *testing.T) {
+	s, _, _ := setup(t)
+	for path, ctype := range map[string]string{"/static/page.js": "javascript", "/static/page.css": "text/css"} {
+		w := get(t, s, "GET", "127.0.0.1:7342", path)
+		if w.Code != http.StatusOK || !strings.Contains(w.Header().Get("Content-Type"), ctype) {
+			t.Errorf("%s : %d %s", path, w.Code, w.Header().Get("Content-Type"))
+		}
+	}
+}
+
+func TestWriteEvent(t *testing.T) {
+	var b strings.Builder
+	writeEvent(&b, "etat", "<p>a</p>\r\n<p>b</p>")
+	want := "event: etat\ndata: <p>a</p>\ndata: <p>b</p>\n\n"
+	if b.String() != want {
+		t.Errorf("%q", b.String())
+	}
+}
+
+// readEvent lit le prochain événement `name` du flux (les autres sont
+// sautés).
+func readEvent(t *testing.T, r *bufio.Reader, name string) string {
+	t.Helper()
+	var data []string
+	event := ""
+	for {
+		line, err := r.ReadString('\n')
+		if err != nil {
+			t.Fatalf("flux coupé : %v", err)
+		}
+		line = strings.TrimSuffix(line, "\n")
+		switch {
+		case strings.HasPrefix(line, "event: "):
+			event = strings.TrimPrefix(line, "event: ")
+		case strings.HasPrefix(line, "data: "):
+			data = append(data, strings.TrimPrefix(line, "data: "))
+		case line == "" && data != nil:
+			if event == name {
+				return strings.Join(data, "\n")
+			}
+			event, data = "", nil
+		}
+	}
+}
+
+// Le flux SSE envoie l'état à la connexion, puis à chaque changement.
+func TestEventsFollowCore(t *testing.T) {
+	s, src, _ := setup(t)
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, port, _ := net.SplitHostPort(ln.Addr().String())
+	s.Port, _ = strconv.Atoi(port) // Host attendu : celui du serveur de test
+	srv := httptest.NewUnstartedServer(s.Handler())
+	srv.Listener.Close()
+	srv.Listener = ln
+	srv.Start()
+	defer srv.Close()
+
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	req, _ := http.NewRequestWithContext(ctx, "GET", srv.URL+"/events", nil)
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK || !strings.HasPrefix(resp.Header.Get("Content-Type"), "text/event-stream") {
+		t.Fatalf("réponse : %d %s", resp.StatusCode, resp.Header.Get("Content-Type"))
+	}
+	r := bufio.NewReader(resp.Body)
+	if first := readEvent(t, r, "encours"); !strings.Contains(first, "Aucune session suivie") {
+		t.Errorf("premier état : %s", first)
+	}
+	src.Sink().Session(core.Session{ID: "s1", Project: "beacon", State: core.Running})
+	if next := readEvent(t, r, "encours"); !strings.Contains(next, "beacon") {
+		t.Errorf("état après changement : %s", next)
+	}
+}
+
+// Run sert la page sur 127.0.0.1 et s'arrête avec le contexte, même avec un
+// flux SSE ouvert.
+func TestRunStopsWithOpenStream(t *testing.T) {
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	port := ln.Addr().(*net.TCPAddr).Port
+	ln.Close()
+	s := &Server{Core: core.New(core.Options{}), Version: "v", Port: port}
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan error, 1)
+	go func() { done <- s.Run(ctx) }()
+
+	var resp *http.Response
+	deadline := time.Now().Add(2 * time.Second)
+	for {
+		resp, err = http.Get(s.URL() + "events")
+		if err == nil || time.Now().After(deadline) {
+			break
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer resp.Body.Close()
+	readEvent(t, bufio.NewReader(resp.Body), "onglets")
+	cancel()
+	select {
+	case err := <-done:
+		if err != nil {
+			t.Errorf("arrêt : %v", err)
+		}
+	case <-time.After(3 * time.Second):
+		t.Fatal("Run ne s'arrête pas avec un flux ouvert")
+	}
+	io.Copy(io.Discard, resp.Body)
+}
+
+func TestRunPortTaken(t *testing.T) {
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer ln.Close()
+	s := &Server{Core: core.New(core.Options{}), Port: ln.Addr().(*net.TCPAddr).Port}
+	if err := s.Run(context.Background()); err == nil {
+		t.Error("port pris accepté")
+	}
+}
+
+func TestAPIState(t *testing.T) {
+	s, src, _ := setup(t)
+	sink := src.Sink()
+	sink.Session(core.Session{ID: "s1", State: core.Waiting})
+	sink.Request(core.Request{ID: "r1", SessionID: "s1", Kind: core.Permission, Text: "ls"})
+	w := get(t, s, "GET", "127.0.0.1:7342", "/api/etat")
+	if w.Code != http.StatusOK || w.Header().Get("Content-Type") != "application/json" {
+		t.Fatalf("%d %s", w.Code, w.Header().Get("Content-Type"))
+	}
+	var snap core.Snapshot
+	if err := json.Unmarshal(w.Body.Bytes(), &snap); err != nil {
+		t.Fatal(err)
+	}
+	if len(snap.Requests) != 1 || snap.Requests[0].ID != "essai/r1" || snap.Sources[0].Name != "essai" {
+		t.Errorf("état : %+v", snap)
+	}
+}
+
+// Le flux JSON envoie l'état complet sur une ligne, puis à chaque changement.
+func TestAPIEvents(t *testing.T) {
+	s, src, _ := setup(t)
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	s.Port = ln.Addr().(*net.TCPAddr).Port
+	srv := httptest.NewUnstartedServer(s.Handler())
+	srv.Listener.Close()
+	srv.Listener = ln
+	srv.Start()
+	defer srv.Close()
+
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	req, _ := http.NewRequestWithContext(ctx, "GET", srv.URL+"/api/events", nil)
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer resp.Body.Close()
+	r := bufio.NewReader(resp.Body)
+	var snap core.Snapshot
+	if err := json.Unmarshal([]byte(readEvent(t, r, "etat")), &snap); err != nil || len(snap.Sources) != 1 {
+		t.Fatalf("premier état : %+v %v", snap, err)
+	}
+	src.Sink().Session(core.Session{ID: "s1", State: core.Running})
+	snap = core.Snapshot{}
+	if err := json.Unmarshal([]byte(readEvent(t, r, "etat")), &snap); err != nil || len(snap.Sessions) != 1 {
+		t.Errorf("après changement : %+v %v", snap, err)
+	}
+}
+
+func TestServerBlock(t *testing.T) {
+	s, _, _ := setup(t)
+	// Sans Info : pas de bloc.
+	if body := get(t, s, "GET", "127.0.0.1:7342", "/etat").Body.String(); strings.Contains(body, "<h2>Serveur</h2>") {
+		t.Error("bloc Serveur sans information")
+	}
+	s.Info = Info{
+		Started:  t0.Add(-(3*time.Hour + 5*time.Minute)),
+		PID:      4242,
+		Config:   "/chemin/config.json absent, valeurs par défaut",
+		Settings: [][2]string{{"requests.timeout_s", "300"}, {"web.port", "7342"}},
+		Log:      "/chemin/agent-beacon.log",
+		Tools:    []Check{{OK: true, Text: "Claude Code : installé (/x)"}, {Text: "opencode : introuvable"}, {Optional: true, Text: "opencode Desktop : absent, facultatif"}},
+		Icon:     "lancée par le serveur",
+	}
+	body := get(t, s, "GET", "127.0.0.1:7342", "/etat").Body.String()
+	for _, want := range []string{
+		"<h2>Serveur</h2>", "depuis 3 h 05 min", "pid 4242", "valeurs par défaut",
+		"requests.timeout_s = 300", "web.port = 7342", "agent-beacon.log",
+		`badge ok">trouvé</span> Claude Code : installé`, `badge error">absent</span> opencode : introuvable`, `badge stopped">absent</span> opencode Desktop`,
+		"lancée par le serveur", "<th>Pause</th><td>non</td>",
+	} {
+		if !strings.Contains(body, want) {
+			t.Errorf("bloc Serveur sans %q", want)
+		}
+	}
+}
+
+func TestUptime(t *testing.T) {
+	for d, want := range map[time.Duration]string{
+		30 * time.Second:                "moins d'une minute",
+		12*time.Minute + 59*time.Second: "12 min",
+		3*time.Hour + 5*time.Minute:     "3 h 05 min",
+		50 * time.Hour:                  "2 j 2 h",
+	} {
+		if got := uptime(d); got != want {
+			t.Errorf("%v : %q, attendu %q", d, got, want)
+		}
+	}
+}
+
+// La page charge htmx et son extension SSE embarqués, branchés sur /events,
+// avec une configuration qui n'exige ni eval ni style en ligne.
+func TestPageUsesEmbeddedHtmx(t *testing.T) {
+	s, _, _ := setup(t)
+	body := get(t, s, "GET", "127.0.0.1:7342", "/").Body.String()
+	for _, want := range []string{
+		`src="/static/vendor/htmx-2.0.11.min.js"`, `src="/static/vendor/htmx-ext-sse-2.2.4.js"`,
+		`hx-ext="sse"`, `sse-connect="/events"`, `sse-swap="encours"`, `sse-swap="onglets"`,
+		`"allowEval":false`, `"includeIndicatorStyles":false`, `"selfRequestsOnly":true`,
+	} {
+		if !strings.Contains(body, want) {
+			t.Errorf("page sans %q", want)
+		}
+	}
+	if strings.Contains(body, "https://") {
+		t.Error("ressource externe dans la page")
+	}
+	csp := get(t, s, "GET", "127.0.0.1:7342", "/").Header().Get("Content-Security-Policy")
+	if strings.Contains(csp, "unsafe-eval") || strings.Contains(csp, "unsafe-inline") {
+		t.Errorf("CSP assouplie : %q", csp)
+	}
+}
+
+// Les fichiers embarqués sont ceux vérifiés au téléchargement (voir
+// static/vendor/README.md) : une modification doit être volontaire.
+func TestVendorFilesPinned(t *testing.T) {
+	s, _, _ := setup(t)
+	for path, want := range map[string]string{
+		"/static/vendor/htmx-2.0.11.min.js":    "d6fdc75f204e6bdefa99b69bf1e6d4ac69b8a364f77929f45c13476b4000f717",
+		"/static/vendor/htmx-ext-sse-2.2.4.js": "3b5992a541619babefc4c169505af474df5c3039da51e59b96ccf9241ecd61d2",
+	} {
+		w := get(t, s, "GET", "127.0.0.1:7342", path)
+		if w.Code != http.StatusOK || !strings.Contains(w.Header().Get("Content-Type"), "javascript") {
+			t.Errorf("%s : %d %s", path, w.Code, w.Header().Get("Content-Type"))
+			continue
+		}
+		if got := fmt.Sprintf("%x", sha256.Sum256(w.Body.Bytes())); got != want {
+			t.Errorf("%s : sha256 %s, attendu %s", path, got, want)
+		}
+	}
+}
+
+// Chaque onglet ne montre que sa partie ; la barre marque l'onglet actif et
+// annonce ce qui attend dans l'autre.
+func TestTabs(t *testing.T) {
+	s, src, _ := setup(t)
+	s.Info = Info{Started: t0, Tools: []Check{{OK: true, Text: "Claude Code : installé"}}}
+	sink := src.Sink()
+	sink.Session(core.Session{ID: "s1", Project: "beacon", State: core.Waiting})
+
+	home := get(t, s, "GET", "127.0.0.1:7342", "/").Body.String()
+	status := get(t, s, "GET", "127.0.0.1:7342", "/statut").Body.String()
+	if !strings.Contains(home, `data-page="encours"`) || !strings.Contains(status, `data-page="statut"`) {
+		t.Error("onglet actif non marqué")
+	}
+	if !strings.Contains(home, "beacon") || strings.Contains(home, "<h2>Serveur</h2>") || strings.Contains(home, "<h2>Sources") {
+		t.Error("onglet En cours : contenu")
+	}
+	if strings.Contains(status, "<h2>Sessions") || !strings.Contains(status, "<h2>Serveur</h2>") || !strings.Contains(status, "<h2>Sources") {
+		t.Error("onglet Statut : contenu")
+	}
+	// Compteur de sessions, puis de demandes (prioritaire), dans la barre.
+	if !strings.Contains(home, `En cours <span class="nb">1</span>`) {
+		t.Errorf("compteur de sessions absent")
+	}
+	sink.Request(core.Request{ID: "r1", SessionID: "s1", Kind: core.Permission, Text: "ls"})
+	if body := get(t, s, "GET", "127.0.0.1:7342", "/statut").Body.String(); !strings.Contains(body, `En cours <span class="nb attente">1</span>`) {
+		t.Error("compteur de demandes absent de la barre")
+	}
+	// Alerte sur l'onglet Statut : source en erreur.
+	if strings.Contains(status, `class="alerte"`) {
+		t.Error("alerte sans raison")
+	}
+	sink.Health(core.Health{State: core.Error, Reason: "outil absent"})
+	if body := get(t, s, "GET", "127.0.0.1:7342", "/").Body.String(); !strings.Contains(body, `class="alerte"`) {
+		t.Error("alerte absente avec une source en erreur")
+	}
+}
+
+func TestStatusAlertOnMissingRequiredTool(t *testing.T) {
+	c := core.New(core.Options{})
+	s := &Server{Core: c, Port: 7342, Info: Info{Started: t0, Tools: []Check{{Optional: true, Text: "app facultative"}}}}
+	if strings.Contains(get(t, s, "GET", "127.0.0.1:7342", "/").Body.String(), `class="alerte"`) {
+		t.Error("alerte pour un outil facultatif")
+	}
+	s.Info.Tools = append(s.Info.Tools, Check{Text: "outil requis absent"})
+	if !strings.Contains(get(t, s, "GET", "127.0.0.1:7342", "/").Body.String(), `class="alerte"`) {
+		t.Error("pas d'alerte pour un outil requis absent")
+	}
+}
+
+// usageMonitor : deux relevés à 5 min d'écart, serveur et icône arrêtée.
+func usageMonitor(t *testing.T) *ressources.Monitor {
+	t.Helper()
+	now := t0.Add(-5 * time.Minute)
+	cpu := time.Duration(0)
+	m := &ressources.Monitor{
+		Now: func() time.Time { return now },
+		Read: func(_ context.Context, pids []int) (map[int]ressources.Usage, error) {
+			return map[int]ressources.Usage{4242: {CPU: cpu, RSS: 14 << 20}}, nil
+		},
+	}
+	m.Add("serveur", func() int { return 4242 })
+	m.Add("icône", func() int { return 0 })
+	m.Sample(context.Background())
+	now, cpu = t0, 3*time.Second // 3 s sur 300 s : 1 %
+	m.Sample(context.Background())
+	return m
+}
+
+func TestServerUsage(t *testing.T) {
+	s, _, _ := setup(t)
+	s.Info = Info{Started: t0.Add(-time.Hour), PID: 4242}
+	if body := get(t, s, "GET", "127.0.0.1:7342", "/statut").Body.String(); strings.Contains(body, "<th>Ressources</th>") {
+		t.Error("ligne Ressources sans mesure")
+	}
+	s.Usage = usageMonitor(t)
+	body := get(t, s, "GET", "127.0.0.1:7342", "/statut").Body.String()
+	for _, want := range []string{
+		"<th>Ressources</th>",
+		"serveur (pid 4242) : 1,0 % CPU · 14,0 Mo en moyenne sur 5 min (pic 14,0 Mo, actuel 14,0 Mo)",
+		"icône : ne tourne pas",
+	} {
+		if !strings.Contains(body, want) {
+			t.Errorf("onglet Statut sans %q", want)
+		}
+	}
+
+	var st struct {
+		Sessions  []core.Session    `json:"sessions"`
+		Resources []ressources.Stat `json:"resources"`
+	}
+	if err := json.Unmarshal(get(t, s, "GET", "127.0.0.1:7342", "/api/etat").Body.Bytes(), &st); err != nil {
+		t.Fatal(err)
+	}
+	if len(st.Resources) != 2 || st.Resources[0].PID != 4242 || st.Resources[0].CPU < 0.99 || st.Resources[1].Running {
+		t.Errorf("/api/etat : %+v", st.Resources)
+	}
+}
+
+func TestUsageLine(t *testing.T) {
+	for want, st := range map[string]ressources.Stat{
+		"icône : ne tourne pas":                                          {Name: "icône"},
+		"icône (pid 7) : pas encore mesuré":                              {Name: "icône", PID: 7},
+		"icône (pid 7) : 2,5 Mo, premier relevé (processeur au suivant)": {Name: "icône", PID: 7, Running: true, Samples: 1, RSS: 5 << 19},
+		"serveur (pid 1) : moins de 0,1 % CPU · 1,0 Mo en moyenne sur 40 s (pic 1,0 Mo, actuel 1,0 Mo)": {
+			Name: "serveur", PID: 1, Running: true, Samples: 5, HasCPU: true, CPU: 0.01, Span: 40 * time.Second, RSS: 1 << 20, RSSAvg: 1 << 20, RSSPeak: 1 << 20,
+		},
+	} {
+		if got := usageLine(st); got != want {
+			t.Errorf("%q, attendu %q", got, want)
+		}
+	}
+}
+
+func TestUsageReadError(t *testing.T) {
+	s, _, _ := setup(t)
+	s.Info = Info{Started: t0}
+	s.Usage = &ressources.Monitor{Read: func(context.Context, []int) (map[int]ressources.Usage, error) {
+		return nil, errors.New("ps : introuvable")
+	}}
+	s.Usage.Add("serveur", func() int { return 1 })
+	s.Usage.Sample(context.Background())
+	body := get(t, s, "GET", "127.0.0.1:7342", "/statut").Body.String()
+	if !strings.Contains(body, "relevé impossible</span> ps : introuvable") {
+		t.Error("erreur de relevé non montrée")
+	}
+}

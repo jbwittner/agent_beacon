@@ -18,9 +18,11 @@ import (
 
 // Tool : un outil, reconnu à un chemin qui existe une fois l'outil installé.
 type Tool struct {
-	Name string // nom affiché
-	Path string // dossier ou fichier attendu
-	Fix  string // que faire s'il manque
+	Name     string   // nom affiché
+	Path     string   // dossier ou fichier attendu
+	Alt      []string // autres emplacements essayés ensuite (le premier trouvé l'emporte)
+	Fix      string   // que faire s'il manque
+	Optional bool     // son absence n'empêche rien (le dire sans alarmer)
 }
 
 // Result : verdict pour un outil.
@@ -35,20 +37,29 @@ func (r Result) Line() string {
 	switch {
 	case r.Err != nil:
 		return fmt.Sprintf("%s : %s illisible (%v) : %s", r.Name, r.Path, r.Err, r.Fix)
+	case !r.Found && r.Optional:
+		return fmt.Sprintf("%s : absent, facultatif (%s) : %s", r.Name, r.Path, r.Fix)
 	case !r.Found:
 		return fmt.Sprintf("%s : introuvable (%s absent) : %s", r.Name, r.Path, r.Fix)
 	}
 	return fmt.Sprintf("%s : installé (%s)", r.Name, r.Path)
 }
 
-// Check vérifie chaque outil.
+// Check vérifie chaque outil : Path, puis chaque Alt. Trouvé, Path devient
+// l'emplacement trouvé ; sinon, il reste le premier.
 func Check(tools []Tool) []Result {
 	out := make([]Result, 0, len(tools))
 	for _, t := range tools {
-		_, err := os.Stat(t.Path)
-		r := Result{Tool: t, Found: err == nil}
-		if err != nil && !errors.Is(err, fs.ErrNotExist) {
-			r.Err = err
+		r := Result{Tool: t}
+		for _, p := range append([]string{t.Path}, t.Alt...) {
+			_, err := os.Stat(p)
+			if err == nil {
+				r.Found, r.Path, r.Err = true, p, nil
+				break
+			}
+			if !errors.Is(err, fs.ErrNotExist) && r.Err == nil {
+				r.Err = err
+			}
 		}
 		out = append(out, r)
 	}
@@ -77,5 +88,23 @@ func Agents(home string, env Env) []Tool {
 	return []Tool{
 		{Name: "Claude Code", Path: claude, Fix: "installer Claude Code pour suivre ses sessions"},
 		{Name: "opencode", Path: filepath.Join(state, "opencode", "service.json"), Fix: "installer opencode 2.x et le lancer une fois pour suivre ses sessions"},
+	}
+}
+
+// DesktopApps : les applications Desktop (macOS), cherchées dans
+// /Applications puis ~/Applications. Facultatives : le CLI suffit, et
+// chaque Desktop partage les données de son CLI (Claude Code : le même
+// dossier ; opencode : le même service).
+func DesktopApps(home string) []Tool {
+	app := func(name string) (string, []string) {
+		return filepath.Join("/Applications", name), []string{filepath.Join(home, "Applications", name)}
+	}
+	claude, claudeAlt := app("Claude.app")
+	oc, ocAlt := app("OpenCode.app")
+	return []Tool{
+		{Name: "Claude Desktop", Path: claude, Alt: claudeAlt, Optional: true,
+			Fix: "installer l'app Claude pour suivre aussi ses sessions de l'onglet Code"},
+		{Name: "opencode Desktop", Path: oc, Alt: ocAlt, Optional: true,
+			Fix: "installer l'app OpenCode pour suivre aussi ses sessions"},
 	}
 }

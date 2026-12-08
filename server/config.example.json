@@ -2,5 +2,14 @@
   "logs": {
     "max_size_mb": 5,
     "keep": 3
+  },
+  "requests": {
+    "timeout_s": 300
+  },
+  "web": {
+    "port": 7342
+  },
+  "menubar": {
+    "enabled": true
   }
 }

@@ -288,6 +288,7 @@ Une seule pile pour les deux écrans : **ESP-IDF (≥ 5.4.2) + LVGL 9**. `displa
 - Formulaires de config validés côté serveur, erreurs renvoyées dans le morceau de formulaire.
 - htmx, son extension SSE, CSS et templates **embarqués** (`go:embed`), versions figées, aucun CDN : fonctionne hors ligne.
 - L'interface ne parle pas le protocole des afficheurs : elle a ses routes HTML, sur le même état du cœur.
+- La page de suivi en lecture seule est avancée en S7, avant les sources, pour voir l'avancée sur le PC , déjà en htmx et son extension SSE (lecture seule) ; les actions `hx-post` arrivent en S14. L'icône de barre des menus arrive aussi en S7, en lecture seule (compteur, Ouvrir, Quitter par signal au serveur parent) ; Pause et alerte avec les actions à jeton.
 
 **Page web** servie par le serveur sur `127.0.0.1` uniquement :
 

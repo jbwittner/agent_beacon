@@ -1,16 +1,19 @@
 // Commande agent-beacon : le serveur local d'Agent Beacon.
 //
-//	agent-beacon [-config fichier]          lance le serveur (Ctrl-C ou SIGTERM pour l'arrêter)
+//	agent-beacon [-config fichier] [-demo]  lance le serveur (Ctrl-C ou SIGTERM pour l'arrêter) ;
+//	                                        -demo ajoute la source de démonstration
 //	agent-beacon check [-config fichier]    vérifie la configuration et les outils, puis s'arrête
 //	agent-beacon devices                    liste les afficheurs branchés, sans ouvrir leur port
 //	agent-beacon version                    affiche la version
 //
 // Le serveur tient un verrou (une instance par utilisateur), écrit son
 // journal plafonné dans paths.LogDir, et le recopie sur la sortie d'erreur
-// quand elle est un terminal. Voir docs/serveur.md.
+// quand elle est un terminal. La page de suivi est servie sur
+// 127.0.0.1 (web.port). Voir docs/serveur.md et docs/interface.md.
 package main
 
 import (
+	"context"
 	"flag"
 	"fmt"
 	"io"
@@ -18,15 +21,25 @@ import (
 	"os"
 	"os/signal"
 	"path/filepath"
+	"runtime"
+	"strconv"
+	"strings"
+	"sync"
 	"syscall"
 	"text/tabwriter"
+	"time"
 
-	"forgejo.wittner.tech/jbwittner/agent_beacon/server/internal/config"
-	"forgejo.wittner.tech/jbwittner/agent_beacon/server/internal/logfile"
-	"forgejo.wittner.tech/jbwittner/agent_beacon/server/internal/paths"
-	"forgejo.wittner.tech/jbwittner/agent_beacon/server/internal/presence"
-	"forgejo.wittner.tech/jbwittner/agent_beacon/server/internal/single"
-	"forgejo.wittner.tech/jbwittner/agent_beacon/server/internal/usb"
+	"github.com/jbwittner/agent_beacon/server/internal/config"
+	"github.com/jbwittner/agent_beacon/server/internal/core"
+	"github.com/jbwittner/agent_beacon/server/internal/logfile"
+	"github.com/jbwittner/agent_beacon/server/internal/menubar"
+	"github.com/jbwittner/agent_beacon/server/internal/paths"
+	"github.com/jbwittner/agent_beacon/server/internal/presence"
+	"github.com/jbwittner/agent_beacon/server/internal/ressources"
+	"github.com/jbwittner/agent_beacon/server/internal/single"
+	"github.com/jbwittner/agent_beacon/server/internal/sources/demo"
+	"github.com/jbwittner/agent_beacon/server/internal/usb"
+	"github.com/jbwittner/agent_beacon/server/internal/web"
 )
 
 // version : `git describe`, injecté par dev.sh (-ldflags -X main.version=…).
@@ -61,8 +74,12 @@ func main() {
 }
 
 // loadConfig lit -config, ou config.json du dossier de configuration.
-func loadConfig(name string, args []string) (config.Loaded, error) {
+// extra : options propres à la commande (nil : aucune).
+func loadConfig(name string, args []string, extra func(*flag.FlagSet)) (config.Loaded, error) {
 	fs := flag.NewFlagSet(name, flag.ContinueOnError)
+	if extra != nil {
+		extra(fs)
+	}
 	path := fs.String("config", "", "fichier de configuration (défaut : config.json du dossier de configuration)")
 	if err := fs.Parse(args); err != nil {
 		return config.Loaded{}, err
@@ -87,13 +104,21 @@ func describe(c config.Loaded) string {
 	return fmt.Sprintf("configuration : %s", c.Path)
 }
 
+// toolResults : les outils d'agents, et sur macOS leurs apps Desktop.
 func toolResults() []presence.Result {
 	home, _ := os.UserHomeDir()
-	return presence.Check(presence.Agents(home, os.Getenv))
+	tools := presence.Agents(home, os.Getenv)
+	if runtime.GOOS == "darwin" {
+		tools = append(tools, presence.DesktopApps(home)...)
+	}
+	return presence.Check(tools)
 }
 
 func serve(args []string) error {
-	cfg, err := loadConfig("serve", args)
+	var withDemo bool
+	cfg, err := loadConfig("serve", args, func(fs *flag.FlagSet) {
+		fs.BoolVar(&withDemo, "demo", false, "ajoute la source de démonstration (scénario inventé)")
+	})
 	if err != nil {
 		return err
 	}
@@ -126,26 +151,111 @@ func serve(args []string) error {
 	logger.Printf("agent-beacon %s démarré (pid %d)", version, os.Getpid())
 	logger.Print(describe(cfg))
 	logger.Printf("journal : %s (%d Mo, %d anciens gardés)", logPath, cfg.Logs.MaxSizeMB, cfg.Logs.Keep)
+	info := web.Info{Started: time.Now(), PID: os.Getpid(), Config: strings.TrimPrefix(describe(cfg), "configuration : "), Log: logPath}
+	for _, s := range cfg.Settings() {
+		info.Settings = append(info.Settings, [2]string{s.Key, s.Value})
+	}
 	for _, r := range toolResults() {
 		logger.Print(r.Line())
+		info.Tools = append(info.Tools, web.Check{OK: r.Found && r.Err == nil, Optional: r.Optional, Text: r.Line()})
+	}
+
+	// Cœur : les vraies sources s'y ajoutent à l'étape 2 (Claude Code, opencode).
+	timeout := time.Duration(cfg.Requests.TimeoutS) * time.Second
+	c := core.New(core.Options{Timeout: timeout, Log: logger})
+	if withDemo {
+		if err := c.Add(&demo.Source{Log: logger}); err != nil {
+			return err
+		}
+	}
+	logger.Printf("cœur : %d source(s), délai des demandes %v", len(c.Snapshot().Sources), timeout)
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan error, 1)
+	go func() { done <- c.Run(ctx) }()
+
+	icon, status := iconProgram(cfg.Config)
+	info.Icon = status
+
+	// Consommation du serveur et de l'icône (ps toutes les 10 s, moyenne sur
+	// 5 min) ; relevés lancés une fois l'icône préparée.
+	var launcher *menubar.Launcher
+	usage := &ressources.Monitor{}
+	usage.Add("serveur", os.Getpid)
+	usage.Add("icône", func() int {
+		if launcher == nil {
+			return 0
+		}
+		return launcher.PID()
+	})
+
+	// Page de suivi : un port pris ne bloque pas le serveur.
+	page := &web.Server{Core: c, Version: version, Port: cfg.Web.Port, Log: logger, Info: info, Usage: usage}
+	if cfg.Web.Port != 0 {
+		logger.Printf("page de suivi : %s", page.URL())
+		go func() {
+			if err := page.Run(ctx); err != nil {
+				logger.Printf("page de suivi fermée : %v", err)
+			}
+		}()
+	} else {
+		logger.Print("page de suivi : fermée (web.port = 0)")
+	}
+
+	// Icône de barre des menus : programme à part, relancé s'il plante.
+	var bg sync.WaitGroup
+	if icon == "" {
+		logger.Print("icône : " + status)
+	} else {
+		launcher = &menubar.Launcher{
+			Path: icon,
+			Args: []string{"-url", page.URL(), "-parent", strconv.Itoa(os.Getpid())},
+			Log:  logger,
+		}
+		bg.Go(func() { launcher.Run(ctx) })
+	}
+	if cfg.Web.Port != 0 {
+		go usage.Run(ctx) // montrée par la page seulement
 	}
 
 	stop := make(chan os.Signal, 1)
 	signal.Notify(stop, os.Interrupt, syscall.SIGTERM)
 	sig := <-stop
 	logger.Printf("arrêt (%v)", sig)
-	return nil
+	cancel()
+	err = <-done
+	bg.Wait() // l'icône est arrêtée avant de sortir
+	return err
+}
+
+// iconProgram : le programme de l'icône à lancer (vide : pas d'icône) et
+// ce qu'il en est, pour le journal et la page.
+func iconProgram(cfg config.Config) (path, status string) {
+	switch {
+	case !cfg.Menubar.Enabled:
+		return "", "désactivée (menubar.enabled = false)"
+	case runtime.GOOS != "darwin":
+		return "", "macOS seulement"
+	case cfg.Web.Port == 0:
+		return "", "désactivée, elle lit la page de suivi (web.port = 0)"
+	}
+	path, err := menubar.Find()
+	if err != nil {
+		return "", fmt.Sprintf("%s introuvable (%v) : ./dev.sh build le compile", menubar.BinaryName, err)
+	}
+	return path, "lancée par le serveur, relancée si elle plante (" + path + ")"
 }
 
 // check : configuration et outils, sans verrou ni journal (utilisable pendant
 // que le service tourne). Configuration invalide : erreur.
 func check(args []string) error {
-	cfg, err := loadConfig("check", args)
+	cfg, err := loadConfig("check", args, nil)
 	if err != nil {
 		return err
 	}
 	fmt.Println(describe(cfg))
-	fmt.Printf("  logs.max_size_mb = %d\n  logs.keep        = %d\n", cfg.Logs.MaxSizeMB, cfg.Logs.Keep)
+	for _, s := range cfg.Settings() {
+		fmt.Printf("  %-18s = %s\n", s.Key, s.Value)
+	}
 	for _, r := range toolResults() {
 		fmt.Println(r.Line())
 	}

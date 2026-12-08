@@ -1,0 +1,133 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Agent Beacon{{if eq .Tab "statut"}} · Statut{{end}}</title>
+<meta name="htmx-config" content='{"allowEval":false,"allowScriptTags":false,"includeIndicatorStyles":false,"selfRequestsOnly":true}'>
+<link rel="stylesheet" href="/static/page.css">
+<script src="/static/vendor/htmx-2.0.11.min.js" defer></script>
+<script src="/static/vendor/htmx-ext-sse-2.2.4.js" defer></script>
+<script src="/static/page.js" defer></script>
+</head>
+<body data-page="{{.Tab}}" hx-ext="sse" sse-connect="/events">
+<header>
+  <h1>Agent Beacon</h1>
+  <span class="version">{{.Version}}</span>
+  <span id="liaison" class="liaison">connexion…</span>
+</header>
+<div id="onglets" sse-swap="onglets">{{template "onglets" .}}</div>
+{{- if eq .Tab "statut"}}
+<main id="statut" sse-swap="statut">{{template "statut" .}}</main>
+{{- else}}
+<main id="encours" sse-swap="encours">{{template "encours" .}}</main>
+{{- end}}
+<footer>Page de suivi en lecture seule : état brut du cœur, en direct. Elle s'enrichit à chaque étape de la refonte.</footer>
+</body>
+</html>
+
+{{/* Tous les morceaux à la suite : GET /etat (débogage, tests). */}}
+{{define "etat"}}{{template "onglets" .}}{{template "encours" .}}{{template "statut" .}}{{end}}
+
+{{/* Barre des onglets, commune aux deux pages ; l'onglet actif est marqué
+     par l'attribut data-page du body (feuille de style). Pas « data-onglet » :
+     html/template prend tout attribut en « on… » pour du JavaScript. */}}
+{{define "onglets"}}
+<nav class="onglets">
+  <a href="/" class="onglet encours">En cours{{if .Requests}} <span class="nb attente">{{len .Requests}}</span>{{else if .Sessions}} <span class="nb">{{len .Sessions}}</span>{{end}}</a>
+  <a href="/statut" class="onglet statut">Statut{{if .Alert}} <span class="alerte" title="à regarder">●</span>{{end}}</a>
+</nav>
+{{- if .Paused}}<p class="pause">En pause : aucune décision n'est acceptée, la surveillance continue.</p>{{end}}
+{{end}}
+
+{{/* Onglet « En cours » : ce que font les agents. */}}
+{{define "encours"}}
+<section>
+  <h2>Demandes en attente <span class="nb">{{len .Requests}}</span></h2>
+  {{- if .Requests}}
+  <table>
+    <thead><tr><th>Sorte</th><th>Session</th><th>Texte</th><th>Réponses possibles</th><th>Apparue</th><th>Délai</th></tr></thead>
+    <tbody>
+    {{- range .Requests}}
+      <tr>
+        <td><span class="badge {{.Kind}}">{{.Kind}}</span></td>
+        <td>{{.Session}}</td>
+        <td><code class="texte">{{.Text}}</code>{{if .Description}}<div class="desc">{{.Description}}</div>{{end}}</td>
+        <td>{{if .Deciding}}<span class="badge deciding">décision en cours</span>{{else if .Answers}}{{range $i, $a := .Answers}}{{if $i}} · {{end}}<code>{{$a}}</code>{{end}}{{else}}aucune (montrée seulement){{end}}</td>
+        <td>{{.Created}}</td>
+        <td class="delai">{{.RemainingS}} s</td>
+      </tr>
+    {{- end}}
+    </tbody>
+  </table>
+  {{- else}}
+  <p class="vide">Aucune demande en attente.</p>
+  {{- end}}
+</section>
+<section>
+  <h2>Sessions <span class="nb">{{len .Sessions}}</span></h2>
+  {{- if .Sessions}}
+  <table>
+    <thead><tr><th>Outil</th><th>Origine</th><th>Projet</th><th>Titre</th><th>Modèle</th><th>Branche</th><th>État</th><th>Contexte</th><th>Début</th><th>Mise à jour</th></tr></thead>
+    <tbody>
+    {{- range .Sessions}}
+      <tr>
+        <td><code>{{.Tool}}</code>{{if .Provider}} <span class="fournisseur">{{.Provider}}</span>{{end}}</td>
+        <td>{{.Origin}}</td>
+        <td>{{.Project}}</td>
+        <td>{{.Title}}</td>
+        <td><code>{{.Model}}</code></td>
+        <td><code>{{.Branch}}</code></td>
+        <td><span class="badge {{.State}}">{{.State}}</span></td>
+        <td>{{if .ContextTokens}}{{.ContextTokens}} tokens{{end}}</td>
+        <td>{{.Started}}</td>
+        <td>{{.Updated}}</td>
+      </tr>
+    {{- end}}
+    </tbody>
+  </table>
+  {{- else if .Sources}}
+  <p class="vide">Aucune session suivie.</p>
+  {{- else}}
+  <p class="vide">Aucune session suivie : aucune source n'est encore branchée (Claude Code et opencode arrivent aux étapes suivantes). Voir l'onglet <a href="/statut">Statut</a>.</p>
+  {{- end}}
+</section>
+<p class="maj">Mis à jour à {{.Updated}}</p>
+{{end}}
+
+{{/* Onglet « Statut » : le serveur et ses sources. */}}
+{{define "statut"}}
+{{- with .Server}}{{if .Started}}
+<section>
+  <h2>Serveur</h2>
+  <table class="infos">
+    <tbody>
+      <tr><th>Démarré</th><td>{{.Started}}, depuis {{.Uptime}}{{if .PID}} · pid {{.PID}}{{end}}</td></tr>
+      {{- if .Config}}<tr><th>Configuration</th><td><code>{{.Config}}</code></td></tr>{{end}}
+      {{- if .Settings}}<tr><th>Réglages</th><td>{{range $i, $s := .Settings}}{{if $i}} · {{end}}<code>{{index $s 0}} = {{index $s 1}}</code>{{end}}</td></tr>{{end}}
+      {{- if .Log}}<tr><th>Journal</th><td><code>{{.Log}}</code></td></tr>{{end}}
+      {{- if .Tools}}<tr><th>Outils suivis</th><td>{{range .Tools}}<div><span class="badge {{if .OK}}ok{{else if .Optional}}stopped{{else}}error{{end}}">{{if .OK}}trouvé{{else}}absent{{end}}</span> {{.Text}}</div>{{end}}</td></tr>{{end}}
+      {{- if .Icon}}<tr><th>Icône</th><td>{{.Icon}}</td></tr>{{end}}
+      {{- if or .Usage .UsageErr}}<tr><th>Ressources</th><td>{{range .Usage}}<div>{{.}}</div>{{end}}{{if .UsageErr}}<div><span class="badge error">relevé impossible</span> {{.UsageErr}}</div>{{end}}</td></tr>{{end}}
+      <tr><th>Pause</th><td>{{if $.Paused}}oui : aucune décision acceptée{{else}}non{{end}}</td></tr>
+    </tbody>
+  </table>
+</section>
+{{- end}}{{end}}
+<section>
+  <h2>Sources <span class="nb">{{len .Sources}}</span></h2>
+  {{- if .Sources}}
+  <table>
+    <thead><tr><th>Source</th><th>État</th><th>Depuis</th><th>Raison</th><th>Répond aux permissions</th></tr></thead>
+    <tbody>
+    {{- range .Sources}}
+      <tr><td><code>{{.Name}}</code></td><td><span class="badge {{.Health.State}}">{{.Health.State}}</span></td><td>{{.Since}}</td><td>{{.Health.Reason}}</td><td>{{if .Capabilities.ReplyPermission}}oui{{else}}non{{end}}</td></tr>
+    {{- end}}
+    </tbody>
+  </table>
+  {{- else}}
+  <p class="vide">Aucune source : Claude Code et opencode arrivent aux étapes suivantes. <code>./dev.sh run -demo</code> lance une démonstration.</p>
+  {{- end}}
+</section>
+<p class="maj">Mis à jour à {{.Updated}}</p>
+{{end}}

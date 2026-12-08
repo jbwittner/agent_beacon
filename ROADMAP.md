@@ -8,6 +8,7 @@ Règles pour toutes les étapes :
 - L'ancien système (beacon-host, firmware Arduino du rond) est **supprimé du dépôt au début du socle** : son dernier état est le tag `v1.4.0`, référence pour la parité et pour reprendre le code éprouvé (`git show v1.4.0:host/…`). Plus aucune cohabitation à gérer : jusqu'à l'étape 7, personne ne mesure les quotas, et le rond, resté sur l'ancien firmware, affiche « Déconnecté » jusqu'à son nouveau firmware (S26).
 - Rien n'est écrit sur un port série avant un `hello` reconnu, et les ports exclus dans la config ne sont jamais ouverts (d'autres cartes ESP32 peuvent être branchées).
 - Validation au simulateur avant la carte ; captures d'écran pour la doc.
+- **La page de suivi grandit avec le serveur** : dès S7, chaque session qui ajoute une information (source, notification, quota, afficheur, instantané) la montre aussi sur la page, pour voir l'avancée sur le PC avant les écrans.
 
 Légende : `[ ]` à faire · `[~]` en cours · `[x]` fait. L'avancement se coche dans les listes des étapes ; le tableau des sessions sert au découpage et ne se coche pas.
 
@@ -27,7 +28,7 @@ flowchart LR
 
 ## Découpage en sessions
 
-Une session = quelques heures de travail (Claude code, l'auteur relit et teste), qui se termine par quelque chose de **vérifiable** et sa doc, commité. Estimation au jugé : environ **30 sessions**, dont ~21 pour le serveur et l'interface et ~9 pour les firmwares (les firmwares sont les plus incertains). Deux points de recalage : après l'étape 1 (si le socle S5–S8 dépasse 5 sessions, revoir l'ensemble à la hausse) et après les essais S3–S4 (les firmwares : réécriture du rond d'Arduino / LVGL 8 vers ESP-IDF / LVGL 9 et création du CrowPanel tiennent-ils en ~9 sessions ?).
+Une session = quelques heures de travail (Claude code, l'auteur relit et teste), qui se termine par quelque chose de **vérifiable** et sa doc, commité. Estimation au jugé : environ **30 sessions**, dont ~21 pour le serveur et l'interface et ~9 pour les firmwares (les firmwares sont les plus incertains). Deux points de recalage : après l'étape 1 (si le socle (S5, S6, S10, S11) dépasse 5 sessions, revoir l'ensemble à la hausse) et après les essais S3–S4 (les firmwares : réécriture du rond d'Arduino / LVGL 8 vers ESP-IDF / LVGL 9 et création du CrowPanel tiennent-ils en ~9 sessions ?).
 
 | | Étape | Contenu | Fin de session : on vérifie que… |
 | --- | --- | --- | --- |
@@ -37,17 +38,17 @@ Une session = quelques heures de travail (Claude code, l'auteur relit et teste),
 | S4 | 0 | Essai rond en ESP-IDF (ST7701, CST820, TCA9554, buzzer) | même chose sur le rond ; note de constats ; recalage des sessions firmware |
 | S5 | 1 | Suppression de l'ancien système (tag `v1.4.0`), `server/`, `dev.sh` réécrit de zéro, squelette du serveur : config, verrou, logs plafonnés, version, vérification des outils ; vérification du poste de dev (`./dev.sh doctor` : tout ce qu'il faut pour builder et flasher les afficheurs, sans rien installer ; `./dev.sh devices` : afficheurs branchés) ; noms définitifs `agent-beacon` (service, dossiers de config, de cache et de logs) | `./dev.sh install` installe le serveur en service et retire l'ancien beacon-host (plist et binaire ; son cache reste pour l'import de S28) ; `./dev.sh doctor` dit ce qui manque et comment l'installer, `docs/poste-de-dev.md` permet de monter un poste de zéro ; `README.md`, `CLAUDE.md`, début de `docs/serveur.md` et `docs/configuration.md` (clés existantes) à jour |
 | S6 | 1 | Cœur : modèle commun, interface de source, source factice, cycle des demandes (routage, première décision gagne, délai, pause) | les tests font vivre sessions et demandes de bout en bout ; aucune autorisation implicite possible |
-| S7 | 1 | File de notifications et règles d'affichage (niveaux, textes, durées, compteur d'agents), reprises du `view_model` actuel | tests en tableau sur chaque seuil et chaque règle |
-| S8 | 1 | Protocole : `protocol/README.md`, exemples, types Go, construction de l'instantané | les exemples servent de tests ; `docs/architecture.md` écrit |
-| S9 | 2 | Claude Code : binaire `beacon-hook` (hook `command`, silencieux sans serveur) et point d'écoute local, `PermissionRequest` bloquant, événements, classement permission / question, filtrage `mcp__ccd_*` ; commande de dev pour décider à la main (`dev.sh`, avec le jeton) | une vraie session Claude (CLI et Desktop) apparaît, une permission est autorisée/refusée par la commande de dev |
-| S10 | 2 | Claude Code : demande répondue ailleurs, transcript (dont durée et origine, sessions autonomes `claude -p` sans « terminé »), amorçage `sessions/<pid>.json`, installation des hooks | une demande répondue dans le terminal disparaît ; titre, modèle, branche, contexte, durée corrects ; installer deux fois = aucun doublon ; `rtk` intact |
-| S11 | 2 | opencode : découverte du service, flux SSE, reconnexion, état initial | sessions opencode (CLI et Desktop) suivies, y compris après redémarrage du service |
-| S12 | 2 | opencode : réponses ; essai de bout en bout sur les quatre outils | autoriser et refuser marchent sur Claude CLI, Claude Desktop, opencode CLI, opencode Desktop ; `docs/sources.md` |
-| S13 | 3 | Interface : serveur HTTP, htmx embarqué, mise en page, sessions et demandes en direct (SSE) | la page suit les agents en direct sans rafraîchir |
-| S14 | 3 | Interface : actions et sécurité (jeton local, `Host`, `Origin`) | on répond à une permission depuis la page ; tests : un site tiers ne peut rien déclencher |
-| S15 | 3 | Interface : santé (sources, afficheur, version), journal | une source arrêtée se voit avec sa raison ; `docs/interface.md` avec captures |
+| S7 | 3 | **Page de suivi** en lecture seule, avancée avant les sources : serveur HTTP `127.0.0.1:7342` (`Host` vérifié, rien vers un CDN), état du cœur en direct par SSE (santé des sources, sessions, demandes et leurs délais, pause), version ; source démo (`./dev.sh run -demo`) qui joue un scénario ; **icône de barre des menus** (`beacon-menubar`, cgo, module à part) lancée et relancée par le serveur, qui lit `/api/events` : compteur, sessions, sources, Ouvrir la page, Quitter | avec la démo, la page et l'icône bougent sans rafraîchir ; un `Host` étranger est refusé ; `docs/interface.md` commencé |
+| S8 | 2 | Claude Code : binaire `beacon-hook` (hook `command`, silencieux sans serveur) et point d'écoute local, `PermissionRequest` bloquant, événements, classement permission / question, filtrage `mcp__ccd_*` ; commande de dev pour décider à la main (`dev.sh`, avec le jeton) | une vraie session Claude (CLI et Desktop) apparaît sur la page, une permission est autorisée/refusée par la commande de dev |
+| S9 | 2 | Claude Code : demande répondue ailleurs, transcript (dont durée et origine, sessions autonomes `claude -p` sans « terminé »), amorçage `sessions/<pid>.json`, installation des hooks | une demande répondue dans le terminal disparaît de la page ; titre, modèle, branche, contexte, durée corrects ; installer deux fois = aucun doublon ; `rtk` intact |
+| S10 | 1 | File de notifications et règles d'affichage (niveaux, textes, durées, compteur d'agents), reprises du `view_model` actuel ; la page montre la file et les textes calculés au lieu de l'état brut | tests en tableau sur chaque seuil et chaque règle |
+| S11 | 1 | Protocole : `protocol/README.md`, exemples, types Go, construction de l'instantané ; la page montre l'instantané qu'un afficheur recevrait | les exemples servent de tests ; `docs/architecture.md` écrit |
+| S12 | 2 | opencode : découverte du service, flux SSE, reconnexion, état initial | sessions opencode (CLI et Desktop) suivies sur la page, y compris après redémarrage du service |
+| S13 | 2 | opencode : réponses ; essai de bout en bout sur les quatre outils | autoriser et refuser marchent sur Claude CLI, Claude Desktop, opencode CLI, opencode Desktop ; `docs/sources.md` |
+| S14 | 3 | Interface : actions (`hx-post`) et sécurité (jeton local, `Origin`) | on répond à une permission depuis la page ; tests : un site tiers ne peut rien déclencher |
+| S15 | 3 | Interface : afficheur branché et sa version, journal, mise en page soignée | une source arrêtée et un afficheur absent se voient avec leur raison ; `docs/interface.md` avec captures |
 | S16 | 3 | Interface : configuration (formulaires, validation, écriture atomique, à chaud) | changer un réglage depuis la page s'applique sans redémarrer ; `docs/configuration.md` |
-| S17 | 3 | Barre des menus : binaire `beacon-menubar` (cgo) lancé et relancé par le serveur, client de l'API locale à jeton (compteur, état, alerte, Ouvrir / Pause / Quitter) ; serveur sans cgo | l'icône suit les demandes en attente ; Pause bloque les décisions |
+| S17 | 3 | Barre des menus, suite : Pause (action à jeton), alerte de quota (icône colorée) ; l'icône de base est arrivée en S7 | Pause depuis l'icône bloque les décisions ; l'alerte suit le niveau des quotas (données de test) |
 | S18 | 3 | Marge : finitions de l'interface selon les retours | l'auteur valide l'aspect de la page |
 | S19 | 4 | Liaison côté serveur : USB (VID/PID de la config, ports exclus, rien écrit avant un `hello` reconnu), `hello`, instantanés, `decision` / `dismiss`, libérer le port, version de firmware | tests `net.Pipe` / pty : poignée de main, débranchement, carte figée, libération, port exclu jamais ouvert |
 | S20 | 4 | `displays/common/` (C++ testé sur Mac) et outils de dev (scénario, simulateur derrière un pty) | le simulateur branché par pty reçoit les instantanés et renvoie décisions et acquittements |
@@ -80,8 +81,8 @@ Code jetable ; chaque essai laisse une note de constats dans `docs/essais/`.
 
 - [x] Ancien système supprimé du dépôt (tag `v1.4.0`) ; `server/` ; `dev.sh` réécrit de zéro (une commande par geste : build, test, install, logs… ; sim, captures et flash s'y ajoutent avec les afficheurs). `protocol/` et `displays/…` naissent quand ils servent (S8, S20).
 - [ ] **Protocole** v1 spécifié dans `protocol/README.md` : `hello`, instantané, `decision`, `dismiss`, battement, perte de liaison, limites, exemples servant de tests (F45).
-- [ ] **Cœur** : modèle commun (session, demande, décision, quota, notification), interface de source avec capacités et santé (F1–F5).
-- [ ] **Cycle des demandes** : demandes ouvertes, routage des décisions, première décision gagne, délai → sans décision, jamais d'autorisation implicite, pause (F10–F12).
+- [~] **Cœur** : modèle commun (session, demande, décision, quota, notification), interface de source avec capacités et santé (F1–F5). Fait en S6 : session, demande, décision, interface de source (capacités, santé, relance), source factice ; quota et notification viennent avec S10.
+- [x] **Cycle des demandes** : demandes ouvertes, routage des décisions, première décision gagne, délai → sans décision, jamais d'autorisation implicite, pause (F10–F12).
 - [ ] **File de notifications** dans le serveur : priorités, « +N », acquittement (une permission acquittée reste en attente), levée automatique, sortes désactivables, drapeau « nouveau » pour les sons (F15–F20).
 - [ ] **Règles d'affichage** (conclusions) : niveaux de quota, textes français formatés, durées relatives, compteur d'agents par fournisseur, libellés d'origine (F22, F23, F29).
 - [~] **Configuration** : fichier, valeurs par défaut, exemple complet testé, validation (F39).
@@ -104,12 +105,15 @@ Code jetable ; chaque essai laisse une note de constats dans `docs/essais/`.
 
 ## 3 · Interface web et barre des menus
 
-- [ ] Serveur HTTP `127.0.0.1`, htmx + `html/template` + extension SSE embarqués (`go:embed`, versions figées, pas de CDN).
+- [x] **Page de suivi** en lecture seule (S7, avant les sources) : serveur HTTP `127.0.0.1`, `html/template`, direct par SSE, `Host` vérifié, tout embarqué (`go:embed`, pas de CDN) ; source démo.
+- [x] htmx embarqué (2.0.11 et htmx-ext-sse 2.2.4, versions figées, empreintes vérifiées), utilisé dès la page de suivi (S7).
+- [x] Consommation du serveur et de l'icône (processeur, mémoire, moyenne sur 5 min) dans l'onglet Statut et `/api/etat` (S7).
+
 - [ ] **Lecture en direct** : sessions, demandes, notifications, santé (sources, afficheur, version), journal (F36, F37, F40).
 - [ ] **Actions et sécurité** : autoriser / refuser (+ message), acquitter, pause, hooks, libérer le port ; `Host` / `Origin` vérifiés, jeton local sur chaque action (F38, F41, F8).
 - [ ] **Configuration** depuis la page : formulaires validés côté serveur, écriture atomique, application à chaud (F39).
-- [ ] **Icône de barre des menus** (binaire `beacon-menubar` enfant du serveur, voir l'[essai](docs/essais/barre-menus.md)) : demandes en attente, état de l'afficheur, alerte quota ; Ouvrir, Pause, Quitter (F42).
-- [ ] Doc : `docs/interface.md` avec captures.
+- [~] **Icône de barre des menus** (binaire `beacon-menubar` enfant du serveur, voir l'[essai](docs/essais/barre-menus.md) ; lecture seule, Ouvrir et Quitter dès S7) : demandes en attente, état de l'afficheur, alerte quota ; Ouvrir, Pause, Quitter (F42).
+- [~] Doc : `docs/interface.md` avec captures (commencé en S7).
 
 **Terminé quand** : on répond à une permission Claude Code ou opencode depuis la page, et un site tiers ouvert dans le navigateur ne peut déclencher aucune action.
 

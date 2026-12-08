@@ -23,6 +23,8 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"reflect"
+	"strings"
 )
 
 // FileName : nom du fichier, dans le dossier de configuration.
@@ -30,7 +32,10 @@ const FileName = "config.json"
 
 // Config : réglages effectifs du serveur.
 type Config struct {
-	Logs Logs `json:"logs"`
+	Logs     Logs     `json:"logs"`
+	Requests Requests `json:"requests"`
+	Web      Web      `json:"web"`
+	Menubar  Menubar  `json:"menubar"`
 }
 
 // Logs : taille du journal du serveur. Au-delà de MaxSizeMB, le fichier
@@ -42,18 +47,48 @@ type Logs struct {
 	Keep      int `json:"keep"`
 }
 
+// Requests : cycle des demandes (permissions, questions). Au-delà de
+// TimeoutS secondes sans décision, la demande est retirée et l'outil garde
+// son dialogue normal : jamais d'autorisation. Le hook de Claude Code sera
+// installé avec un délai plus long (étape 2), pour que ce soit toujours le
+// serveur qui rende la main ; la borne haute garde cette marge sous les 600 s
+// par défaut des hooks de Claude Code.
+type Requests struct {
+	TimeoutS int `json:"timeout_s"`
+}
+
+// Web : page de suivi, servie sur 127.0.0.1 seulement. Port 0 : page
+// fermée. 7342 est le port de l'ancien tableau de bord (mêmes favoris).
+type Web struct {
+	Port int `json:"port"`
+}
+
+// Menubar : icône de barre des menus (macOS), programme beacon-menubar
+// installé à côté du serveur et lancé par lui. Elle lit l'état sur la page
+// de suivi : sans page (web.port = 0), pas d'icône.
+type Menubar struct {
+	Enabled bool `json:"enabled"`
+}
+
 // Bornes des réglages.
 const (
 	MinLogSizeMB = 1
 	MaxLogSizeMB = 100
 	MinLogKeep   = 1
 	MaxLogKeep   = 20
+	MinTimeoutS  = 10
+	MaxTimeoutS  = 540
+	MinWebPort   = 1024
+	MaxWebPort   = 65535
 )
 
 // Default : les réglages sans fichier.
 func Default() Config {
 	return Config{
-		Logs: Logs{MaxSizeMB: 5, Keep: 3},
+		Logs:     Logs{MaxSizeMB: 5, Keep: 3},
+		Requests: Requests{TimeoutS: 300},
+		Web:      Web{Port: 7342},
+		Menubar:  Menubar{Enabled: true},
 	}
 }
 
@@ -109,5 +144,37 @@ func (c Config) Validate() error {
 	if c.Logs.Keep < MinLogKeep || c.Logs.Keep > MaxLogKeep {
 		return fmt.Errorf("logs.keep : %d hors de %d à %d", c.Logs.Keep, MinLogKeep, MaxLogKeep)
 	}
+	if c.Requests.TimeoutS < MinTimeoutS || c.Requests.TimeoutS > MaxTimeoutS {
+		return fmt.Errorf("requests.timeout_s : %d hors de %d à %d", c.Requests.TimeoutS, MinTimeoutS, MaxTimeoutS)
+	}
+	if p := c.Web.Port; p != 0 && (p < MinWebPort || p > MaxWebPort) {
+		return fmt.Errorf("web.port : %d hors de %d à %d (0 : page fermée)", p, MinWebPort, MaxWebPort)
+	}
 	return nil
+}
+
+// Setting : une clé et sa valeur effective, en notation pointée.
+type Setting struct {
+	Key   string
+	Value string
+}
+
+// Settings : toutes les clés et leur valeur effective, dans l'ordre du
+// fichier. Toute clé ajoutée y apparaît seule (check, page de suivi).
+func (c Config) Settings() []Setting {
+	return settings(reflect.ValueOf(c), "")
+}
+
+func settings(v reflect.Value, prefix string) []Setting {
+	var out []Setting
+	t := v.Type()
+	for i := range t.NumField() {
+		name := prefix + strings.Split(t.Field(i).Tag.Get("json"), ",")[0]
+		if f := v.Field(i); f.Kind() == reflect.Struct {
+			out = append(out, settings(f, name+".")...)
+		} else {
+			out = append(out, Setting{Key: name, Value: fmt.Sprint(f.Interface())})
+		}
+	}
+	return out
 }

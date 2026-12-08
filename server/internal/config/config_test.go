@@ -42,16 +42,23 @@ func TestPartialFileKeepsOtherDefaults(t *testing.T) {
 
 func TestRefused(t *testing.T) {
 	for _, data := range []string{
-		`{"log": {}}`,                    // clé inconnue
-		`{"logs": {"max_size": 3}}`,      // clé inconnue imbriquée
-		`{"logs": {"max_size_mb": "5"}}`, // mauvais type
-		`{"logs": {"max_size_mb": 0}}`,   // trop petit
-		`{"logs": {"max_size_mb": 101}}`, // trop grand
-		`{"logs": {"keep": 0}}`,          // trop petit
-		`{"logs": {"keep": 21}}`,         // trop grand
-		`{"logs": {}} {}`,                // contenu après l'objet
-		`[]`,                             // pas un objet
-		``,                               // vide
+		`{"log": {}}`,                      // clé inconnue
+		`{"logs": {"max_size": 3}}`,        // clé inconnue imbriquée
+		`{"logs": {"max_size_mb": "5"}}`,   // mauvais type
+		`{"logs": {"max_size_mb": 0}}`,     // trop petit
+		`{"logs": {"max_size_mb": 101}}`,   // trop grand
+		`{"logs": {"keep": 0}}`,            // trop petit
+		`{"logs": {"keep": 21}}`,           // trop grand
+		`{"requests": {"timeout_s": 9}}`,   // trop petit
+		`{"requests": {"timeout_s": 541}}`, // trop grand
+		`{"requests": {"timeout": 60}}`,    // clé inconnue
+		`{"web": {"port": 80}}`,            // port réservé
+		`{"web": {"port": 65536}}`,         // trop grand
+		`{"web": {"port": -1}}`,            // négatif
+		`{"menubar": {"enabled": "oui"}}`,  // mauvais type
+		`{"logs": {}} {}`,                  // contenu après l'objet
+		`[]`,                               // pas un objet
+		``,                                 // vide
 	} {
 		if _, err := Parse([]byte(data)); err == nil {
 			t.Errorf("%q accepté", data)
@@ -98,4 +105,28 @@ func keys(t reflect.Type, prefix string) []string {
 	}
 	sort.Strings(out)
 	return out
+}
+
+func TestWebPortZeroClosesPage(t *testing.T) {
+	c, err := Parse([]byte(`{"web": {"port": 0}}`))
+	if err != nil || c.Web.Port != 0 {
+		t.Errorf("port 0 : %+v, %v", c.Web, err)
+	}
+}
+
+// Settings donne toutes les clés, avec leur valeur.
+func TestSettingsCoverEveryKey(t *testing.T) {
+	var got []string
+	values := map[string]string{}
+	for _, s := range Default().Settings() {
+		got = append(got, s.Key)
+		values[s.Key] = s.Value
+	}
+	sort.Strings(got)
+	if want := keys(reflect.TypeOf(Config{}), ""); !reflect.DeepEqual(got, want) {
+		t.Errorf("clés %v, attendu %v", got, want)
+	}
+	if values["requests.timeout_s"] != "300" || values["menubar.enabled"] != "true" {
+		t.Errorf("valeurs : %v", values)
+	}
 }

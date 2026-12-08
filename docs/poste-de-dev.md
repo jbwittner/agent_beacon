@@ -30,6 +30,8 @@ Les composants des firmwares (LVGL 9.5.0, `esp_lvgl_port`, pilotes d'écran) son
 xcode-select --install
 ```
 
+Les outils en ligne de commande suffisent (pas d'Xcode complet) : ils compilent l'icône de barre des menus (`beacon-menubar`, cgo) et fournissent `git`. Sa première compilation télécharge son unique dépendance, `fyne.io/systray`, par le proxy Go habituel ; le serveur, lui, n'a aucune dépendance.
+
 Puis [Homebrew](https://brew.sh), et :
 
 ```bash

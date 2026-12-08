@@ -1,0 +1,109 @@
+# L'interface
+
+Deux vues sur le serveur, en lecture seule pour l'instant : une **page de suivi** dans le navigateur et une **[icône dans la barre des menus](#icône-de-barre-des-menus)**.
+
+Le serveur sert la **page de suivi** dans le navigateur, sur `http://127.0.0.1:7342/` (port réglable, [`web.port`](configuration.md#web--page-de-suivi)). Elle sert d'abord à **voir l'avancée de la refonte sur le PC**, avant que les écrans ne soient branchés : elle montre tout ce que le cœur sait, en direct, et s'enrichit à chaque étape (règle de la [feuille de route](../ROADMAP.md)).
+
+![La page de suivi pendant la démonstration : une source, une permission qui décompte son délai, deux sessions](interface/page-suivi-demo.jpg)
+
+Pour l'instant elle est en **lecture seule** et montre l'**état brut** du cœur : les codes d'état (`running`, `waiting`…), des heures et des secondes. Les textes calculés (libellés français, durées relatives, priorités) arriveront avec les règles d'affichage (S10), les mêmes que sur les écrans ; les actions (autoriser, refuser, pause, sur la page comme dans l'icône) avec le jeton local (S14).
+
+## Ce qu'elle montre
+
+Deux onglets, chacun à son adresse (favori possible), tous deux en direct :
+
+- **En cours** (`/`, par défaut) : ce que font les agents, demandes en attente et sessions.
+- **Statut** (`/statut`) : le serveur et ses sources.
+
+La barre des onglets annonce ce qui attend dans l'autre : à côté de « En cours », le nombre de demandes en attente (orange) ou, sans demande, de sessions suivies ; à côté de « Statut », un point rouge si une source est en erreur ou si un outil requis manque (pas pour une app Desktop absente, facultative). Le bandeau de pause s'affiche sous la barre, sur les deux onglets.
+
+| Onglet | Partie | Contenu |
+| --- | --- | --- |
+| les deux | En-tête | version du serveur, état de la liaison avec le serveur (« en direct », ou « serveur injoignable » : la page se reconnecte seule) |
+| En cours | Demandes en attente | sorte (`permission`, `question`), session, texte exact et description, réponses possibles (`allow_once` · `deny`, ou « montrée seulement »), décision en cours, heure d'apparition, secondes avant le délai |
+| En cours | Sessions | outil et fournisseur, origine, projet, titre, modèle, branche, état, tokens de contexte, début, dernière mise à jour |
+| Statut | Serveur | heure de démarrage, durée de marche, pid ; fichier de configuration lu (ou valeurs par défaut) et **toutes** les valeurs effectives ; fichier du journal ; outils suivis (Claude Code, opencode et leurs apps Desktop : trouvés, absents, ou absents mais facultatifs en gris, avec le chemin et quoi faire) ; icône de barre des menus au démarrage ; ressources ; pause. Ce que le serveur écrit dans son journal au démarrage, sans ouvrir le journal. Une clé de configuration ajoutée y apparaît seule. |
+| Statut | Sources | chaque source : état (`starting`, `ok`, `error`, `stopped`), depuis quand, raison d'une erreur, si elle sait répondre aux permissions |
+
+**Ressources** (onglet Statut, bloc Serveur) : ce que consomment le serveur et l'icône, une ligne par processus, par exemple « serveur (pid 123) : 0,1 % CPU · 14,2 Mo en moyenne sur 5 min (pic 16,0 Mo, actuel 14,1 Mo) ». Le processeur est le temps CPU consommé divisé par le temps écoulé sur la fenêtre (100 % = un cœur, comme `top`) ; la mémoire est la mémoire résidente (RSS), moyenne et pic des relevés. Relevés toutes les 10 s par `ps`, fenêtre glissante de 5 min : les premières minutes, la ligne dit la durée vraiment couverte (« sur 40 s »). Une icône relancée repart de zéro ; arrêtée ou désactivée, sa ligne dit « ne tourne pas ». Un relevé raté (ps absent) s'affiche en rouge. Rien n'est écrit sur disque. Voir [docs/serveur.md](serveur.md#ressources).
+
+Tant qu'aucune source n'est branchée (Claude Code et opencode arrivent aux étapes suivantes), les deux onglets le disent.
+
+## Démonstration
+
+```bash
+./dev.sh run -demo
+```
+
+lance le serveur au premier plan avec une **source de démonstration** : elle joue en boucle (un tour par minute environ) un scénario inventé, avec des sessions Claude Code et opencode qui démarrent, attendent, finissent ou échouent, une permission et une question qui apparaissent puis sont répondues « ailleurs ». La démo n'est jamais lancée par le service, et une décision qu'on lui confie n'exécute rien.
+
+Le service installé tient le verrou : pour la démo, l'arrêter d'abord (`./dev.sh uninstall`, puis `./dev.sh install` pour le remettre), sinon `run` refuse de démarrer.
+
+## Fonctionnement
+
+```mermaid
+sequenceDiagram
+    participant N as Navigateur
+    participant P as Page (internal/web)
+    participant C as Cœur
+    N->>P: GET / (ou /statut)
+    P-->>N: page complète (onglet rendu en HTML)
+    N->>P: GET /events (SSE)
+    P-->>N: event: onglets, encours, statut (morceaux rendus)
+    loop à chaque changement du cœur, et chaque seconde tant qu'une demande décompte
+        C-->>P: changement (Subscribe)
+        P-->>N: event: onglets, encours, statut
+    end
+```
+
+- Le serveur rend le HTML avec `html/template` ; la page le reçoit par **htmx** et son **extension SSE** (`hx-ext="sse"` et `sse-connect="/events"` sur la page, `sse-swap="onglets"` sur la barre, `sse-swap="encours"` ou `"statut"` sur l'onglet affiché), qui remplacent chaque zone et se reconnectent seuls ; quelques lignes de `page.js` n'affichent que l'état de la liaison. Aucune règle d'affichage dans le navigateur.
+- Sans demande en attente, la page est encore rendue toutes les 15 s (durée de marche à jour, liaison gardée) ; le flux JSON (`/api/events`), lui, n'envoie qu'un commentaire.
+- Tout est embarqué dans le programme (`go:embed`) : aucun CDN, la page marche hors ligne. htmx **2.0.11** et htmx-ext-sse **2.2.4** sont copiés du registre npm, versions figées, empreintes vérifiées et notées dans [`static/vendor/README.md`](../server/internal/web/static/vendor/README.md) (avec la façon de les mettre à jour) ; un test fige leur SHA-256.
+
+| Route | Réponse |
+| --- | --- |
+| `GET /` | la page, onglet En cours |
+| `GET /statut` | la page, onglet Statut |
+| `GET /etat` | tous les morceaux à la suite (HTML, pour le débogage) |
+| `GET /events` | flux SSE, trois événements à chaque rendu : `onglets` (barre et pause), `encours`, `statut` ; chaque page ne remplace que les siens (`sse-swap`) |
+| `GET /static/…` | feuille de style et script de la page |
+| `GET /api/etat` | l'état du cœur en JSON (le `Snapshot` du paquet `core` : pause, sources, sessions, demandes, au premier niveau) et `resources`, la consommation de chaque processus (`ressources.Stat` : pid, CPU moyen en %, RSS actuel, moyen et pic en octets, durée couverte), pour les clients locaux |
+| `GET /api/events` | flux SSE, événement `etat` : le même JSON sur une ligne, à chaque changement (la consommation y est celle du moment de l'envoi, elle ne déclenche pas d'envoi) |
+
+## Sécurité
+
+- Le serveur n'écoute que sur `127.0.0.1` : rien n'est joignable depuis le réseau. Les routes `/api/…` sont soumises aux mêmes règles que la page.
+- L'en-tête `Host` doit être `127.0.0.1:<port>` ou `localhost:<port>` ; sinon, réponse 421 et une ligne au journal. Un site tiers qui ferait pointer son nom sur `127.0.0.1` (DNS rebinding) ne peut donc rien lire des sessions.
+- Lecture seule : seules `GET` et `HEAD` sont acceptées (405 sinon). Aucun en-tête CORS : un autre site ouvert dans le navigateur ne peut pas lire les réponses.
+- Politique de contenu stricte (`default-src 'self'`, pas de script en ligne, pas de cadre), que htmx respecte : il est configuré sans `eval` (`allowEval: false`, donc pas de `hx-on` ni d'expressions `js:`), sans balise script dans le HTML reçu, sans style en ligne, et seulement vers le serveur lui-même (`selfRequestsOnly`), `nosniff`, aucun référent, rien en cache.
+- Le texte des demandes (une commande peut contenir un secret) n'est affiché que sur cette page locale, échappé, jamais journalisé.
+
+## Icône de barre des menus
+
+Un gyrophare (un dôme sur un socle, trois rayons au-dessus) dans la barre des menus de macOS, teintée par le système en clair comme en sombre. À côté d'elle, le **nombre de demandes en attente** (rien quand il n'y en a pas). Son menu :
+
+| Ligne | Contenu |
+| --- | --- |
+| Demandes | « Aucune demande en attente », « 2 demandes en attente », ou « Serveur injoignable » quand la liaison est perdue (elle se refait seule) |
+| Sessions | nombre de sessions suivies |
+| Sources | chaque source et son état (`demo ok`, `claude-code error`…) |
+| Pause | « En pause : aucune décision acceptée », seulement en pause |
+| Ouvrir la page de suivi | ouvre `http://127.0.0.1:7342/` dans le navigateur par défaut |
+| Quitter Agent Beacon | arrête le serveur, donc l'icône ; le service n'est pas relancé avant la prochaine ouverture de session (ou `./dev.sh restart`) |
+
+La pause depuis l'icône, l'alerte de quota et l'état de l'afficheur arriveront avec les actions à jeton (S14) et la liaison afficheurs (S19).
+
+```mermaid
+flowchart LR
+    L["launchd"] --> S["agent-beacon<br/>Go pur"]
+    S -->|lance, relance si plantage,<br/>arrête avec lui| M["beacon-menubar<br/>cgo + AppKit"]
+    M -->|GET /api/events| S
+    M -->|Quitter : SIGTERM au parent| S
+    M -->|open| N["navigateur<br/>page de suivi"]
+```
+
+- **Programme à part**, `beacon-menubar` (module Go [`menubar/`](../menubar/), [`fyne.io/systray`](https://github.com/fyne-io/systray), cgo et AppKit), pour que le serveur reste en Go pur, sans dépendance : un plantage d'AppKit n'emporte pas le serveur. Choix tiré de l'[essai](essais/barre-menus.md). `./dev.sh build` compile les deux programmes (l'icône demande les outils en ligne de commande Xcode ; sans eux, le serveur est compilé seul) et `./dev.sh install` les copie côte à côte.
+- **Lancement** : le serveur cherche `beacon-menubar` à côté de son propre programme, le lance avec l'adresse de sa page (`-url`) et son pid (`-parent`), recopie sa sortie dans le journal (lignes `icône : …`), le relance après 1 s, 2, 4… jusqu'à 1 min s'il s'arrête sur une erreur, et lui envoie SIGTERM en s'arrêtant (SIGKILL 3 s plus tard s'il ne sort pas). Une icône qui sort avec le code 0 n'est pas relancée. Désactivable par [`menubar.enabled`](configuration.md#menubar--icône-de-barre-des-menus).
+- **Lecture** : l'icône suit `GET /api/events` (le même état que la page, en JSON) et se reconnecte seule (1 s, puis jusqu'à 10 s).
+- **Quitter** sans action HTTP : l'icône envoie SIGTERM à son parent, seulement s'il est bien le serveur donné par `-parent` ; lancée à la main, elle ne quitte qu'elle-même (« Quitter l'icône »). Une route HTTP d'arrêt sans jeton serait déclenchable par n'importe quel site ouvert dans le navigateur : les actions par HTTP attendent le jeton local (S14).
+- Coût mesuré à l'essai : ~17 Mo de mémoire en plus, 0 % de CPU au repos.

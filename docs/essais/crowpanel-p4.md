@@ -63,7 +63,7 @@ Le GT911 répond dès le démarrage (identifiant « 911 », configuration 65) et
 ### Liaison série
 
 - Le CH340K est un pont vers l'UART0 du P4 : la console ESP-IDF par défaut (UART) suffit, rien à régler côté USB.
-- **Ouvrir le port ne redémarre pas la carte**, comme sur le rond. Conséquence pour le protocole (S8, S19) : quand le serveur ouvre le port, la carte est peut-être démarrée depuis longtemps et a déjà envoyé son `hello` ; elle doit le renvoyer tant que le serveur ne s'est pas manifesté (ou périodiquement), puisque le serveur n'écrit rien avant d'avoir reconnu un `hello`.
+- **Ouvrir le port ne redémarre pas la carte**, comme sur le rond. Conséquence pour le protocole (S11, S19) : quand le serveur ouvre le port, la carte est peut-être démarrée depuis longtemps et a déjà envoyé son `hello` ; elle doit le renvoyer tant que le serveur ne s'est pas manifesté (ou périodiquement), puisque le serveur n'écrit rien avant d'avoir reconnu un `hello`.
 - Un octet parasite arrive en tête de la première ligne après l'ouverture : la lecture doit ignorer ce qui précède le premier saut de ligne, ou rejeter une ligne invalide sans conséquence.
 
 ### Révision de puce
