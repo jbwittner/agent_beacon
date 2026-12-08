@@ -1,7 +1,8 @@
 // Essai S3 : allumage du CrowPanel Advanced 10.1" (ESP32-P4), code jetable.
 // Écran MIPI-DSI EK79007 1024x600 + tactile GT911 + LVGL 9 via esp_lvgl_port,
 // lignes sur la console série dans les deux sens.
-// Réglages repris des exemples Elecrow V1.2 (Lesson09).
+// Réglages repris des exemples Elecrow V1.2 (Lesson09), portés en ESP-IDF 6.1 / LVGL 9.5.
+// Compilation : idf.py (voir docs/essais/crowpanel-p4.md).
 #include <stdio.h>
 #include <string.h>
 #include <stdlib.h>
@@ -53,6 +54,10 @@ static lv_display_t *disp;
 static lv_obj_t *label_touch;
 static lv_obj_t *label_rx;
 static lv_obj_t *label_count;
+static lv_obj_t *label_fingers;
+#define MAX_FINGERS CONFIG_ESP_LCD_TOUCH_MAX_POINTS
+static lv_obj_t *dots[MAX_FINGERS];
+static uint8_t fingers_shown;
 static int taps;
 
 static void backlight(uint32_t percent)
@@ -73,18 +78,47 @@ static void backlight(uint32_t percent)
 
 static int64_t raw_last_us;
 static int raw_x = -1000, raw_y = -1000;
-// Trace brute du pilote GT911 : un message par nouvel appui (trou > 150 ms ou saut > 80 px).
+// Trace brute du pilote GT911, appelée dans la tâche LVGL (verrou tenu) à chaque lecture :
+// un message par nouvel appui (trou > 150 ms ou saut > 80 px) et à chaque changement
+// du nombre de doigts ; une pastille suit chaque doigt.
 static void touch_raw(esp_lcd_touch_handle_t tp, uint16_t *x, uint16_t *y, uint16_t *strength,
                       uint8_t *n, uint8_t max)
 {
     (void)tp; (void)strength; (void)max;
-    if (*n == 0) return;
     int64_t now = esp_timer_get_time();
+    // En mode événement, le GT911 ne signale pas toujours le relâché : 150 ms sans lecture = levé.
+    uint8_t count = *n;
+    if (count != fingers_shown) {
+        printf("fingers %u", count);
+        for (int i = 0; i < count; i++) printf(" (%u,%u)", x[i], y[i]);
+        printf("\n");
+        fingers_shown = count;
+        if (label_fingers) lv_label_set_text_fmt(label_fingers, "Doigts : %u", count);
+    }
+    for (int i = 0; i < MAX_FINGERS && dots[i]; i++) {
+        if (i < count) {
+            lv_obj_set_pos(dots[i], x[i] - 30, y[i] - 30);
+            lv_obj_remove_flag(dots[i], LV_OBJ_FLAG_HIDDEN);
+        } else {
+            lv_obj_add_flag(dots[i], LV_OBJ_FLAG_HIDDEN);
+        }
+    }
+    if (count == 0) return;
     if (now - raw_last_us > 150000 || abs(x[0] - raw_x) > 80 || abs(y[0] - raw_y) > 80) {
-        printf("raw x=%u y=%u n=%u\n", x[0], y[0], *n);
+        printf("raw x=%u y=%u n=%u\n", x[0], y[0], count);
         raw_x = x[0]; raw_y = y[0];
     }
     raw_last_us = now;
+}
+
+// Le relâché manque parfois : sans lecture depuis 200 ms, on considère tous les doigts levés.
+static void fingers_timeout(lv_timer_t *t)
+{
+    (void)t;
+    if (fingers_shown && esp_timer_get_time() - raw_last_us > 200000) {
+        uint8_t none = 0;
+        touch_raw(NULL, NULL, NULL, NULL, &none, 0);
+    }
 }
 
 static void touch_init(void)
@@ -126,13 +160,13 @@ static void panel_init(void)
     ESP_ERROR_CHECK(esp_lcd_new_panel_io_dbi(dsi_bus, &dbi, &dbi_io));
     const esp_lcd_dpi_panel_config_t dpi = {
         .dpi_clk_src = MIPI_DSI_DPI_CLK_SRC_DEFAULT, .dpi_clock_freq_mhz = 51,
-        .virtual_channel = 0, .pixel_format = LCD_COLOR_PIXEL_FORMAT_RGB565, .num_fbs = 1,
+        .virtual_channel = 0, .num_fbs = 1,
+        .in_color_format = LCD_COLOR_FMT_RGB565,
         .video_timing = {
             .h_size = H_RES, .v_size = V_RES,
             .hsync_back_porch = 160, .hsync_pulse_width = 70, .hsync_front_porch = 160,
             .vsync_back_porch = 23, .vsync_pulse_width = 10, .vsync_front_porch = 12,
         },
-        .flags.use_dma2d = true,
     };
     ek79007_vendor_config_t vendor = {.mipi_config = {.dsi_bus = dsi_bus, .dpi_config = &dpi}};
     const esp_lcd_panel_dev_config_t dev = {
@@ -142,6 +176,8 @@ static void panel_init(void)
     ESP_ERROR_CHECK(esp_lcd_new_panel_ek79007(dbi_io, &dev, &panel));
     ESP_ERROR_CHECK(esp_lcd_panel_reset(panel));
     ESP_ERROR_CHECK(esp_lcd_panel_init(panel));
+    // DMA 2D pour copier les tampons LVGL vers l'écran (s'active après création en IDF 6).
+    ESP_ERROR_CHECK(esp_lcd_dpi_panel_enable_dma2d(panel));
 }
 
 static void lvgl_init(void)
@@ -229,7 +265,7 @@ static void build_ui(void)
     label_rx = lv_label_create(scr);
     lv_obj_set_style_text_font(label_rx, &lv_font_montserrat_24, 0);
     lv_label_set_long_mode(label_rx, LV_LABEL_LONG_DOT);
-    lv_obj_set_width(label_rx, 940);
+    lv_obj_set_size(label_rx, 940, 32);
     lv_label_set_text(label_rx, "Serie recue : -");
     lv_obj_align(label_rx, LV_ALIGN_TOP_LEFT, 40, 215);
 
@@ -247,11 +283,34 @@ static void build_ui(void)
     lv_label_set_text(label_count, "Bouton : 0");
     lv_obj_align(label_count, LV_ALIGN_TOP_LEFT, 40, 300);
 
+    label_fingers = lv_label_create(scr);
+    lv_obj_set_style_text_font(label_fingers, &lv_font_montserrat_48, 0);
+    lv_label_set_text(label_fingers, "Doigts : 0");
+    lv_obj_align(label_fingers, LV_ALIGN_TOP_LEFT, 40, 370);
+
+    static const uint32_t dot_colors[] = {0xFFB000, 0x00E0FF, 0xFF4FD8, 0x9DFF00, 0xFFFFFF};
+    for (int i = 0; i < MAX_FINGERS; i++) {
+        dots[i] = lv_obj_create(scr);
+        lv_obj_remove_style_all(dots[i]);
+        lv_obj_set_size(dots[i], 60, 60);
+        lv_obj_set_style_radius(dots[i], LV_RADIUS_CIRCLE, 0);
+        lv_obj_set_style_bg_opa(dots[i], LV_OPA_70, 0);
+        lv_obj_set_style_bg_color(dots[i], lv_color_hex(dot_colors[i % 5]), 0);
+        lv_obj_remove_flag(dots[i], LV_OBJ_FLAG_CLICKABLE);
+        lv_obj_add_flag(dots[i], LV_OBJ_FLAG_HIDDEN | LV_OBJ_FLAG_FLOATING);
+        lv_obj_t *l = lv_label_create(dots[i]);
+        lv_label_set_text_fmt(l, "%d", i + 1);
+        lv_obj_set_style_text_color(l, lv_color_hex(0x000000), 0);
+        lv_obj_center(l);
+    }
+
     // Couleurs pures : vérifie l'ordre RGB et les lignes de données (problème signalé en V1.1).
     swatch(scr, 0xFF0000, "Rouge", 40);
     swatch(scr, 0x00FF00, "Vert", 280);
     swatch(scr, 0x0000FF, "Bleu", 520);
     swatch(scr, 0xFFFFFF, "Blanc", 760);
+    for (int i = 0; i < MAX_FINGERS; i++) lv_obj_move_foreground(dots[i]);
+    lv_timer_create(fingers_timeout, 100, NULL);
 }
 
 static void console_init(void)
