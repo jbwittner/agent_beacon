@@ -1,4 +1,6 @@
-# Décisions et points ouverts
+# Décisions de l'ancien système (archive)
+
+> Archive : décisions de beacon-host et du firmware Arduino du rond, supprimés du dépôt au début de la refonte. Les chemins et le code cités se lisent dans le tag `v1.4.0` (`git show v1.4.0:<chemin>`). Les décisions encore valables sont reprises au fil de la refonte dans `docs/decisions.md`, puis ce fichier est supprimé (S29).
 
 Ce fichier garde les choix faits pour Agent Beacon : la règle retenue, la
 raison, et l'endroit du code où elle vit (colonne « Où » ; chemins sous

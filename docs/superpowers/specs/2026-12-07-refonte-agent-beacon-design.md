@@ -112,7 +112,7 @@ Repères `F…` pour le plan. ✅ = v1, ⏳ = plus tard.
 | F44 | Liaison USB série, détection et rebranchement automatiques, un afficheur à la fois | ✅ |
 | F45 | Protocole documenté avec exemples, indépendant de la liaison | ✅ |
 | F46 | Installation macOS en service (LaunchAgent), une instance, vérification des outils, logs plafonnés | ✅ |
-| F47 | Reprise de l'état, de l'historique et de la config de beacon-host à la bascule | ✅ |
+| F47 | Reprise de l'état et de l'historique laissés par beacon-host | ✅ |
 | F48 | Simulateurs des deux écrans, scénarios et captures pour la doc | ✅ |
 | F49 | Wi-Fi / BLE avec appairage, plusieurs afficheurs simultanés | ⏳ |
 | F50 | CI, firmwares en Release, page de flashage GitHub Pages | ⏳ |
@@ -200,7 +200,7 @@ displays/round-s3/     pilotes + mise en page de l'écran rond
 displays/crowpanel-p4/ pilotes + mise en page du 10.1"
 ```
 
-`firmware/` et `host/` sont supprimés une fois la parité atteinte (voir plus bas) ; git garde l'historique. `dev.sh` est réécrit pour la nouvelle arborescence et garde le même esprit (une commande par geste : build, flash, test, sim, captures, install, logs…).
+`firmware/` et `host/` sont supprimés au début du socle ; leur dernier état est le tag `v1.4.0` (référence de la parité, code éprouvé à reprendre). `dev.sh` est réécrit pour la nouvelle arborescence et garde le même esprit (une commande par geste : build, flash, test, sim, captures, install, logs…).
 
 ### Le cœur
 
@@ -326,17 +326,17 @@ Tout est documenté, en français, et tenu à jour dans le même changement que 
 | `docs/decisions.md` | Choix de conception numérotés, avec le pourquoi et où ils vivent dans le code ; points retirés et ouverts |
 | `CLAUDE.md` | Guide pour les agents qui travaillent dans le dépôt, mis à jour avec l'arborescence et les commandes |
 
-Dans le code : commentaire de doc sur chaque paquet Go et chaque type ou fonction exportés, en-tête de chaque module C++. Les essais (spikes) laissent une note de constats dans `docs/essais/`. L'ancienne doc (`docs/protocole.md`, `hote.md`, `ecran.md`…) est remplacée à la bascule, ses décisions encore valables reprises dans le nouveau `decisions.md`.
+Dans le code : commentaire de doc sur chaque paquet Go et chaque type ou fonction exportés, en-tête de chaque module C++. Les essais (spikes) laissent une note de constats dans `docs/essais/`. L'ancienne doc est supprimée avec l'ancien code (lisible dans `v1.4.0`) ; ses décisions, archivées dans `docs/decisions-v1.md`, sont reprises au fil de l'eau dans le nouveau `decisions.md`.
 
 ## Transition
 
-- Jusqu'à la bascule, l'**ancien beacon-host reste seul** à mesurer les quotas et à piloter le rond : jamais deux programmes qui interrogent Anthropic ou GitHub en même temps.
-- Le nouveau serveur tourne à côté sous **un autre nom** (service LaunchAgent, verrou, port de l'interface, dossiers de config et de cache distincts), **sans mesurer les quotas** : agents, CrowPanel et interface seulement.
-- À la bascule (parité atteinte), le nouveau serveur **reprend** l'état de l'ancien (prochaine mesure, attente après 429), ses 35 jours d'historique et sa config, puis l'ancien est désinstallé et son code supprimé.
+- **Pas de cohabitation** : l'ancien système est supprimé du dépôt au début du socle (tag `v1.4.0`) et son service retiré par `./dev.sh install`. Le nouveau serveur prend directement les noms définitifs (`agent-beacon`).
+- Jusqu'à l'étape 7, personne ne mesure les quotas, et le rond (ancien firmware) reste « Déconnecté » jusqu'à son nouveau firmware. Pour retrouver l'ancien comportement en attendant : reconstruire `v1.4.0` dans un `git worktree`, jamais en même temps que le nouveau serveur.
+- À l'étape 7, le nouveau serveur **reprend** ce que beacon-host a laissé dans son cache (prochaine mesure, attente après 429, 35 jours d'historique) : aucune requête en trop, pas de 429 au premier démarrage.
 
-## Parité avant de supprimer l'ancien code
+## Parité avec l'ancien système
 
-L'ancien `firmware/` et `host/` partent quand le nouveau ensemble fait au moins : quotas Claude et Copilot sur le rond (anneaux, seuils, périmé, statuts d'erreur, comptes à rebours), changement de fournisseur par glissement, compteur d'agents, notifications permission/question/terminé/échec avec sons, écran de démarrage avec version, message plein écran de l'hôte, « Déconnecté », historique et graphes dans l'interface, installation en LaunchAgent, vérification de la version de firmware.
+La refonte est terminée quand le nouvel ensemble fait au moins ce que faisait `v1.4.0` : quotas Claude et Copilot sur le rond (anneaux, seuils, périmé, statuts d'erreur, comptes à rebours), changement de fournisseur par glissement, compteur d'agents, notifications permission/question/terminé/échec avec sons, écran de démarrage avec version, message plein écran de l'hôte, « Déconnecté », historique et graphes dans l'interface, installation en LaunchAgent, vérification de la version de firmware.
 
 ## Risques connus
 

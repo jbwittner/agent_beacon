@@ -5,8 +5,8 @@ Suivi de la refonte décrite dans [la conception](docs/superpowers/specs/2026-12
 Règles pour toutes les étapes :
 
 - **Fonctionnalité terminée = code + tests + doc à jour** dans le même changement.
-- Jamais deux programmes qui mesurent les quotas en même temps : l'ancien beacon-host reste seul à le faire jusqu'à la bascule (étape 7).
-- Jamais deux programmes sur le même port série : tant que beacon-host tourne, le nouveau serveur n'ouvre pas le port du rond (ports exclus dans la config, rien écrit avant un `hello` reconnu).
+- L'ancien système (beacon-host, firmware Arduino du rond) est **supprimé du dépôt au début du socle** : son dernier état est le tag `v1.4.0`, référence pour la parité et pour reprendre le code éprouvé (`git show v1.4.0:host/…`). Plus aucune cohabitation à gérer : jusqu'à l'étape 7, personne ne mesure les quotas, et le rond, resté sur l'ancien firmware, affiche « Déconnecté » jusqu'à son nouveau firmware (S26).
+- Rien n'est écrit sur un port série avant un `hello` reconnu, et les ports exclus dans la config ne sont jamais ouverts (d'autres cartes ESP32 peuvent être branchées).
 - Validation au simulateur avant la carte ; captures d'écran pour la doc.
 
 Légende : `[ ]` à faire · `[~]` en cours · `[x]` fait. L'avancement se coche dans les listes des étapes ; le tableau des sessions sert au découpage et ne se coche pas.
@@ -20,7 +20,7 @@ flowchart LR
     E2 --> E5
     E4 --> E5["5 · CrowPanel 10.1"]
     E4 --> E6["6 · Écran rond"]
-    E3 --> E7["7 · Quotas et bascule"]
+    E3 --> E7["7 · Quotas et parité"]
     E5 --> E7
     E6 --> E7
 ```
@@ -35,7 +35,7 @@ Une session = quelques heures de travail (Claude code, l'auteur relit et teste),
 | S2 | 0 | Essai barre des menus Go depuis un LaunchAgent | une icône tourne en service ; note `docs/essais/barre-menus.md` |
 | S3 | 0 | Essai allumage CrowPanel (ESP-IDF 5.4.2, LVGL 9, tactile, USB série : USB natif ou pont, VID/PID relevés) ; choix de l'outil de compilation des firmwares | un écran LVGL réagit au toucher et écrit sur le port série ; note de constats avec le VID/PID et le choix `idf.py` / PlatformIO |
 | S4 | 0 | Essai rond en ESP-IDF (ST7701, CST820, TCA9554, buzzer) | même chose sur le rond ; note de constats ; recalage des sessions firmware |
-| S5 | 1 | Arborescence, `dev.sh`, squelette du serveur : config, verrou, logs plafonnés, version, vérification des outils ; vérification du poste de dev (`./dev.sh doctor` : tout ce qu'il faut pour builder et flasher les afficheurs, sans rien installer ; `./dev.sh devices` : afficheurs branchés) ; tout sous des noms distincts de beacon-host (service LaunchAgent, verrou, port de l'interface, dossiers de config et de cache) | `./dev.sh install` installe le nouveau serveur à côté de beacon-host sans rien partager avec lui ; `./dev.sh doctor` dit ce qui manque et comment l'installer, `docs/poste-de-dev.md` permet de monter un poste de zéro ; `README.md`, `CLAUDE.md`, début de `docs/serveur.md` et `docs/configuration.md` (clés existantes) à jour |
+| S5 | 1 | Suppression de l'ancien système (tag `v1.4.0`), `server/`, `dev.sh` réécrit de zéro, squelette du serveur : config, verrou, logs plafonnés, version, vérification des outils ; vérification du poste de dev (`./dev.sh doctor` : tout ce qu'il faut pour builder et flasher les afficheurs, sans rien installer ; `./dev.sh devices` : afficheurs branchés) ; noms définitifs `agent-beacon` (service, dossiers de config, de cache et de logs) | `./dev.sh install` installe le serveur en service et retire l'ancien beacon-host (plist et binaire ; son cache reste pour l'import de S28) ; `./dev.sh doctor` dit ce qui manque et comment l'installer, `docs/poste-de-dev.md` permet de monter un poste de zéro ; `README.md`, `CLAUDE.md`, début de `docs/serveur.md` et `docs/configuration.md` (clés existantes) à jour |
 | S6 | 1 | Cœur : modèle commun, interface de source, source factice, cycle des demandes (routage, première décision gagne, délai, pause) | les tests font vivre sessions et demandes de bout en bout ; aucune autorisation implicite possible |
 | S7 | 1 | File de notifications et règles d'affichage (niveaux, textes, durées, compteur d'agents), reprises du `view_model` actuel | tests en tableau sur chaque seuil et chaque règle |
 | S8 | 1 | Protocole : `protocol/README.md`, exemples, types Go, construction de l'instantané | les exemples servent de tests ; `docs/architecture.md` écrit |
@@ -49,22 +49,22 @@ Une session = quelques heures de travail (Claude code, l'auteur relit et teste),
 | S16 | 3 | Interface : configuration (formulaires, validation, écriture atomique, à chaud) | changer un réglage depuis la page s'applique sans redémarrer ; `docs/configuration.md` |
 | S17 | 3 | Barre des menus : binaire `beacon-menubar` (cgo) lancé et relancé par le serveur, client de l'API locale à jeton (compteur, état, alerte, Ouvrir / Pause / Quitter) ; serveur sans cgo | l'icône suit les demandes en attente ; Pause bloque les décisions |
 | S18 | 3 | Marge : finitions de l'interface selon les retours | l'auteur valide l'aspect de la page |
-| S19 | 4 | Liaison côté serveur : USB (VID/PID de la config, ports exclus, rien écrit avant un `hello` reconnu), `hello`, instantanés, `decision` / `dismiss`, libérer le port, version de firmware | tests `net.Pipe` / pty : poignée de main, débranchement, carte figée, libération, port exclu jamais ouvert ; le rond tenu par beacon-host n'est pas touché |
+| S19 | 4 | Liaison côté serveur : USB (VID/PID de la config, ports exclus, rien écrit avant un `hello` reconnu), `hello`, instantanés, `decision` / `dismiss`, libérer le port, version de firmware | tests `net.Pipe` / pty : poignée de main, débranchement, carte figée, libération, port exclu jamais ouvert |
 | S20 | 4 | `displays/common/` (C++ testé sur Mac) et outils de dev (scénario, simulateur derrière un pty) | le simulateur branché par pty reçoit les instantanés et renvoie décisions et acquittements |
 | S21 | 5 | CrowPanel : simulateur 1024×600, cartes de session | captures des cartes validées |
 | S22 | 5 | CrowPanel : demandes avec Autoriser / Refuser, quotas (données de test), notifications | captures de chaque état ; décision renvoyée au serveur dans le simulateur |
 | S23 | 5 | CrowPanel : sur la carte (pilotes de l'essai S3, tactile, son, démarrage, « Déconnecté ») | sur la carte, on autorise une vraie commande d'agent ; `docs/afficheurs/crowpanel-p4.md` |
 | S24 | 6 | Rond : simulateur 480×480, quotas, glissement, points de page, badge | captures comparées aux actuelles |
 | S25 | 6 | Rond : notifications en file, appui = suivante, sons, démarrage, message, « Déconnecté » | scénarios rejoués à l'identique de l'ancien rond |
-| S26 | 6 | Rond : sur la carte (pilotes de l'essai S4), **juste avant S28** | le rond fait tout ce qu'il fait aujourd'hui ; `docs/afficheurs/round-s3.md` |
-| S27 | 7 | Quotas branchés (désactivés par défaut), historique, graphes SVG dans l'interface | tests repris au vert ; aucune requête quota tant que c'est désactivé |
-| S28 | 7 | Import depuis beacon-host, bascule, vérification de la parité | premier démarrage après import sans requête en trop ; ancien service désinstallé |
-| S29 | 7 | Suppression de `host/` et `firmware/`, doc finale (ancienne doc remplacée, `decisions.md`, `installation.md`) | un seul programme, doc complète, `CLAUDE.md` à jour |
+| S26 | 6 | Rond : sur la carte (pilotes de l'essai S4) | le rond fait tout ce que faisait `v1.4.0` (quotas en données de test jusqu'à S27) ; `docs/afficheurs/round-s3.md` |
+| S27 | 7 | Quotas branchés (repris de `v1.4.0`), historique, graphes SVG dans l'interface | tests repris au vert ; aucune requête quota tant que c'est désactivé |
+| S28 | 7 | Import de l'état et de l'historique laissés par beacon-host dans le cache, vérification de la parité avec `v1.4.0` | premier démarrage après import sans requête en trop ; la liste de parité est cochée |
+| S29 | 7 | Doc finale (`decisions-v1.md` repris dans `decisions.md` puis supprimé, `installation.md`) | doc complète, `CLAUDE.md` à jour |
 | S30 | — | Marge générale (imprévus des essais, API opencode, firmwares) | — |
 
 S3–S4 peuvent attendre juste avant l'étape 4 si l'on veut d'abord un serveur utilisable avec l'interface seule (S5–S18).
 
-S26 se fait juste avant la bascule (après S27) : une fois flashé avec le nouveau firmware, le rond ne parle plus à beacon-host (pas de compatibilité v5), et le nouveau serveur ne mesure pas les quotas avant S28. Faire S26 plus tôt, c'est un rond sans quotas réels, ou reflasher l'ancien firmware en attendant.
+Depuis la suppression de l'ancien système (S5), le rond n'a plus d'hôte : flasher son nouveau firmware (S26) ne fait rien perdre, il montre des quotas de test jusqu'à S27. Pour retrouver l'ancien comportement en attendant : `git worktree add ../beacon-v1 v1.4.0`, puis son `dev.sh upload` et `dev.sh install`, sans jamais faire tourner les deux serveurs ensemble (ils partagent les dossiers `agent-beacon`).
 
 ## 0 · Essais : lever les risques
 
@@ -78,18 +78,18 @@ Code jetable ; chaque essai laisse une note de constats dans `docs/essais/`.
 
 ## 1 · Socle
 
-- [ ] Nouvelle arborescence `protocol/`, `server/`, `displays/common/`, `displays/round-s3/`, `displays/crowpanel-p4/` ; `dev.sh` réécrit (build, test, sim, captures, flash, install, logs…).
+- [x] Ancien système supprimé du dépôt (tag `v1.4.0`) ; `server/` ; `dev.sh` réécrit de zéro (une commande par geste : build, test, install, logs… ; sim, captures et flash s'y ajoutent avec les afficheurs). `protocol/` et `displays/…` naissent quand ils servent (S8, S20).
 - [ ] **Protocole** v1 spécifié dans `protocol/README.md` : `hello`, instantané, `decision`, `dismiss`, battement, perte de liaison, limites, exemples servant de tests (F45).
 - [ ] **Cœur** : modèle commun (session, demande, décision, quota, notification), interface de source avec capacités et santé (F1–F5).
 - [ ] **Cycle des demandes** : demandes ouvertes, routage des décisions, première décision gagne, délai → sans décision, jamais d'autorisation implicite, pause (F10–F12).
 - [ ] **File de notifications** dans le serveur : priorités, « +N », acquittement (une permission acquittée reste en attente), levée automatique, sortes désactivables, drapeau « nouveau » pour les sons (F15–F20).
 - [ ] **Règles d'affichage** (conclusions) : niveaux de quota, textes français formatés, durées relatives, compteur d'agents par fournisseur, libellés d'origine (F22, F23, F29).
-- [ ] **Configuration** : fichier, valeurs par défaut, exemple complet testé, validation (F39).
-- [ ] **Exploitation** : verrou une instance, logs plafonnés avec rotation, version injectée, vérification des outils au démarrage ; **rien de partagé** avec beacon-host : nom du service LaunchAgent, verrou, port de l'interface, dossiers de config et de cache (F46).
-- [ ] **Poste de dev** : `./dev.sh doctor` vérifie sans rien installer tout ce qu'il faut pour builder et flasher (Go, ESP-IDF 6.1.1 et ses outils pour `esp32s3` et `esp32p4`, `cmake` / `ninja`, environnement Python d'IDF chargeable avec ses certificats, SDL2 pour les simulateurs, `npx` pour les polices, pilote WCH du CrowPanel ; aucune carte branchée nécessaire) ; pour chaque manque, la commande à lancer. `./dev.sh devices` (commande à part) liste les afficheurs branchés : port, VID/PID et modèle probable (le VID/PID seul ne prouve pas le modèle, seul le `hello` le fait), sans ouvrir le port (pas de redémarrage de carte, aucun conflit avec beacon-host). `docs/poste-de-dev.md` : installation pas à pas sur un Mac neuf, versions épinglées, pièges relevés aux essais (Python sans certificats en tête du PATH, `install.sh` par cible, bouton BOOT si une carte ne se flashe plus) ; mis à jour à chaque outil ajouté.
-- [ ] Doc : `README.md`, `docs/poste-de-dev.md`, `docs/architecture.md`, `protocol/README.md`, `docs/serveur.md`, `docs/configuration.md`, `CLAUDE.md` ; `docs/serveur.md` et `docs/configuration.md` commencés dès S5 et complétés à chaque module ou clé ajoutés.
+- [~] **Configuration** : fichier, valeurs par défaut, exemple complet testé, validation (F39).
+- [x] **Exploitation** : verrou une instance, logs plafonnés avec rotation, version injectée, vérification des outils au démarrage ; noms définitifs `agent-beacon` (service LaunchAgent, dossiers de config, de cache et de logs), `./dev.sh install` retire l'ancien service beacon-host et garde son cache pour l'import (F46).
+- [x] **Poste de dev** : `./dev.sh doctor` vérifie sans rien installer tout ce qu'il faut pour builder et flasher (Go, ESP-IDF 6.1.1 et ses outils pour `esp32s3` et `esp32p4`, `cmake` / `ninja`, environnement Python d'IDF chargeable avec ses certificats, SDL2 pour les simulateurs, `npx` pour les polices, pilote WCH du CrowPanel ; aucune carte branchée nécessaire) ; pour chaque manque, la commande à lancer. `./dev.sh devices` (commande à part) liste les afficheurs branchés : port, VID/PID et modèle probable (le VID/PID seul ne prouve pas le modèle, seul le `hello` le fait), sans ouvrir le port (pas de redémarrage de carte, aucun conflit avec un moniteur série ouvert). `docs/poste-de-dev.md` : installation pas à pas sur un Mac neuf, versions épinglées, pièges relevés aux essais (Python sans certificats en tête du PATH, `install.sh` par cible, bouton BOOT si une carte ne se flashe plus) ; mis à jour à chaque outil ajouté.
+- [~] Doc : `README.md`, `docs/poste-de-dev.md`, `docs/architecture.md`, `protocol/README.md`, `docs/serveur.md`, `docs/configuration.md`, `CLAUDE.md` ; `docs/serveur.md` et `docs/configuration.md` commencés dès S5 et complétés à chaque module ou clé ajoutés.
 
-**Terminé quand** : un serveur vide s'installe à côté de beacon-host, une source factice fait vivre sessions, demandes et notifications de bout en bout dans les tests.
+**Terminé quand** : l'ancien système est supprimé, un serveur vide s'installe en service, une source factice fait vivre sessions, demandes et notifications de bout en bout dans les tests.
 
 ## 2 · Sources agents
 
@@ -115,7 +115,7 @@ Code jetable ; chaque essai laisse une note de constats dans `docs/essais/`.
 
 ## 4 · Liaison afficheurs
 
-- [ ] **Transport USB série** : détection (VID/PID réglables, 303A par défaut, celui du CrowPanel relevé à l'essai), ports exclus dans la config (le rond tant que beacon-host le tient), rien écrit avant un `hello` reconnu, rebranchement, un afficheur à la fois, carte figée, libération du port (F44, F41).
+- [ ] **Transport USB série** : détection (VID/PID réglables, 303A par défaut, celui du CrowPanel relevé à l'essai), ports exclus dans la config, rien écrit avant un `hello` reconnu, rebranchement, un afficheur à la fois, carte figée, libération du port (F44, F41).
 - [ ] **Échange** : `hello` (modèle, firmware, capacités), instantané adapté aux capacités, réception `decision` / `dismiss`, écart de version de firmware signalé (F45, F41).
 - [ ] **`displays/common/`** (C++, testé sur Mac) : lecture du protocole, état, comptes à rebours, perte de liaison 30 s.
 - [ ] **Outils de dev** : rejouer un scénario vers un afficheur, simulateur derrière un pty (F48).
@@ -128,7 +128,7 @@ Code jetable ; chaque essai laisse une note de constats dans `docs/essais/`.
 - [ ] Simulateur SDL de la mise en page 1024×600 et scénarios de captures.
 - [ ] Cartes de session simultanées (projet, titre, origine, état, modèle, contexte) (F32).
 - [ ] Demandes en attente avec boutons Autoriser / Refuser bien séparés (F33).
-- [ ] Quotas des deux fournisseurs ensemble (données de test en attendant la bascule) (F34).
+- [ ] Quotas des deux fournisseurs ensemble (données de test jusqu'à l'étape 7) (F34).
 - [ ] Notifications terminé / échec, son, écran de démarrage, « Déconnecté » (F35).
 - [ ] Doc : `docs/afficheurs/crowpanel-p4.md` (matériel, compilation, flashage, chaque état avec captures).
 
@@ -142,20 +142,19 @@ Code jetable ; chaque essai laisse une note de constats dans `docs/essais/`.
 - [ ] Écran de démarrage avec version, « Déconnecté », message plein écran du serveur (F31).
 - [ ] Doc : `docs/afficheurs/round-s3.md`.
 
-Le passage sur la carte (S26) se fait juste avant la bascule : flashé, le rond ne parle plus à beacon-host.
+Le passage sur la carte (S26) peut se faire dès que le simulateur est validé : le rond n'a plus d'hôte depuis S5.
 
 **Terminé quand** : le rond fait tout ce qu'il fait aujourd'hui, piloté par le nouveau serveur (scénarios), captures comparées aux actuelles.
 
-## 7 · Quotas et bascule
+## 7 · Quotas et parité
 
-- [ ] **Sources de quotas** reprises de beacon-host (Claude, Copilot, ordonnanceur, 429, état persistant, statuts d'erreur), **désactivées par défaut** jusqu'à la bascule (F21, F24, F25).
+- [ ] **Sources de quotas** reprises de `v1.4.0` (Claude, Copilot, ordonnanceur, 429, état persistant, statuts d'erreur), réglables par fournisseur dans la config (F21, F24, F25).
 - [ ] **Historique** et graphes SVG générés en Go dans l'interface (F26).
-- [ ] **Import** depuis beacon-host : état des quotas, 35 jours d'historique, config (F47).
-- [ ] **Bascule** : arrêt et désinstallation de beacon-host, activation des quotas dans le nouveau serveur, service sous son nom définitif.
-- [ ] Vérification de la **parité** (liste dans la conception), puis suppression de `host/` et `firmware/`.
-- [ ] Doc : ancienne doc (`docs/protocole.md`, `hote.md`, `ecran.md`, `architecture.md`) remplacée, décisions encore valables reprises dans le nouveau `docs/decisions.md`, `docs/installation.md` final.
+- [ ] **Import** de ce que beacon-host a laissé dans `~/Library/Caches/agent-beacon` : prochaine mesure, attente après 429, 35 jours d'historique ; sa config, s'il en reste une, traduite dans la nouvelle (F47).
+- [ ] Vérification de la **parité** avec `v1.4.0` (liste dans la conception).
+- [ ] Doc : décisions encore valables de `docs/decisions-v1.md` reprises dans le nouveau `docs/decisions.md` (puis l'archive supprimée), `docs/installation.md` final.
 
-**Terminé quand** : un seul programme tourne, aucune requête de quota en trop au premier démarrage, les deux écrans et l'interface couvrent tout ce que faisait l'ancien système.
+**Terminé quand** : aucune requête de quota en trop au premier démarrage après import, les deux écrans et l'interface couvrent tout ce que faisait `v1.4.0`.
 
 ## Plus tard
 
