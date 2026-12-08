@@ -53,6 +53,9 @@ Usage : ./dev.sh <commande> [arguments...]
                      les boutons de la page ; <demande> : identifiant montré par la page
   hooks              affiche le bloc « hooks » de settings.json qui branche Claude Code
                      (beacon-hook du service s'il est installé), pour un essai
+  e2e [-run motif]   tests de bout en bout avec le vrai Claude Code (haiku) piloté dans un
+                     terminal virtuel, contre un serveur de test à part ; demande un Claude
+                     connecté, quelques minutes, un peu de tokens (docs/sources.md)
   doctor             vérifie le poste de dev (outils pour compiler et flasher), n'installe rien
   version            version du dépôt (celle injectée dans le serveur)
 
@@ -420,6 +423,7 @@ case "$cmd" in
   check)   build_server; "$SERVER_BIN" check "$@" ;;
   devices) build_server; "$SERVER_BIN" devices ;;
   decide)  build_server; "$SERVER_BIN" decide "$@" ;;
+  e2e)     build_server; (cd server && go vet -tags e2e ./e2e/ && BEACON_E2E_BUILD="$PWD/../$BUILD" go test -tags e2e -count=1 -v -timeout 20m ./e2e/ "$@") ;;
   hooks)   if [ -x "$SERVICE_BIN" ]; then "$SERVICE_BIN" hooks "$@"; else build_server; "$SERVER_BIN" hooks "$@"; fi ;;
   doctor)  doctor ;;
   version) repo_version ;;

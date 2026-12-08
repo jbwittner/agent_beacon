@@ -86,6 +86,9 @@ type session struct {
 type pending struct {
 	req   core.Request
 	reply chan reply // une seule réponse, posée verrou pris
+	// tool, input : outil et arguments (JSON canonique), pour reconnaître
+	// son PostToolUse quand on a répondu dans le dialogue de Claude.
+	tool, input string
 }
 
 // reply : ce que le hook doit recopier (vide : sans décision) ; done, s'il
@@ -95,7 +98,7 @@ type reply struct {
 	done chan error
 	// closeInCore : la demande est encore dans le cœur, à retirer.
 	closeInCore bool
-	after       core.State // état de la session ensuite
+	after       core.State // état de la session ensuite ; vide : inchangé
 }
 
 func (s *Source) logf(format string, args ...any) {
@@ -127,14 +130,20 @@ func (s *Source) Run(ctx context.Context, sink core.Sink) error {
 	}
 	for id, p := range s.pending {
 		if err := sink.Request(p.req); err != nil {
-			s.logf("claude-code : demande %s non republiée : %v", id, err)
+			s.logf("claude-code : demande %s non republiée, rendue sans décision : %v", id, err)
+			select {
+			case p.reply <- reply{}:
+			default:
+			}
 		}
 	}
 	s.mu.Unlock()
 
 	<-ctx.Done()
 	s.mu.Lock()
-	s.sink = nil
+	if s.sink == sink { // pas un lancement plus récent
+		s.sink = nil
+	}
 	s.mu.Unlock()
 	return nil
 }
@@ -171,7 +180,15 @@ func (s *Source) Decide(ctx context.Context, id string, answer core.Answer, mess
 	case err := <-done:
 		return err
 	case <-ctx.Done():
+	}
+	// Abandon : la décision est reprise si le hook ne l'a pas encore prise
+	// (rien n'est décidé), sinon elle part : on attend son écriture, pour ne
+	// jamais dire « échec » d'une décision que Claude applique.
+	select {
+	case <-p.reply:
 		return ctx.Err()
+	default:
+		return <-done
 	}
 }
 
@@ -259,7 +276,7 @@ func (s *Source) event(ev event, entry string) {
 	defer s.mu.Unlock()
 	s.init()
 	if ev.Name == "SessionEnd" {
-		s.closeQuestions(ev.SessionID)
+		s.answered(ev, func(*pending) bool { return true })
 		if _, ok := s.sessions[ev.SessionID]; ok {
 			delete(s.sessions, ev.SessionID)
 			if s.sink != nil {
@@ -283,9 +300,24 @@ func (s *Source) event(ev event, entry string) {
 			x.base = core.Done
 		}
 	}
+	// Demandes répondues dans Claude (son dialogue, le terminal, Desktop) :
+	// Claude ne coupe pas toujours le hook qui attend, on le déduit de
+	// l'activité qui suit. Les événements asynchrones peuvent arriver dans le
+	// désordre (PreToolUse d'un outil après sa PermissionRequest) : seuls
+	// comptent l'exécution du même appel et la fin du tour.
 	switch ev.Name {
-	case "UserPromptSubmit", "PreToolUse", "PostToolUse", "Stop", "StopFailure":
-		s.closeQuestions(ev.SessionID) // une question ou un plan a eu sa réponse
+	case "UserPromptSubmit", "Stop", "StopFailure":
+		// Tour fini ou nouveau message : plus rien n'attend dans cette session
+		// (un refus dans le dialogue ne laisse pas d'autre trace).
+		s.answered(ev, func(*pending) bool { return true })
+	case "PostToolUse", "PostToolUseFailure":
+		// L'appel a tourné : permission accordée (même outil, mêmes
+		// arguments), question ou plan répondu (même outil : Claude ajoute les
+		// réponses aux arguments).
+		input := canonical(ev.ToolInput)
+		s.answered(ev, func(p *pending) bool {
+			return p.tool == ev.ToolName && (p.input == input || p.req.Kind == core.Question)
+		})
 	}
 	s.publish(x)
 }
@@ -361,17 +393,36 @@ func (s *Source) publish(x *session) {
 	}
 }
 
-// closeQuestions rend la main aux questions et plans ouverts de la session.
+// answered retire les demandes de la session que match désigne, répondues
+// dans Claude : retirées du cœur tout de suite, et le hook qui attend encore
+// reçoit une réponse vide (sans effet, Claude a déjà appliqué la réponse).
 // Verrou pris.
-func (s *Source) closeQuestions(sessionID string) {
-	for _, p := range s.pending {
-		if p.req.SessionID == sessionID && p.req.Kind == core.Question {
-			select {
-			case p.reply <- reply{closeInCore: true, after: core.Running}:
-			default:
-			}
+func (s *Source) answered(ev event, match func(*pending) bool) {
+	for id, p := range s.pending {
+		if p.req.SessionID != ev.SessionID || !match(p) {
+			continue
+		}
+		select {
+		case p.reply <- reply{}:
+		default:
+			continue // une réponse est déjà en route (décision, délai)
+		}
+		delete(s.pending, id)
+		s.logf("claude-code : demande %s : répondue dans Claude (%s)", id, ev.Name)
+		if s.sink != nil {
+			s.sink.RequestClosed(id)
 		}
 	}
+}
+
+// canonical : raw réécrit en JSON compact, clés triées ; illisible : tel quel.
+func canonical(raw json.RawMessage) string {
+	var v any
+	if json.Unmarshal(raw, &v) != nil {
+		return string(raw)
+	}
+	out, _ := json.Marshal(v)
+	return string(out)
 }
 
 // permission garde la requête ouverte jusqu'à sa réponse.
@@ -390,6 +441,8 @@ func (s *Source) permission(ctx context.Context, w http.ResponseWriter, ev event
 	p := &pending{
 		req:   core.Request{ID: id, SessionID: x.ID, Kind: kind, Text: text, Description: desc},
 		reply: make(chan reply, 1),
+		tool:  ev.ToolName,
+		input: canonical(ev.ToolInput),
 	}
 	s.pending[id] = p
 	s.publish(x)
@@ -413,6 +466,7 @@ func (s *Source) permission(ctx context.Context, w http.ResponseWriter, ev event
 	case rep = <-p.reply:
 	case <-ctx.Done():
 		rep = reply{closeInCore: true, after: core.Running} // hook tué : répondue ailleurs
+		s.logf("claude-code : demande %s : hook coupé par Claude", id)
 	}
 
 	var werr error

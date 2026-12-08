@@ -30,12 +30,14 @@ import (
 	"github.com/jbwittner/agent_beacon/server/internal/sources/claude"
 )
 
-// Délais d'attente du serveur.
-const (
+// Délais d'attente du serveur (variables pour les tests).
+var (
 	eventTimeout      = 3 * time.Second
 	permissionTimeout = 15 * time.Minute // garde-fou : Claude et le serveur rendent la main bien avant
-	maxReply          = 1 << 20
 )
+
+// maxReply : taille maximale de la réponse recopiée.
+const maxReply = 1 << 20
 
 func main() {
 	path := ""
@@ -84,8 +86,26 @@ func run(in io.Reader, out io.Writer, env func(string) string, accessPath string
 		return
 	}
 	reply, err := io.ReadAll(io.LimitReader(resp.Body, maxReply+1))
-	if err != nil || len(reply) > maxReply || len(bytes.TrimSpace(reply)) == 0 || !json.Valid(reply) {
+	if err != nil || len(reply) > maxReply || ev.Name != "PermissionRequest" || !isDecision(reply) {
 		return // réponse vide (aucune décision), coupée ou douteuse : rien
 	}
 	out.Write(reply)
+}
+
+// isDecision : reply est une décision de PermissionRequest, la seule réponse
+// recopiée : un acces.json resté après un plantage pourrait désigner
+// un autre programme local, qui ne doit pas pouvoir piloter Claude.
+func isDecision(reply []byte) bool {
+	var r struct {
+		Out struct {
+			Event    string `json:"hookEventName"`
+			Decision struct {
+				Behavior string `json:"behavior"`
+			} `json:"decision"`
+		} `json:"hookSpecificOutput"`
+	}
+	if json.Unmarshal(reply, &r) != nil || r.Out.Event != "PermissionRequest" {
+		return false
+	}
+	return r.Out.Decision.Behavior == "allow" || r.Out.Decision.Behavior == "deny"
 }

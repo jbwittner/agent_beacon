@@ -121,3 +121,28 @@ func TestValid(t *testing.T) {
 		t.Error("sans « Bearer » accepté")
 	}
 }
+
+func TestReadRefusesSymlink(t *testing.T) {
+	dir := t.TempDir()
+	real := filepath.Join(dir, "vrai.json")
+	if err := Write(real, Access{URL: "http://127.0.0.1:7342/", Token: token(t)}); err != nil {
+		t.Fatal(err)
+	}
+	link := filepath.Join(dir, FileName)
+	os.Symlink(real, link)
+	if _, err := Read(link); err == nil {
+		t.Error("lien symbolique accepté")
+	}
+}
+
+func TestWriteTightensExistingDir(t *testing.T) {
+	dir := filepath.Join(t.TempDir(), "cache")
+	os.Mkdir(dir, 0o755)
+	if err := Write(filepath.Join(dir, FileName), Access{URL: "http://127.0.0.1:7342/", Token: token(t)}); err != nil {
+		t.Fatal(err)
+	}
+	info, _ := os.Stat(dir)
+	if info.Mode().Perm() != 0o700 {
+		t.Errorf("dossier existant : %v, attendu 0700", info.Mode().Perm())
+	}
+}

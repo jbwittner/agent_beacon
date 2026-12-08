@@ -52,6 +52,9 @@ func Write(path string, a Access) error {
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		return err
 	}
+	if err := os.Chmod(dir, 0o700); err != nil { // dossier déjà là, peut-être plus ouvert
+		return err
+	}
 	data, err := json.Marshal(a)
 	if err != nil {
 		return err
@@ -75,12 +78,18 @@ func Write(path string, a Access) error {
 	return os.Rename(tmp.Name(), path)
 }
 
-// Read lit path. Fichier lisible par d'autres que l'utilisateur : refusé
-// (le jeton ne vaut plus rien s'il a pu fuir).
+// Read lit path. Refusé : lien symbolique, fichier d'un autre utilisateur,
+// ou lisible par d'autres (le jeton ne vaut plus rien s'il a pu fuir).
 func Read(path string) (Access, error) {
-	info, err := os.Stat(path)
+	info, err := os.Lstat(path)
 	if err != nil {
 		return Access{}, err
+	}
+	if !info.Mode().IsRegular() {
+		return Access{}, fmt.Errorf("%s : pas un fichier ordinaire", path)
+	}
+	if !ownedByMe(info) {
+		return Access{}, fmt.Errorf("%s : n'appartient pas à l'utilisateur", path)
 	}
 	if info.Mode().Perm()&0o077 != 0 {
 		return Access{}, fmt.Errorf("%s : droits %v trop ouverts (0600 attendu)", path, info.Mode().Perm())

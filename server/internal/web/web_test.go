@@ -2,6 +2,7 @@ package web
 
 import (
 	"bufio"
+	"bytes"
 	"context"
 	"crypto/sha256"
 	"encoding/json"
@@ -18,6 +19,7 @@ import (
 
 	"github.com/jbwittner/agent_beacon/server/internal/core"
 	"github.com/jbwittner/agent_beacon/server/internal/ressources"
+	"github.com/jbwittner/agent_beacon/server/internal/sources/claude"
 	"github.com/jbwittner/agent_beacon/server/internal/sources/fake"
 )
 
@@ -698,5 +700,92 @@ func TestPageShowsRequestID(t *testing.T) {
 	sink.Request(core.Request{ID: "r7", SessionID: "s1", Kind: core.Permission, Text: "ls"})
 	if body := get(t, s, "GET", "127.0.0.1:7342", "/").Body.String(); !strings.Contains(body, "<code>essai/r7</code>") {
 		t.Error("identifiant de la demande absent de la page")
+	}
+}
+
+// Avec la vraie source Claude derrière le jeton, sur un vrai port : une
+// permission attend en long, une décision par /api/decision lui parvient, et
+// l'arrêt du serveur rend la main au hook en attente sans décision, vite.
+func TestClaudeHookThroughServer(t *testing.T) {
+	src := &claude.Source{}
+	c := core.New(core.Options{Timeout: time.Minute})
+	c.Add(src)
+	ctx, cancel := context.WithCancel(context.Background())
+	coreDone := make(chan struct{})
+	go func() { c.Run(ctx); close(coreDone) }()
+	defer func() { cancel(); <-coreDone }()
+
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	s := &Server{Core: c, Port: ln.Addr().(*net.TCPAddr).Port, Token: testToken, Claude: src}
+	srvCtx, stop := context.WithCancel(context.Background())
+	served := make(chan error, 1)
+	go func() { served <- s.Serve(srvCtx, ln) }()
+
+	hook := func(event string) chan string {
+		out := make(chan string, 1)
+		go func() {
+			req, _ := http.NewRequest("POST", s.URL()+"hook/claude", strings.NewReader(event))
+			req.Header.Set("Content-Type", "application/json")
+			req.Header.Set("Authorization", "Bearer "+testToken)
+			resp, err := http.DefaultClient.Do(req)
+			if err != nil {
+				out <- "erreur : " + err.Error()
+				return
+			}
+			body, _ := io.ReadAll(resp.Body)
+			resp.Body.Close()
+			out <- string(body)
+		}()
+		return out
+	}
+	waitReq := func() core.Request {
+		deadline := time.Now().Add(3 * time.Second)
+		for {
+			if s := c.Snapshot(); len(s.Requests) == 1 {
+				return s.Requests[0]
+			}
+			if time.Now().After(deadline) {
+				t.Fatal("demande jamais vue")
+			}
+			time.Sleep(2 * time.Millisecond)
+		}
+	}
+	const perm = `{"hook_event_name":"PermissionRequest","session_id":"s1","cwd":"/p","tool_name":"Bash","tool_input":{"command":"ls"}}`
+
+	out := hook(perm)
+	q := waitReq()
+	body, _ := json.Marshal(map[string]string{"request_id": q.ID, "answer": "allow_once"})
+	req, _ := http.NewRequest("POST", s.URL()+"api/decision", bytes.NewReader(body))
+	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("Authorization", "Bearer "+testToken)
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil || resp.StatusCode != http.StatusOK {
+		t.Fatalf("décision : %v %v", resp, err)
+	}
+	resp.Body.Close()
+	if got := <-out; !strings.Contains(got, `"behavior":"allow"`) {
+		t.Fatalf("hook : %q", got)
+	}
+
+	out = hook(perm)
+	waitReq()
+	start := time.Now()
+	stop()
+	select {
+	case err := <-served:
+		if err != nil {
+			t.Errorf("Serve : %v", err)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("Serve ne s'arrête pas avec un hook en attente")
+	}
+	if d := time.Since(start); d > 3*time.Second {
+		t.Errorf("arrêt en %v", d)
+	}
+	if got := <-out; strings.Contains(got, "behavior") {
+		t.Errorf("hook à l'arrêt : %q, attendu sans décision", got)
 	}
 }

@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/jbwittner/agent_beacon/server/internal/access"
 )
@@ -98,5 +99,79 @@ func TestEntrypointOmittedWhenAbsent(t *testing.T) {
 	run(strings.NewReader(`{"hook_event_name":"Stop","session_id":"s1"}`), io.Discard, env(nil), path, http.DefaultClient)
 	if _, ok := got.Header["X-Beacon-Entrypoint"]; ok {
 		t.Error("en-tête d'origine envoyé vide")
+	}
+}
+
+// Seule une décision de PermissionRequest est recopiée : un autre programme
+// qui répondrait à la place du serveur ne pilote pas Claude.
+func TestOnlyPermissionDecisionsCopied(t *testing.T) {
+	allow := `{"hookSpecificOutput":{"hookEventName":"PermissionRequest","decision":{"behavior":"allow"}}}`
+	for name, c := range map[string]struct {
+		event, reply string
+		copied       bool
+	}{
+		"autorisation":                    {permission, allow, true},
+		"refus":                           {permission, `{"hookSpecificOutput":{"hookEventName":"PermissionRequest","decision":{"behavior":"deny","message":"non"}}}`, true},
+		"décision sur un autre événement": {`{"hook_event_name":"PreToolUse","session_id":"s1"}`, allow, false},
+		"sortie d'un autre hook":          {permission, `{"hookSpecificOutput":{"hookEventName":"PreToolUse","permissionDecision":"allow"}}`, false},
+		"comportement inconnu":            {permission, `{"hookSpecificOutput":{"hookEventName":"PermissionRequest","decision":{"behavior":"ask"}}}`, false},
+		"contexte ajouté":                 {`{"hook_event_name":"UserPromptSubmit","session_id":"s1"}`, `{"hookSpecificOutput":{"hookEventName":"UserPromptSubmit","additionalContext":"x"}}`, false},
+	} {
+		path, _, _ := server(t, 200, c.reply)
+		var out bytes.Buffer
+		run(strings.NewReader(c.event), &out, env(nil), path, http.DefaultClient)
+		if got := out.Len() > 0; got != c.copied {
+			t.Errorf("%s : recopié %v, attendu %v (%q)", name, got, c.copied, out.String())
+		}
+	}
+}
+
+// Serveur lent : un événement d'état rend la main au bout de eventTimeout,
+// une permission attend au-delà.
+func TestTimeouts(t *testing.T) {
+	old := eventTimeout
+	eventTimeout = 100 * time.Millisecond
+	defer func() { eventTimeout = old }()
+	allow := `{"hookSpecificOutput":{"hookEventName":"PermissionRequest","decision":{"behavior":"allow"}}}`
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		time.Sleep(400 * time.Millisecond)
+		io.WriteString(w, allow)
+	}))
+	defer srv.Close()
+	path := filepath.Join(t.TempDir(), access.FileName)
+	access.Write(path, access.Access{URL: srv.URL + "/", Token: tok})
+
+	start := time.Now()
+	run(strings.NewReader(`{"hook_event_name":"Stop","session_id":"s1"}`), io.Discard, env(nil), path, http.DefaultClient)
+	if d := time.Since(start); d > 300*time.Millisecond {
+		t.Errorf("événement d'état : %v, attendu ~100 ms", d)
+	}
+	var out bytes.Buffer
+	run(strings.NewReader(permission), &out, env(nil), path, http.DefaultClient)
+	if out.String() != allow {
+		t.Errorf("permission coupée au délai des événements : %q", out.String())
+	}
+}
+
+func TestLimits(t *testing.T) {
+	path, got, _ := server(t, 200, "")
+	// Entrée trop grosse : rien n'est envoyé.
+	huge := `{"hook_event_name":"Stop","session_id":"s1","x":"` + strings.Repeat("a", 16<<20) + `"}`
+	run(strings.NewReader(huge), io.Discard, env(nil), path, http.DefaultClient)
+	if got.Method != "" {
+		t.Error("entrée trop grosse envoyée")
+	}
+	// Origine trop longue : en-tête omis.
+	run(strings.NewReader(permission), io.Discard, env(map[string]string{"CLAUDE_CODE_ENTRYPOINT": strings.Repeat("x", 65)}), path, http.DefaultClient)
+	if _, ok := got.Header["X-Beacon-Entrypoint"]; ok {
+		t.Error("origine de plus de 64 caractères envoyée")
+	}
+	// Réponse trop grosse : rien.
+	big := `{"hookSpecificOutput":{"hookEventName":"PermissionRequest","decision":{"behavior":"allow","message":"` + strings.Repeat("a", 1<<20) + `"}}}`
+	path2, _, _ := server(t, 200, big)
+	var out bytes.Buffer
+	run(strings.NewReader(permission), &out, env(nil), path2, http.DefaultClient)
+	if out.Len() != 0 {
+		t.Error("réponse de plus de 1 Mio recopiée")
 	}
 }

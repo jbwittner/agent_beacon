@@ -35,7 +35,7 @@ flowchart TD
 
 ## Fichiers
 
-Tous les dossiers portent le nom `agent-beacon` (module `paths`).
+Tous les dossiers portent le nom `agent-beacon` (module `paths`). La variable `AGENT_BEACON_HOME` (chemin absolu) les remplace par `<home>/config`, `<home>/cache` et `<home>/logs` : c'est ainsi que `./dev.sh e2e` fait tourner un serveur de test à côté du service, sans rien partager (verrou, fichier d'accès, journal).
 
 | Quoi | macOS | Ailleurs |
 | --- | --- | --- |
@@ -51,13 +51,15 @@ L'ancien beacon-host (tag `v1.4.0`) utilisait les mêmes dossiers. Ce qu'il a la
 | --- | --- |
 | `cmd/agent-beacon` | Point d'entrée : sous-commandes, ordre du démarrage, arrêt sur signal. |
 | `cmd/beacon-hook` | Hook `command` de Claude Code : relaie l'événement au serveur, recopie sa réponse, silencieux sans serveur ([docs/sources.md](sources.md#beacon-hook)). |
+| `e2e` | Tests de bout en bout avec le vrai Claude Code piloté dans un terminal virtuel (étiquette `e2e`, `./dev.sh e2e`, [docs/sources.md](sources.md#tests-de-bout-en-bout-devsh-e2e)). |
 | `internal/access` | Jeton local et fichier d'accès `acces.json` (écriture atomique 0600, lecture refusée si trop ouvert, vérification du jeton en temps constant). |
-| `internal/paths` | Dossiers de configuration, de cache et de logs. |
+| `internal/paths` | Dossiers de configuration, de cache et de logs.  `AGENT_BEACON_HOME` (chemin absolu) les regroupe dans `<home>/config`, `cache` et `logs` : serveur de test à côté du service. |
 | `internal/config` | Lecture et validation de `config.json` ([docs/configuration.md](configuration.md)). |
 | `internal/single` | Verrou : un seul serveur par utilisateur. |
 | `internal/logfile` | Journal plafonné avec rotation. |
 | `internal/presence` | Vérification des outils au démarrage. |
 | `internal/usb` | Liste des ports série USB et de leur VID/PID, sans les ouvrir. |
+| `internal/pty` | Terminal virtuel en Go pur (`/dev/ptmx`, macOS et Linux), pour piloter Claude Code dans les tests de bout en bout. |
 | `internal/core` | Cœur : modèle commun (session, demande, décision), interface des sources, cycle des demandes. |
 | `internal/sources/fake` | Source factice, pilotée par les tests du cœur. |
 | `internal/sources/demo` | Source de démonstration (`-demo`) : scénario inventé joué en boucle. |

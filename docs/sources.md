@@ -30,9 +30,9 @@ sequenceDiagram
         else délai du serveur (requests.timeout_s)
             S-->>H: 200 vide
             Note over C: le dialogue normal reste seul juge
-        else répondue dans le terminal ou Desktop
-            C--xH: hook tué
-            Note over S: connexion coupée : demande retirée
+        else répondue dans le dialogue de Claude
+            C->>H: PostToolUse, Stop, UserPromptSubmit… (autres hooks)
+            Note over S: demande retirée ; le hook qui attend reçoit une réponse vide
         end
     end
 ```
@@ -57,7 +57,7 @@ sequenceDiagram
 | `SessionEnd` | session fermée, ses demandes retirées |
 | autres (`SubagentStop`…) | session créée si inconnue, état inchangé |
 
-Une session inconnue qui envoie un événement est créée (sessions ouvertes avant le serveur). Projet : dernier dossier de `cwd`. Titre, branche, contexte et origine exacte viendront du transcript (S9) ; les sessions fermées sans `SessionEnd` (Claude tué) restent affichées jusqu'à l'amorçage par `~/.claude/sessions/<pid>.json` (S9).
+Certains de ces événements retirent aussi les demandes répondues dans Claude (voir plus bas). Une session inconnue qui envoie un événement est créée (sessions ouvertes avant le serveur). Projet : dernier dossier de `cwd`. Titre, branche, contexte et origine exacte viendront du transcript (S9) ; les sessions fermées sans `SessionEnd` (Claude tué) restent affichées jusqu'à l'amorçage par `~/.claude/sessions/<pid>.json` (S9).
 
 ### Demandes
 
@@ -73,9 +73,9 @@ Une session inconnue qui envoie un événement est créée (sessions ouvertes av
 
 Texte coupé à 2 000 caractères. Identifiants des demandes : `claude-code/r1`, `claude-code/r2`… (un compteur par lancement du serveur).
 
-- **Permission** : seules les permissions d'outils sont décidables, en `allow_once` ou `deny` (jamais « toujours autoriser »). Réponse au hook : `{"hookSpecificOutput":{"hookEventName":"PermissionRequest","decision":{"behavior":"allow"}}}`, ou `"behavior":"deny","message":"…"` (message par défaut : « Refusé depuis Agent Beacon. ») ; Claude cite le message à l'agent. La première décision gagne ; une décision qui arrive quand le hook n'attend plus échoue (« le hook n'attend plus ») et la demande disparaît.
-- **Question et plan** : montrés, jamais décidés (pas de réponses possibles) ; Claude ne coupe pas leur hook quand on y répond, donc ils sont retirés à l'activité suivante de leur session (`UserPromptSubmit`, `PreToolUse`, `PostToolUse`, `Stop`, `StopFailure`, `SessionEnd`), avec une réponse vide au hook.
-- **Répondue ailleurs** : Claude tue le hook ; la connexion coupée retire la demande.
+- **Permission** : seules les permissions d'outils sont décidables, en `allow_once` ou `deny` (jamais « toujours autoriser »). Réponse au hook : `{"hookSpecificOutput":{"hookEventName":"PermissionRequest","decision":{"behavior":"allow"}}}`, ou `"behavior":"deny","message":"…"` (message par défaut : « Refusé depuis Agent Beacon. ») ; Claude cite le message à l'agent. La première décision gagne ; une décision qui arrive quand le hook n'attend plus échoue (« le hook n'attend plus ») et la demande disparaît. Une décision abandonnée en route (client parti, délai de 30 s) est soit reprise avant que le hook la prenne (rien n'est décidé, la demande reste décidable), soit écrite et réussie : jamais « en échec » pour le serveur et appliquée par Claude.
+- **Question et plan** : montrés, jamais décidés (pas de réponses possibles) ; Claude ne coupe pas leur hook quand on y répond, donc ils sont retirés par les mêmes règles que les permissions répondues dans Claude (ci-dessous) : `PostToolUse` du même outil (Claude ajoute les réponses aux arguments, qui ne sont donc plus les mêmes), fin du tour, nouveau message, fin de session ; un plan refusé avec un commentaire n'a que le `Stop` final. Réponse vide au hook.
+- **Répondue dans Claude** (dialogue du terminal ou de Desktop) : Claude applique la réponse mais **ne tue pas toujours le hook** qui attend (constaté en S8 et par `./dev.sh e2e`, Claude Code 2.1.323 en terminal : il coupe le hook sur un refus — Échap —, pas sur une autorisation ; l'essai S1 concluait qu'il le coupe toujours). La demande est donc retirée à l'activité qui suit, avec deux règles seulement : `PostToolUse` ou `PostToolUseFailure` **du même appel** (même outil, mêmes arguments en JSON canonique, `rtk` compris puisque la demande montre déjà la commande réécrite) quand elle a été accordée ; `UserPromptSubmit`, `Stop` ou `StopFailure` (nouveau message, tour fini) dans tous les cas, refus compris. Rien d'autre : les hooks asynchrones arrivent parfois dans le désordre (le `PreToolUse` d'un appel après sa `PermissionRequest`), un autre outil peut tourner en parallèle, et `idle_prompt` pourrait arriver pendant qu'un dialogue reste ouvert (non vérifié) ; aucun ne retire une demande. Limites : une permission accordée pour une commande longue (`make` de 10 min) reste affichée jusqu'à son `PostToolUse` ; refusée dans le dialogue, jusqu'au message suivant (ou au délai du serveur). Une décision envoyée entre-temps est transmise sans effet, Claude ayant déjà sa réponse. Le hook reçoit alors une réponse vide, sans effet. Si Claude coupe le hook, la connexion coupée retire aussi la demande. Une décision envoyée après coup est refusée (demande inconnue).
 - **Délai** : à `requests.timeout_s` (5 min par défaut), le cœur retire la demande et le hook reçoit une réponse vide ; la session reste `waiting` (le dialogue de Claude attend encore). Le hook est déclaré avec un délai plus long d'une minute (plafonné à 600 s), pour que ce soit toujours le serveur qui rende la main.
 - Source arrêtée ou relancée : le hook rend la main sans décision ; au lancement suivant, la source republie ses sessions et demandes encore ouvertes.
 
@@ -104,3 +104,28 @@ mkdir -p ~/essai-beacon/.claude && ./dev.sh hooks > ~/essai-beacon/.claude/setti
 `/hooks` dans Claude montre les hooks chargés et leur source. Si le service est désinstallé, retirer ce `settings.json` d'essai : Claude ne trouverait plus `beacon-hook`.
 
 Essai du 8 décembre (Claude Code 2.1.323, `claude -p --model haiku` dans un projet d'essai) : la permission `touch /tmp/…` apparaît sur la page en ~2 s, `decide … allow` → la commande s'exécute et Claude répond « OK » ; `decide -m … deny` → Claude recopie le message de refus mot pour mot ; une seconde décision sur la même demande est refusée.
+
+### Tests de bout en bout (`./dev.sh e2e`)
+
+Les tests unitaires de la source rejouent des suites d'événements écrites à la main : ils ne disent pas ce que fait **vraiment** Claude Code (l'essai S1 supposait que Claude tue le hook quand on répond dans son dialogue ; c'était faux en terminal). `./dev.sh e2e` lance le vrai Claude Code et le pilote comme au clavier :
+
+```bash
+./dev.sh e2e
+```
+
+- Un **serveur de test** tourne à part : dossiers dans `.build/e2e/<date>/home` (variable `AGENT_BEACON_HOME`, voir [docs/serveur.md](serveur.md#fichiers)), port libre, délai des demandes de 10 s, sans icône. Le service n'est pas touché ; `beacon-hook`, qui hérite de la variable par Claude, joint ce serveur-là.
+- Un **projet d'essai** fixe (`.build/e2e/projet`, pour que la confiance du dossier reste acquise) déclare `beacon-hook` dans son `.claude/settings.json` et dit à l'agent, dans son `CLAUDE.md`, de lancer les commandes telles quelles.
+- Un vrai **`claude --model haiku --permission-mode default`** interactif tourne dans un terminal virtuel (paquet `internal/pty`, Go pur). Le test tape les messages et les réponses aux dialogues (Entrée pour « Yes », Échap pour non), au moment où le serveur montre la demande ; il vérifie l'état du serveur (`/api/etat`), le disque (fichier créé ou non) et l'écran de Claude.
+
+| Cas | Ce qui est vérifié |
+| --- | --- |
+| session | outil `claude-code`, origine Terminal, projet, fournisseur |
+| autorisée par le serveur | demande (texte, décidable, session `waiting`), `/api/decision` allow → commande lancée, tour fini, seconde décision 404 |
+| refusée par le serveur | deny avec message → commande non lancée, message affiché par Claude |
+| autorisée dans le dialogue | Entrée → demande retirée par `PostToolUse` (lu dans le journal du serveur de test), commande lancée |
+| refusée dans le dialogue | Échap → commande non lancée ; demande retirée (Claude coupe le hook, sinon au message suivant ; la raison est notée) ; décision tardive 404 |
+| délai du serveur | demande retirée à 10 s sans décision, session `waiting`, **aucune autorisation implicite** |
+| question | `AskUserQuestion` : sorte question, décision refusée (409), retirée par son `PostToolUse` après la réponse au clavier |
+| serveur arrêté | dialogue normal seul juge, aucun message d'erreur de hook dans Claude |
+
+Il faut un Claude Code connecté ; un passage dure environ une minute et consomme un peu de tokens (haiku). Jamais lancé par `./dev.sh test`. L'écran de Claude (`ecran.txt`) et le journal du serveur de test restent dans `.build/e2e/<date>/` ; le chemin est affiché à la fin. À relancer après chaque mise à jour de Claude Code et chaque changement de la source. Desktop ne se pilote pas ainsi : il reste à essayer à la main.
