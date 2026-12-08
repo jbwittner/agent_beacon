@@ -132,14 +132,16 @@ Il faut un Claude Code connecté ; un passage dure environ une minute et consomm
 
 #### En CI (GitHub Actions)
 
-| Workflow | Quand | Ce qu'il fait |
+Un seul workflow, [`ci`](../.github/workflows/ci.yml), un seul job, deux étapes de test :
+
+| Étape | Quand | Ce qu'elle fait |
 | --- | --- | --- |
-| [`tests`](../.github/workflows/tests.yml) | chaque push sur `main`, chaque pull request | `go vet` et `go test -race` du serveur sous Linux, sans aucun secret (ni Claude ni jeton : les tests unitaires n'en ont pas besoin) ; vérifie aussi que l'e2e compile. L'icône (cgo, AppKit) n'est pas testée en CI pour l'instant : il faudrait un runner macOS |
-| [`e2e`](../.github/workflows/e2e.yml) | **chaque jour** à 5 h 17 UTC, et à la main (onglet Actions, « Run workflow ») | `./dev.sh e2e` sous Linux contre la **dernière version** de Claude Code (`npm install -g @anthropic-ai/claude-code`) : une mise à jour qui change les hooks ou les dialogues se voit le lendemain |
+| 1. Tests unitaires | à chaque passage : push sur `main`, pull request, chaque jour, à la main | `go vet` et `go test -race` du serveur sous Linux, sans aucun secret (ni Claude ni jeton : les tests unitaires n'en ont pas besoin) ; vérifie aussi que l'e2e compile. L'icône (cgo, AppKit) n'est pas testée en CI pour l'instant : il faudrait un runner macOS |
+| 2. Tests de bout en bout | **chaque jour** à 5 h 17 UTC, et à la main (onglet Actions, « Run workflow ») ; pas à chaque push (coût, dépendance au service de Claude) | `./dev.sh e2e` sous Linux contre la **dernière version** de Claude Code (`npm install -g @anthropic-ai/claude-code`) : une mise à jour qui change les hooks ou les dialogues se voit le lendemain |
 
 L'e2e a besoin d'un secret du dépôt (Settings → Secrets and variables → Actions), l'un ou l'autre :
 
 - `CLAUDE_CODE_OAUTH_TOKEN` : jeton de l'abonnement, créé sur le poste par `claude setup-token` ;
 - `ANTHROPIC_API_KEY` : clé d'API, facturée à l'usage (quelques centimes par passage avec haiku).
 
-Le secret n'est donné qu'aux étapes qui en ont besoin (pas à `npm install`). Une machine neuve poserait à Claude les questions du premier lancement (thème, confirmation de la clé d'API) : le workflow écrit les réponses d'avance dans `~/.claude.json` ; la confiance du dossier est acceptée par le test, et un Claude non connecté arrête le test tout de suite avec l'écran. En cas d'échec, l'écran de Claude et le journal du serveur de test sont joints au passage (artefact `e2e-<numéro>`, 14 jours), et GitHub prévient par courriel l'auteur du workflow.
+Le secret n'est donné qu'aux étapes qui en ont besoin (pas à `npm install`). Une machine neuve poserait à Claude les questions du premier lancement (thème, confirmation de la clé d'API, confiance du dossier d'essai et du dépôt, où Claude 2.1.337 propose « No, exit » par défaut parce que le dossier déclare des hooks) : le workflow écrit les réponses d'avance dans `~/.claude.json`, et le test sait encore choisir « Yes » s'il voit le dialogue de confiance, et un Claude non connecté arrête le test tout de suite avec l'écran. En cas d'échec, l'écran de Claude et le journal du serveur de test sont joints au passage (artefact `e2e-<numéro>`, 14 jours), et GitHub prévient par courriel l'auteur du workflow.
