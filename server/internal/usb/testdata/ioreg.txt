@@ -1,0 +1,72 @@
++-o USB JTAG/serial debug unit@00100000  <class IOUSBHostDevice, id 0x10002d455, registered, matched, active, busy 0 (225 ms), retain 31>
+  | {
+  |   "kUSBSerialNumberString" = "AA:BB:CC:DD:EE:01"
+  |   "bDeviceClass" = 239
+  |   "USB Serial Number" = "AA:BB:CC:DD:EE:01"
+  |   "USB Vendor Name" = "Espressif"
+  |   "USB Product Name" = "USB JTAG/serial debug unit"
+  |   "idVendor" = 12346
+  |   "idProduct" = 4097
+  | }
+  |
+  +-o AppleUSBACMData  <class AppleUSBACMData, id 0x10002d462, registered, matched, active, busy 0 (5 ms), retain 7>
+    | {
+    |   "idProduct" = 4097
+    |   "idVendor" = 12346
+    | }
+    |
+    +-o IOSerialBSDClient  <class IOSerialBSDClient, id 0x10002d469, registered, matched, active, busy 0 (2 ms), retain 5>
+          {
+            "IOTTYDevice" = "usbmodem101"
+            "IOCalloutDevice" = "/dev/cu.usbmodem101"
+            "IODialinDevice" = "/dev/tty.usbmodem101"
+          }
+
++-o USB2.0 Hub@02100000  <class IOUSBHostDevice, id 0x10002b142, registered, matched, active, busy 0 (80 ms), retain 37>
+  | {
+  |   "USB Product Name" = "USB2.0 Hub"
+  |   "idVendor" = 1507
+  |   "idProduct" = 1552
+  | }
+  |
+  +-o AppleUSB20HubPort@02120000  <class AppleUSB20HubPort, id 0x10002b148, registered, matched, active, busy 0 (39 ms), retain 15>
+  | | {
+  | |   "port" = 2
+  | | }
+  | |
+  | +-o USB Serial@02120000  <class IOUSBHostDevice, id 0x10002b200, registered, matched, active, busy 0 (12 ms), retain 20>
+  |   | {
+  |   |   "USB Product Name" = "USB Serial"
+  |   |   "idVendor" = 6790
+  |   |   "idProduct" = 29986
+  |   | }
+  |   |
+  |   +-o cn_wch_CH34xVCPDriver  <class IOUserSerial, id 0x10002b210, registered, matched, active, busy 0 (3 ms), retain 8>
+  |     | {
+  |     |   "IOUserClass" = "CH34xVCPDriver"
+  |     | }
+  |     |
+  |     +-o IOSerialBSDClient  <class IOSerialBSDClient, id 0x10002b220, registered, matched, active, busy 0 (1 ms), retain 5>
+  |           {
+  |             "IOCalloutDevice" = "/dev/cu.wchusbserial10"
+  |           }
+  |
+  +-o USB Audio@02130000  <class IOUSBHostDevice, id 0x10002b300, registered, matched, active, busy 0 (9 ms), retain 12>
+      {
+        "USB Product Name" = "USB Audio"
+        "idVendor" = 1008
+        "idProduct" = 1387
+      }
+
++-o USB Serial@02120000  <class IOUSBHostDevice, id 0x10002b200, registered, matched, active, busy 0 (12 ms), retain 20>
+  | {
+  |   "USB Product Name" = "USB Serial"
+  |   "idVendor" = 6790
+  |   "idProduct" = 29986
+  | }
+  |
+  +-o IOSerialBSDClient  <class IOSerialBSDClient, id 0x10002b220, registered, matched, active, busy 0 (1 ms), retain 5>
+        {
+          "IOCalloutDevice" = "/dev/cu.wchusbserial10"
+        }
+

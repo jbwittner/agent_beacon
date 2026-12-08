@@ -1,0 +1,397 @@
+#!/usr/bin/env bash
+# Raccourcis de développement d'Agent Beacon : une commande par geste.
+# Voir docs/serveur.md (serveur, service) et docs/poste-de-dev.md (outils).
+set -euo pipefail
+cd "$(dirname "$0")"
+
+BUILD=.build                       # programmes compilés (ignoré par git)
+SERVER_BIN="$BUILD/agent-beacon"
+
+# Versions épinglées des outils (docs/poste-de-dev.md).
+GO_MIN=1.27
+IDF_VERSION=6.1.1
+IDF_PATH="${IDF_PATH:-$HOME/esp/esp-idf}"
+IDF_TOOLS_PATH="${IDF_TOOLS_PATH:-$HOME/.espressif}"
+
+# Service (LaunchAgent macOS) : ./dev.sh install.
+NAME=agent-beacon
+SERVICE_LABEL=tech.wittner.agent-beacon
+SERVICE_DIR="$HOME/Library/Application Support/$NAME"   # aussi le dossier de config.json
+SERVICE_BIN="$SERVICE_DIR/agent-beacon"
+SERVICE_PLIST="$HOME/Library/LaunchAgents/$SERVICE_LABEL.plist"
+LOG_DIR="$HOME/Library/Logs/$NAME"
+LOG_FILE="$LOG_DIR/agent-beacon.log"    # journal plafonné, écrit par le serveur
+LAUNCHD_LOG="$LOG_DIR/launchd.log"      # sortie brute : plantages seulement
+SERVICE_DOMAIN="gui/$(id -u)"
+
+# Ancien service beacon-host (supprimé du dépôt, tag v1.4.0) : retiré par
+# ./dev.sh install. Son cache (~/Library/Caches/agent-beacon) reste pour
+# l'import des quotas (étape 7).
+OLD_LABEL=tech.wittner.agent-beacon.host
+OLD_PLIST="$HOME/Library/LaunchAgents/$OLD_LABEL.plist"
+OLD_BIN="$SERVICE_DIR/beacon-host"
+
+usage() {
+  cat <<'EOF'
+Usage : ./dev.sh <commande> [arguments...]
+
+  build              compile le serveur (.build/agent-beacon)
+  test               go vet et tests du serveur (arguments en plus : go test, ex. -race)
+  run [options]      compile et lance le serveur au premier plan (Ctrl-C arrête)
+  check [options]    vérifie la configuration (config.json) et les outils suivis
+  devices            liste les afficheurs branchés (port, VID/PID), sans ouvrir leur port
+  doctor             vérifie le poste de dev (outils pour compiler et flasher), n'installe rien
+  version            version du dépôt (celle injectée dans le serveur)
+
+  install            installe le serveur comme service (macOS) : lancé à l'ouverture de
+                     session, relancé s'il plante ; relancer pour mettre à jour.
+                     Retire l'ancien service beacon-host s'il est encore là
+  restart            relance le service (après une modification de config.json, vérifiée avant)
+  status             état du service et dernières lignes du journal
+  logs               suit le journal du service (Ctrl-C pour quitter)
+  uninstall          arrête et retire le service (journal et config.json restent)
+                     install, restart, status, logs, uninstall : macOS seulement
+
+  clean              supprime les fichiers de compilation
+EOF
+}
+
+repo_version() {
+  git describe --tags --always --dirty 2>/dev/null || echo inconnue
+}
+
+need_go() {
+  command -v go >/dev/null || {
+    echo "Go introuvable ($GO_MIN ou plus) : ./dev.sh doctor" >&2
+    exit 1
+  }
+}
+
+build_server() {
+  need_go
+  mkdir -p "$BUILD"
+  (cd server && go build -ldflags "-X main.version=$(repo_version)" -o "../$SERVER_BIN" ./cmd/agent-beacon)
+}
+
+# --- ESP-IDF -----------------------------------------------------------------
+# L'environnement Python d'IDF porte la version de Python dans son nom
+# (idf6.1_py3.14_env) : export.sh doit tourner avec ce Python-là. Mettre son
+# bin/ en tête du PATH évite le premier python3 venu (celui de PlatformIO, sans
+# certificats, par exemple), sans rien supposer de la machine.
+
+idf_env_dir() {
+  local minor="${IDF_VERSION%.*}" dir=""
+  for d in "$IDF_TOOLS_PATH"/python_env/idf"${minor}"_py*_env; do
+    [ -x "$d/bin/python" ] && dir="$d"
+  done
+  printf '%s' "$dir"
+}
+
+# load_idf : charge ESP-IDF dans le shell courant (à appeler dans un sous-shell).
+load_idf() {
+  local env_dir
+  env_dir="$(idf_env_dir)"
+  [ -n "$env_dir" ] || return 1
+  export IDF_PATH IDF_TOOLS_PATH
+  export PATH="$env_dir/bin:$PATH"
+  # shellcheck disable=SC1091
+  . "$IDF_PATH/export.sh" >/dev/null 2>&1
+}
+
+# --- doctor ------------------------------------------------------------------
+
+DOCTOR_MISSING=0
+ok()   { printf '  ok      %s\n' "$1"; }
+miss() { printf '  MANQUE  %s\n          → %s\n' "$1" "$2"; DOCTOR_MISSING=$((DOCTOR_MISSING + 1)); }
+warn() { printf '  note    %s\n          → %s\n' "$1" "$2"; }
+
+# version_ge 1.27.1 1.27 : vrai si $1 >= $2 (majeur.mineur).
+version_ge() {
+  local a1 a2 b1 b2
+  IFS=. read -r a1 a2 _ <<<"$1"
+  IFS=. read -r b1 b2 _ <<<"$2"
+  [ "${a1:-0}" -gt "${b1:-0}" ] || { [ "${a1:-0}" -eq "${b1:-0}" ] && [ "${a2:-0}" -ge "${b2:-0}" ]; }
+}
+
+# has_certs <python> : le Python vérifie les certificats TLS (vérifié sans réseau).
+has_certs() {
+  "$1" - <<'EOF' 2>/dev/null
+import os, ssl, sys
+paths = ssl.get_default_verify_paths()
+ok = ssl.create_default_context().cert_store_stats()["x509_ca"] > 0 \
+    or (paths.cafile and os.path.exists(paths.cafile)) \
+    or (paths.capath and os.path.isdir(paths.capath) and os.listdir(paths.capath))
+sys.exit(0 if ok else 1)
+EOF
+}
+
+doctor() {
+  echo "Poste de dev (rien n'est installé ; docs/poste-de-dev.md pour le pas à pas) :"
+  echo
+  echo "Base"
+  if [ "$(uname -s)" != Darwin ]; then
+    warn "système $(uname -s)" "seul macOS est pris en charge pour l'instant (service, pilotes, ioreg)"
+  fi
+  if xcode-select -p >/dev/null 2>&1; then
+    ok "outils en ligne de commande Xcode ($(xcode-select -p))"
+  else
+    miss "outils en ligne de commande Xcode" "xcode-select --install"
+  fi
+  if command -v git >/dev/null; then ok "git"; else miss "git" "xcode-select --install"; fi
+  if command -v go >/dev/null; then
+    local gov
+    gov="$(go env GOVERSION)"; gov="${gov#go}"
+    if version_ge "$gov" "$GO_MIN"; then ok "Go $gov"; else miss "Go $gov (il faut $GO_MIN ou plus)" "brew upgrade go, ou https://go.dev/dl/"; fi
+  else
+    miss "Go $GO_MIN ou plus" "brew install go, ou https://go.dev/dl/"
+  fi
+
+  echo
+  echo "Firmwares (ESP-IDF $IDF_VERSION, cibles esp32s3 et esp32p4)"
+  local idf_ok=0
+  if [ -f "$IDF_PATH/tools/cmake/version.cmake" ]; then
+    local v
+    v="$(awk -F'[ )]' '/^set\(IDF_VERSION_(MAJOR|MINOR|PATCH) / { printf "%s%s", sep, $2; sep="." }' "$IDF_PATH/tools/cmake/version.cmake")"
+    if [ "$v" = "$IDF_VERSION" ]; then
+      ok "ESP-IDF $v ($IDF_PATH)"; idf_ok=1
+    else
+      miss "ESP-IDF $v dans $IDF_PATH, il faut $IDF_VERSION" "cd $IDF_PATH && git fetch --tags && git checkout v$IDF_VERSION && git submodule update --init --recursive && ./install.sh esp32s3,esp32p4"
+    fi
+  else
+    miss "ESP-IDF $IDF_VERSION ($IDF_PATH absent ; IDF_PATH pour un autre dossier)" "git clone -b v$IDF_VERSION --recursive https://github.com/espressif/esp-idf.git $IDF_PATH"
+  fi
+
+  local env_dir
+  env_dir="$(idf_env_dir)"
+  if [ "$idf_ok" = 1 ]; then
+    if [ -z "$env_dir" ]; then
+      miss "environnement Python d'IDF (rien dans $IDF_TOOLS_PATH/python_env)" "$IDF_PATH/install.sh esp32s3,esp32p4   (avec un Python qui a ses certificats en tête du PATH)"
+    elif has_certs "$env_dir/bin/python"; then
+      ok "environnement Python d'IDF ($(basename "$env_dir")), certificats TLS présents"
+    else
+      miss "environnement Python d'IDF sans certificats TLS ($(basename "$env_dir")) : les composants d'IDF ne se téléchargeront pas" "réinstaller : rm -rf $env_dir && SSL_CERT_FILE=/etc/ssl/cert.pem $IDF_PATH/install.sh esp32s3,esp32p4"
+    fi
+  fi
+
+  if [ "$idf_ok" = 1 ] && [ -n "$env_dir" ]; then
+    # Un sous-shell charge IDF et dit ce qu'il trouve.
+    local found
+    found="$( (load_idf || exit 0
+               for c in idf.py xtensa-esp32s3-elf-gcc riscv32-esp-elf-gcc cmake ninja; do
+                 command -v "$c" >/dev/null && echo "$c"
+               done) )"
+    has() { grep -qx "$1" <<<"$found"; }
+    if has idf.py; then ok "idf.py chargeable (export.sh)"; else miss "export.sh d'IDF ne se charge pas" "$IDF_PATH/install.sh esp32s3,esp32p4, puis ./dev.sh doctor"; fi
+    if has xtensa-esp32s3-elf-gcc; then ok "compilateur esp32s3 (écran rond)"; else miss "compilateur esp32s3 (écran rond)" "$IDF_PATH/install.sh esp32s3"; fi
+    if has riscv32-esp-elf-gcc; then ok "compilateur esp32p4 (CrowPanel)"; else miss "compilateur esp32p4 (CrowPanel)" "$IDF_PATH/install.sh esp32p4"; fi
+    if has cmake && has ninja; then ok "cmake et ninja (outils d'IDF)"; else miss "cmake ou ninja" "$env_dir/bin/python $IDF_PATH/tools/idf_tools.py install cmake ninja"; fi
+  fi
+
+  local first_py
+  first_py="$(command -v python3 || true)"
+  if [ -n "$first_py" ] && ! has_certs "$first_py"; then
+    warn "le premier python3 du PATH ($first_py) n'a pas de certificats TLS" "sans effet sur dev.sh (il charge le Python d'IDF), mais install.sh d'IDF échouera avec lui : le lancer avec SSL_CERT_FILE=/etc/ssl/cert.pem"
+  fi
+
+  echo
+  echo "Simulateurs et polices"
+  if command -v sdl2-config >/dev/null; then ok "SDL2 $(sdl2-config --version)"; else miss "SDL2 (simulateurs des écrans)" "brew install sdl2"; fi
+  if command -v npx >/dev/null; then ok "npx (génération des polices)"; else miss "npx (génération des polices)" "brew install node"; fi
+
+  echo
+  echo "Pilotes"
+  if [ "$(uname -s)" = Darwin ]; then
+    if systemextensionsctl list 2>/dev/null | grep -q 'cn.wch.CH34xVCPDriver.*activated enabled'; then
+      ok "pilote WCH CH34x (port série du CrowPanel)"
+    else
+      miss "pilote WCH CH34x (port série du CrowPanel)" "installer tools/pilotes/CH34xVCPDriver.dmg (tools/pilotes/README.md)"
+    fi
+  fi
+  ok "écran rond : USB natif, aucun pilote"
+
+  echo
+  if [ "$DOCTOR_MISSING" -eq 0 ]; then
+    echo "Tout y est."
+  else
+    echo "$DOCTOR_MISSING élément(s) manquant(s)."
+    return 1
+  fi
+}
+
+# --- Service (LaunchAgent macOS) --------------------------------------------
+# Un LaunchAgent tourne dans la session de l'utilisateur : accès au trousseau
+# (jeton de Claude Code, plus tard) et à la barre des menus.
+
+need_macos() {
+  local os
+  os="$(uname -s)"
+  [ "$os" = Darwin ] || {
+    echo "Erreur : ./dev.sh $cmd n'est disponible que sur macOS pour l'instant (système : $os)." >&2
+    echo "Ailleurs, lancer le serveur à la main : ./dev.sh run" >&2
+    exit 1
+  }
+}
+
+loaded() {
+  launchctl print "$SERVICE_DOMAIN/$1" >/dev/null 2>&1
+}
+
+# stop_label <label> : arrête un service chargé et attend qu'il soit parti.
+stop_label() {
+  loaded "$1" || return 0
+  launchctl bootout "$SERVICE_DOMAIN/$1" 2>/dev/null || true
+  for _ in 1 2 3 4 5 6 7 8 9 10; do
+    loaded "$1" || return 0
+    sleep 0.5
+  done
+  echo "Le service $1 ne s'arrête pas : launchctl print $SERVICE_DOMAIN/$1" >&2
+  exit 1
+}
+
+# Serveurs lancés à la main (./dev.sh run) : ils tiennent le verrou.
+manual_instances() {
+  local service_pid=""
+  if loaded "$SERVICE_LABEL"; then
+    service_pid="$(launchctl print "$SERVICE_DOMAIN/$SERVICE_LABEL" | awk '$1 == "pid" { print $3 }')"
+  fi
+  { pgrep -x agent-beacon || true; } | { grep -vx "${service_pid:-none}" || true; } | tr '\n' ' ' | sed 's/ *$//'
+}
+
+xml_escape() {
+  printf '%s' "$1" | sed -e 's/&/\&amp;/g' -e 's/</\&lt;/g' -e 's/>/\&gt;/g'
+}
+
+write_plist() {
+  cat > "$SERVICE_PLIST" <<EOF
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+  <key>Label</key>
+  <string>$SERVICE_LABEL</string>
+  <key>ProgramArguments</key>
+  <array>
+    <string>$(xml_escape "$SERVICE_BIN")</string>
+  </array>
+  <key>RunAtLoad</key>
+  <true/>
+  <key>KeepAlive</key>
+  <dict>
+    <key>SuccessfulExit</key>
+    <false/>
+  </dict>
+  <key>ThrottleInterval</key>
+  <integer>30</integer>
+  <key>ProcessType</key>
+  <string>Background</string>
+  <key>StandardOutPath</key>
+  <string>$(xml_escape "$LAUNCHD_LOG")</string>
+  <key>StandardErrorPath</key>
+  <string>$(xml_escape "$LAUNCHD_LOG")</string>
+</dict>
+</plist>
+EOF
+}
+
+# Retire l'ancien beacon-host (plist et binaire) ; son cache et ses logs restent.
+retire_old_service() {
+  [ -f "$OLD_PLIST" ] || [ -f "$OLD_BIN" ] || loaded "$OLD_LABEL" || return 0
+  stop_label "$OLD_LABEL"
+  rm -f "$OLD_PLIST" "$OLD_BIN"
+  echo "Ancien service beacon-host retiré (son cache ~/Library/Caches/agent-beacon et son log restent)."
+}
+
+service_install() {
+  need_macos
+  build_server
+  # Configuration vérifiée avant d'installer : refusée, elle ferait
+  # redémarrer le service en boucle.
+  "$SERVER_BIN" check >/dev/null
+
+  local others
+  others="$(manual_instances)"
+  if [ -n "$others" ]; then
+    echo "Erreur : un serveur lancé à la main tourne déjà (pid $others) : l'arrêter avant d'installer (Ctrl-C dans son terminal)." >&2
+    exit 1
+  fi
+
+  retire_old_service
+  stop_label "$SERVICE_LABEL"
+  mkdir -p "$SERVICE_DIR" "$LOG_DIR" "$(dirname "$SERVICE_PLIST")"
+  # Copie hors du dépôt : ./dev.sh clean ne casse pas le service.
+  cp "$SERVER_BIN" "$SERVICE_BIN.new"
+  mv "$SERVICE_BIN.new" "$SERVICE_BIN"
+  # La sortie brute de launchd n'a que les plantages ; plafonnée à chaque install.
+  if [ -f "$LAUNCHD_LOG" ] && [ "$(wc -c < "$LAUNCHD_LOG")" -gt 1048576 ]; then
+    mv "$LAUNCHD_LOG" "$LAUNCHD_LOG.1"
+  fi
+  write_plist
+  launchctl bootstrap "$SERVICE_DOMAIN" "$SERVICE_PLIST"
+  echo "Service agent-beacon $(repo_version) installé et lancé."
+  echo "  programme : $SERVICE_BIN"
+  echo "  journal   : $LOG_FILE (./dev.sh logs)"
+  echo "  état      : ./dev.sh status"
+}
+
+service_restart() {
+  need_macos
+  [ -f "$SERVICE_PLIST" ] || { echo "Service non installé (./dev.sh install)" >&2; exit 1; }
+  "$SERVICE_BIN" check >/dev/null
+  if loaded "$SERVICE_LABEL"; then
+    launchctl kickstart -k "$SERVICE_DOMAIN/$SERVICE_LABEL"
+  else
+    launchctl bootstrap "$SERVICE_DOMAIN" "$SERVICE_PLIST"
+  fi
+  echo "Service agent-beacon relancé."
+}
+
+service_status() {
+  need_macos
+  if loaded "$SERVICE_LABEL"; then
+    launchctl print "$SERVICE_DOMAIN/$SERVICE_LABEL" \
+      | grep -E '^\s+(state|pid|last exit code|runs) =' | sed 's/^[[:space:]]*/  /' | awk '!seen[$1]++'
+  elif [ -f "$SERVICE_PLIST" ]; then
+    echo "Service installé mais arrêté (relancer : ./dev.sh install)"
+  else
+    echo "Service non installé (./dev.sh install)"
+  fi
+  if [ -f "$LOG_FILE" ]; then
+    echo "--- $LOG_FILE"
+    tail -n 10 "$LOG_FILE"
+  fi
+  if [ -s "$LAUNCHD_LOG" ]; then
+    echo "--- $LAUNCHD_LOG (plantages)"
+    tail -n 5 "$LAUNCHD_LOG"
+  fi
+}
+
+service_uninstall() {
+  need_macos
+  stop_label "$SERVICE_LABEL"
+  rm -f "$SERVICE_PLIST" "$SERVICE_BIN"
+  rmdir "$SERVICE_DIR" 2>/dev/null || true  # gardé s'il contient config.json
+  echo "Service agent-beacon retiré. Gardés : journal ($LOG_DIR)$( [ -f "$SERVICE_DIR/config.json" ] && echo ", $SERVICE_DIR/config.json")."
+}
+
+# --- Commandes -----------------------------------------------------------------
+
+cmd="${1:-help}"
+shift || true
+
+case "$cmd" in
+  build)   build_server; echo "$SERVER_BIN ($(repo_version))" ;;
+  test)    need_go; (cd server && go vet ./... && go test ./... "$@") ;;
+  run)     build_server; exec "$SERVER_BIN" serve "$@" ;;
+  check)   build_server; "$SERVER_BIN" check "$@" ;;
+  devices) build_server; "$SERVER_BIN" devices ;;
+  doctor)  doctor ;;
+  version) repo_version ;;
+  install)   service_install ;;
+  restart)   service_restart ;;
+  status)    service_status ;;
+  logs)      need_macos; touch "$LOG_FILE" 2>/dev/null || true; tail -n 50 -F "$LOG_FILE" ;;
+  uninstall) service_uninstall ;;
+  clean)   rm -rf "$BUILD" ;;
+  help|-h|--help) usage ;;
+  *) echo "Commande inconnue : $cmd" >&2; usage >&2; exit 1 ;;
+esac

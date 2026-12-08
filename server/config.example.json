@@ -1,0 +1,6 @@
+{
+  "logs": {
+    "max_size_mb": 5,
+    "keep": 3
+  }
+}
