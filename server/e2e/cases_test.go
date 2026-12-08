@@ -25,6 +25,7 @@ func TestE2E(t *testing.T) {
 	}{
 		{"session", caseSession},
 		{"autorisée par le serveur", caseAllowByServer},
+		{"transcript lu", caseTranscript},
 		{"refusée par le serveur avec message", caseDenyByServer},
 		{"autorisée dans le dialogue", caseAllowInDialog},
 		{"refusée dans le dialogue (Échap)", caseDenyInDialog},
@@ -41,9 +42,10 @@ func TestE2E(t *testing.T) {
 
 // La session est suivie : outil, origine (lancée dans un terminal), projet.
 func caseSession(t *testing.T, e *env) {
-	s, err := e.state()
-	must(t, err)
-	x := s.Sessions[0]
+	x, ok := e.session()
+	if !ok {
+		t.Fatal("session du projet d'essai introuvable")
+	}
 	if x.Tool != "claude-code" || x.Origin != "Terminal" || x.Project != "projet" || x.Provider != "claude" {
 		t.Errorf("session : %+v", x)
 	}
@@ -200,5 +202,19 @@ func caseServerStopped(t *testing.T, e *env) {
 		if strings.Contains(out, bad) {
 			t.Errorf("Claude affiche %q sans serveur", bad)
 		}
+	}
+}
+
+// Après une réponse, le transcript a donné modèle, branche (le projet
+// d'essai est dans le dépôt), contexte et début ; origine Terminal.
+func caseTranscript(t *testing.T, e *env) {
+	var x core.Session
+	waitUntil(t, "session enrichie par le transcript", stepTimeout, func() bool {
+		var ok bool
+		x, ok = e.session()
+		return ok && strings.Contains(x.Model, "haiku") && x.ContextTokens > 0 && x.Branch != ""
+	})
+	if x.Origin != "Terminal" || x.Autonomous || x.Started.IsZero() || x.Started.After(time.Now()) {
+		t.Errorf("session : %+v", x)
 	}
 }

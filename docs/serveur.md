@@ -12,10 +12,11 @@ Ce document décrit chaque module au fur et à mesure qu'il est écrit.
 | `agent-beacon check` | Vérifie la configuration (fichier lu, valeurs effectives) et les outils suivis, puis s'arrête. Ne prend pas le verrou : utilisable pendant que le service tourne. Configuration refusée : code de sortie 1. |
 | `agent-beacon devices` | Liste les ports série USB avec le VID/PID et le modèle probable, **sans ouvrir aucun port**. |
 | `agent-beacon decide [-m message] <demande> <allow|deny>` | Décide une demande du serveur en marche (adresse et jeton lus dans `acces.json`), en attendant les boutons de la page : `allow` (une fois) ou `deny`, `-m` joint un message au refus. Erreur (demande inconnue, question, pause…) : code de sortie 1. |
-| `agent-beacon hooks [-hook chemin]` | Affiche le bloc `hooks` de `settings.json` qui branche Claude Code sur le serveur (`beacon-hook` à côté de ce programme par défaut), pour un essai dans un projet ; l'installation arrive en S9 ([docs/sources.md](sources.md#brancher-claude-code-essai)). |
+| `agent-beacon hooks [-hook chemin]` | Affiche le bloc `hooks` de `settings.json` qui branche Claude Code sur le serveur (`beacon-hook` à côté de ce programme par défaut), pour un essai dans un projet. |
+| `agent-beacon hooks install\|uninstall\|status [-hook chemin] [-settings fichier]` | Pose, retire ou vérifie ces hooks dans `~/.claude/settings.json` (ou `$CLAUDE_CONFIG_DIR`, ou `-settings`) : autres hooks et réglages intacts, aucun doublon, sauvegarde dans le cache avant chaque écriture ([docs/sources.md](sources.md#installer-les-hooks)). |
 | `agent-beacon version` | Version du dépôt à la compilation (`git describe`). |
 
-`./dev.sh run`, `check`, `devices` et `decide` compilent puis lancent ces commandes ; `./dev.sh hooks` utilise le programme du service s'il est installé ; `./dev.sh install` installe le service (plus bas).
+`./dev.sh run`, `check`, `devices` et `decide` compilent puis lancent ces commandes ; `./dev.sh hooks` (avec `install`, `uninstall`, `status`) utilise le programme du service s'il est installé ; `./dev.sh install` installe le service (plus bas), `./dev.sh uninstall` retire aussi les hooks.
 
 ## Démarrage
 
@@ -25,7 +26,8 @@ flowchart TD
     B --> C["Ouverture du journal plafonné"]
     C --> D["Lignes de démarrage :<br/>version, configuration, journal"]
     D --> E["Vérification des outils<br/>une ligne par outil, jamais bloquante"]
-    E --> G["Port de la page sur 127.0.0.1<br/>pris : journalisé, non bloquant,<br/>source Claude Code en erreur"]
+    E --> E2["État des hooks de Claude Code<br/>dans settings.json, journalisé"]
+    E2 --> G["Port de la page sur 127.0.0.1<br/>pris : journalisé, non bloquant,<br/>source Claude Code en erreur"]
     G --> J["acces.json : adresse et jeton<br/>(seulement si le port est à nous)"]
     J --> F["Lancement du cœur et de ses sources"]
     F --> K["Page de suivi et point d'écoute des hooks"]
@@ -40,7 +42,7 @@ Tous les dossiers portent le nom `agent-beacon` (module `paths`). La variable `A
 | Quoi | macOS | Ailleurs |
 | --- | --- | --- |
 | Configuration (`config.json`), programmes du service (`agent-beacon`, `beacon-menubar`, `beacon-hook`) | `~/Library/Application Support/agent-beacon/` | `~/.config/agent-beacon/` |
-| Verrou (`agent-beacon.lock`), fichier d'accès (`acces.json` : adresse et jeton local, 0600, [interface](interface.md#sécurité)), état persistant des sources | `~/Library/Caches/agent-beacon/` | `~/.cache/agent-beacon/` |
+| Verrou (`agent-beacon.lock`), fichier d'accès (`acces.json` : adresse et jeton local, 0600, [interface](interface.md#sécurité)), sauvegardes de `~/.claude/settings.json` avant chaque pose ou retrait des hooks (`sauvegardes-settings-claude/`, 10 gardées), état persistant des sources | `~/Library/Caches/agent-beacon/` | `~/.cache/agent-beacon/` |
 | Journal (`agent-beacon.log`, `.1`…) | `~/Library/Logs/agent-beacon/` | `~/.cache/agent-beacon/logs/` |
 
 L'ancien beacon-host (tag `v1.4.0`) utilisait les mêmes dossiers. Ce qu'il a laissé dans le cache (`claude-state.json`, `copilot-state.json`, `history.jsonl`, `beacon-host.lock`) est gardé pour l'import des quotas (étape 7) ; son journal `beacon-host.log` reste dans le dossier des logs.
@@ -63,7 +65,7 @@ L'ancien beacon-host (tag `v1.4.0`) utilisait les mêmes dossiers. Ce qu'il a la
 | `internal/core` | Cœur : modèle commun (session, demande, décision), interface des sources, cycle des demandes. |
 | `internal/sources/fake` | Source factice, pilotée par les tests du cœur. |
 | `internal/sources/demo` | Source de démonstration (`-demo`) : scénario inventé joué en boucle. |
-| `internal/sources/claude` | Source Claude Code : hooks reçus sur `POST /hook/claude`, sessions, permissions bloquantes, questions ([docs/sources.md](sources.md#claude-code)). |
+| `internal/sources/claude` | Source Claude Code : hooks reçus sur `POST /hook/claude`, sessions, permissions bloquantes, questions ; transcript lu par morceaux (titre, modèle, branche, origine, contexte, début) ; relevé de `~/.claude/sessions/<pid>.json` toutes les 5 s (amorçage, sessions mortes fermées) ; installation des hooks dans `settings.json` ([docs/sources.md](sources.md#claude-code)). |
 | `internal/web` | Page de suivi en lecture seule, état en JSON (`/api/…`), routes à jeton (`/hook/claude`, `/api/decision`) ([docs/interface.md](interface.md)). |
 | `internal/menubar` | Lancement et surveillance de l'icône de barre des menus (`beacon-menubar`, compilée à part dans [`menubar/`](../menubar/)). |
 | `internal/ressources` | Consommation du serveur et de l'icône (processeur, mémoire), moyenne sur 5 min, montrée par la page de suivi. |
@@ -110,7 +112,7 @@ Le cœur (`internal/core`) tient les sessions d'agents et les demandes qui atten
 
 | Notion | Contenu |
 | --- | --- |
-| Session | identifiant, source, outil (pour le logo), origine (« Terminal », « Desktop »…), fournisseur du modèle, projet, titre, modèle, branche, état (`running`, `waiting`, `done`, `failed`), tokens de contexte, début, dernier changement. Une session fermée disparaît. |
+| Session | identifiant, source, outil (pour le logo), origine (« Terminal », « Desktop »…), fournisseur du modèle, autonome (personne devant : `claude -p`, SDK), projet, titre, modèle, branche, état (`running`, `waiting`, `done`, `failed`), tokens de contexte, début, dernier changement. Une session fermée disparaît. |
 | Demande | identifiant, session, sorte (`permission` ou `question`), texte principal (commande exacte ou question), description, réponses possibles, apparition, échéance, décision en cours. |
 | Décision | demande visée, réponse (`allow_once` ou `deny`, rien d'autre), message joint à un refus (1 000 caractères au plus), qui décide. |
 | Source | nom, capacités (`reply_permission` : sait exécuter une décision), santé (`starting`, `ok`, `error` avec sa raison, `stopped`). |
@@ -181,7 +183,7 @@ Le serveur mesure ce que consomment ses processus, lui-même et l'icône `beacon
 - le programme est copié dans `~/Library/Application Support/agent-beacon/agent-beacon` (`./dev.sh clean` ne casse pas le service) ; l'icône `beacon-menubar` à côté, lancée par le serveur ;
 - lancé à l'ouverture de session, dans la session de l'utilisateur (accès au trousseau, à la barre des menus) ; relancé 30 s après un arrêt anormal (`KeepAlive` sur échec) ;
 - la configuration est vérifiée avant l'installation (refusée, elle ferait redémarrer le service en boucle), et l'installation refuse de continuer si un serveur lancé à la main tient le verrou ;
-- relancer `./dev.sh install` met à jour le programme ;
+- relancer `./dev.sh install` met à jour le programme ; il affiche l'état des hooks de Claude Code, qu'il ne pose pas lui-même : `./dev.sh hooks install` ([docs/sources.md](sources.md#installer-les-hooks)) ;
 - l'ancien service `tech.wittner.agent-beacon.host` (beacon-host), s'il est encore là, est arrêté et retiré (plist et binaire) ; son cache et son journal restent.
 
 | Commande | Effet |
@@ -189,7 +191,7 @@ Le serveur mesure ce que consomment ses processus, lui-même et l'icône `beacon
 | `./dev.sh status` | État du service, fin du journal, plantages éventuels |
 | `./dev.sh logs` | Suit le journal |
 | `./dev.sh restart` | Vérifie `config.json` puis relance le service |
-| `./dev.sh uninstall` | Arrête et retire le service ; journal et `config.json` restent |
+| `./dev.sh uninstall` | Retire les hooks de Claude Code de `~/.claude/settings.json`, puis arrête et retire le service ; journal et `config.json` restent |
 
 ## Version
 

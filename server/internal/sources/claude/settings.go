@@ -25,7 +25,7 @@ const (
 // PermissionRequest dépasse celui du serveur (serverTimeout) d'une minute,
 // pour que ce soit toujours le serveur qui rende la main.
 func Settings(hook string, serverTimeout time.Duration) map[string]any {
-	permS := min(int(serverTimeout/time.Second)+marginS, maxHookS)
+	permS := permissionTimeoutS(serverTimeout)
 	cmd := shellQuote(hook)
 	hooks := map[string]any{}
 	for _, ev := range Events {
@@ -36,6 +36,12 @@ func Settings(hook string, serverTimeout time.Duration) map[string]any {
 		hooks[ev] = []any{map[string]any{"hooks": []any{h}}}
 	}
 	return map[string]any{"hooks": hooks}
+}
+
+// permissionTimeoutS : délai du hook de PermissionRequest, une minute de plus
+// que le serveur, plafonné à 600 s.
+func permissionTimeoutS(serverTimeout time.Duration) int {
+	return min(int(serverTimeout/time.Second)+marginS, maxHookS)
 }
 
 // shellQuote : s entre apostrophes pour le shell qui lance le hook (le

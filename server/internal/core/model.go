@@ -42,6 +42,10 @@ type Session struct {
 	Origin   string `json:"origin"`
 	Provider string `json:"provider"`
 
+	// Autonomous : personne n'est devant la session (claude -p, SDK) : ses
+	// permissions sont montrées, pas de notification « terminé ».
+	Autonomous bool `json:"autonomous"`
+
 	Project string `json:"project"` // dernier dossier du chemin de travail
 	Title   string `json:"title"`
 	Model   string `json:"model"`

@@ -45,8 +45,13 @@ type rig struct {
 // setup : la source branchée sur un vrai cœur et servie en HTTP.
 func setup(t *testing.T) *rig {
 	t.Helper()
+	return setupWith(t, &Source{})
+}
+
+// setupWith : comme setup, avec une source déjà réglée.
+func setupWith(t *testing.T, src *Source) *rig {
+	t.Helper()
 	ck := &clock{t: time.Date(2026, 12, 8, 10, 0, 0, 0, time.UTC)}
-	src := &Source{}
 	c := core.New(core.Options{Timeout: time.Minute, Now: ck.now})
 	if err := c.Add(src); err != nil {
 		t.Fatal(err)

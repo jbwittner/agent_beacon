@@ -1,0 +1,196 @@
+package claude
+
+import (
+	"bufio"
+	"bytes"
+	"encoding/json"
+	"errors"
+	"io"
+	"os"
+	"strings"
+	"time"
+)
+
+// MaxLine : longueur maximale d'une ligne du transcript ; au-delà (sortie
+// d'outil énorme), elle est sautée sans être lue en mémoire.
+const MaxLine = 32 << 20
+
+// transcript lit le transcript d'une session (JSONL écrit par Claude Code,
+// format non documenté) par morceaux : chaque lecture reprend où la
+// précédente s'est arrêtée, à la dernière ligne complète. Lecture tolérante :
+// ligne illisible, type inconnu ou champ manquant sont ignorés.
+//
+// Un transcript n'est lu que par la boucle de la source : pas de verrou.
+type transcript struct {
+	path string
+	off  int64 // début de la première ligne pas encore lue
+	size int64 // taille au dernier passage, pour ne rien relire
+
+	lastErr string // dernière erreur journalisée, pour ne pas la répéter
+
+	info transcriptInfo
+}
+
+// transcriptInfo : ce que le transcript dit d'une session.
+type transcriptInfo struct {
+	CustomTitle string    // titre donné par l'utilisateur (/rename, Desktop)
+	AgentName   string    // nom d'agent
+	Summary     string    // résumé (anciennes versions)
+	Model       string    // modèle de la dernière réponse
+	Branch      string    // gitBranch le plus récent
+	Entrypoint  string    // cli, claude-desktop, sdk-cli…
+	Context     int       // tokens de contexte de la dernière réponse
+	Started     time.Time // premier horodatage
+}
+
+// record : les champs lus d'une ligne du transcript.
+type record struct {
+	Type        string `json:"type"`
+	CustomTitle string `json:"customTitle"`
+	AgentName   string `json:"agentName"`
+	Summary     string `json:"summary"`
+	GitBranch   string `json:"gitBranch"`
+	Entrypoint  string `json:"entrypoint"`
+	Timestamp   string `json:"timestamp"`
+	IsSidechain bool   `json:"isSidechain"`
+	Message     struct {
+		Model string `json:"model"`
+		Usage *struct {
+			Input         int `json:"input_tokens"`
+			CacheRead     int `json:"cache_read_input_tokens"`
+			CacheCreation int `json:"cache_creation_input_tokens"`
+		} `json:"usage"`
+	} `json:"message"`
+}
+
+// read lit les lignes ajoutées depuis la lecture précédente ; vrai si
+// l'information a changé. Fichier raccourci (réécrit) : relu depuis le début.
+func (t *transcript) read() (bool, error) {
+	f, err := os.Open(t.path)
+	if err != nil {
+		return false, err
+	}
+	defer f.Close()
+	st, err := f.Stat()
+	if err != nil {
+		return false, err
+	}
+	if !st.Mode().IsRegular() {
+		return false, errors.New("pas un fichier ordinaire")
+	}
+	before := t.info
+	if st.Size() < t.off { // réécrit
+		*t = transcript{path: t.path}
+	}
+	if st.Size() == t.size {
+		return false, nil
+	}
+	t.size = st.Size()
+	if _, err := f.Seek(t.off, io.SeekStart); err != nil {
+		return false, err
+	}
+	r := bufio.NewReaderSize(f, 64<<10)
+	for {
+		line, n, complete, err := readLine(r)
+		if !complete {
+			break // dernière ligne en cours d'écriture : reprise au prochain passage
+		}
+		t.off += n
+		if line != nil {
+			t.apply(line)
+		}
+		if err != nil {
+			break
+		}
+	}
+	return t.info != before, nil
+}
+
+// readLine lit une ligne jusqu'au saut de ligne compris : son contenu (nil
+// si elle dépasse MaxLine), le nombre d'octets consommés, et si elle est
+// complète (une ligne sans saut de ligne final n'est pas finie d'écrire).
+func readLine(r *bufio.Reader) (line []byte, n int64, complete bool, err error) {
+	var buf []byte
+	skip := false
+	for {
+		chunk, err := r.ReadSlice('\n')
+		n += int64(len(chunk))
+		if !skip {
+			if len(buf)+len(chunk) > MaxLine {
+				skip, buf = true, nil
+			} else {
+				buf = append(buf, chunk...)
+			}
+		}
+		switch {
+		case err == nil:
+			if skip {
+				return nil, n, true, nil
+			}
+			return buf, n, true, nil
+		case errors.Is(err, bufio.ErrBufferFull):
+			continue
+		default:
+			return nil, n, false, err
+		}
+	}
+}
+
+// apply tient compte d'une ligne.
+func (t *transcript) apply(line []byte) {
+	line = bytes.TrimSpace(line)
+	if len(line) == 0 || line[0] != '{' {
+		return
+	}
+	var rec record
+	if json.Unmarshal(line, &rec) != nil {
+		return
+	}
+	if t.info.Started.IsZero() && rec.Timestamp != "" {
+		if ts, err := time.Parse(time.RFC3339Nano, rec.Timestamp); err == nil {
+			t.info.Started = ts
+		}
+	}
+	if b := strings.TrimSpace(rec.GitBranch); b != "" {
+		t.info.Branch = b
+	}
+	if e := strings.TrimSpace(rec.Entrypoint); e != "" {
+		t.info.Entrypoint = e
+	}
+	switch rec.Type {
+	case "custom-title":
+		if v := strings.TrimSpace(rec.CustomTitle); v != "" {
+			t.info.CustomTitle = v
+		}
+	case "agent-name":
+		if v := strings.TrimSpace(rec.AgentName); v != "" {
+			t.info.AgentName = v
+		}
+	case "summary":
+		if v := strings.TrimSpace(rec.Summary); v != "" {
+			t.info.Summary = v
+		}
+	case "assistant":
+		// Réponses des sous-agents (chaîne latérale) et messages produits par
+		// Claude Code lui-même (« <synthetic> ») : ni le modèle ni le contexte
+		// de la session.
+		m := rec.Message.Model
+		if rec.IsSidechain || m == "" || strings.HasPrefix(m, "<") {
+			break
+		}
+		t.info.Model = m
+		if u := rec.Message.Usage; u != nil {
+			t.info.Context = u.Input + u.CacheRead + u.CacheCreation
+		}
+	}
+}
+
+// first : la première valeur non vide.
+func first(v ...string) string {
+	for _, s := range v {
+		if s != "" {
+			return s
+		}
+	}
+	return ""
+}

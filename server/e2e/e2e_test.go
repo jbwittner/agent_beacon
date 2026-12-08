@@ -211,8 +211,8 @@ func (e *env) startClaude(t *testing.T) {
 		if e.scr.contains(0, "select login method") || e.scr.contains(0, "invalid api key") || e.scr.contains(0, "please run /login") {
 			t.Fatalf("Claude n'est pas connecté (claude /login, ou CLAUDE_CODE_OAUTH_TOKEN / ANTHROPIC_API_KEY en CI) :\n%s", e.scr.text(0))
 		}
-		s, err := e.state()
-		return err == nil && len(s.Sessions) == 1
+		_, ok := e.session()
+		return ok
 	})
 	time.Sleep(2 * time.Second) // la zone de saisie s'affiche
 }
@@ -287,12 +287,29 @@ func (e *env) removedBy(id string) string {
 	return ""
 }
 
-func (e *env) sessionState() core.State {
+// session : la session du projet d'essai. Le serveur de test amorce aussi
+// les sessions Claude ouvertes ailleurs sur le poste (sessions/<pid>.json) :
+// elles sont ignorées.
+func (e *env) session() (core.Session, bool) {
 	s, err := e.state()
-	if err != nil || len(s.Sessions) != 1 {
-		return ""
+	if err != nil {
+		return core.Session{}, false
 	}
-	return s.Sessions[0].State
+	var found []core.Session
+	for _, x := range s.Sessions {
+		if x.Project == "projet" {
+			found = append(found, x)
+		}
+	}
+	if len(found) != 1 {
+		return core.Session{}, false
+	}
+	return found[0], true
+}
+
+func (e *env) sessionState() core.State {
+	x, _ := e.session()
+	return x.State
 }
 
 // idle : tour fini (Stop), aucune demande.
@@ -300,7 +317,7 @@ func (e *env) idle(t *testing.T) {
 	t.Helper()
 	waitUntil(t, "tour de Claude fini (session done)", stepTimeout, func() bool {
 		s, err := e.state()
-		return err == nil && len(s.Requests) == 0 && len(s.Sessions) == 1 && s.Sessions[0].State == core.Done
+		return err == nil && len(s.Requests) == 0 && e.sessionState() == core.Done
 	})
 }
 

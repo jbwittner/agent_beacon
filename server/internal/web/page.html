@@ -69,12 +69,12 @@
   <h2>Sessions <span class="nb">{{len .Sessions}}</span></h2>
   {{- if .Sessions}}
   <table>
-    <thead><tr><th>Outil</th><th>Origine</th><th>Projet</th><th>Titre</th><th>Modèle</th><th>Branche</th><th>État</th><th>Contexte</th><th>Début</th><th>Mise à jour</th></tr></thead>
+    <thead><tr><th>Outil</th><th>Origine</th><th>Projet</th><th>Titre</th><th>Modèle</th><th>Branche</th><th>État</th><th>Contexte</th><th>Début</th><th>Durée</th><th>Mise à jour</th></tr></thead>
     <tbody>
     {{- range .Sessions}}
       <tr>
         <td><code>{{.Tool}}</code>{{if .Provider}} <span class="fournisseur">{{.Provider}}</span>{{end}}</td>
-        <td>{{.Origin}}</td>
+        <td>{{.Origin}}{{if .Autonomous}} <span class="fournisseur" title="personne devant la session : pas de notification « terminé »">autonome</span>{{end}}</td>
         <td>{{.Project}}</td>
         <td>{{.Title}}</td>
         <td><code>{{.Model}}</code></td>
@@ -82,6 +82,7 @@
         <td><span class="badge {{.State}}">{{.State}}</span></td>
         <td>{{if .ContextTokens}}{{.ContextTokens}} tokens{{end}}</td>
         <td>{{.Started}}</td>
+        <td>{{.Duration}}</td>
         <td>{{.Updated}}</td>
       </tr>
     {{- end}}
@@ -108,6 +109,7 @@
       {{- if .Settings}}<tr><th>Réglages</th><td>{{range $i, $s := .Settings}}{{if $i}} · {{end}}<code>{{index $s 0}} = {{index $s 1}}</code>{{end}}</td></tr>{{end}}
       {{- if .Log}}<tr><th>Journal</th><td><code>{{.Log}}</code></td></tr>{{end}}
       {{- if .Tools}}<tr><th>Outils suivis</th><td>{{range .Tools}}<div><span class="badge {{if .OK}}ok{{else if .Optional}}stopped{{else}}error{{end}}">{{if .OK}}trouvé{{else}}absent{{end}}</span> {{.Text}}</div>{{end}}</td></tr>{{end}}
+      {{- with .Hooks}}<tr><th>Hooks Claude Code</th><td><span class="badge {{if .OK}}ok{{else if .Optional}}stopped{{else}}error{{end}}">{{if .OK}}installés{{else if .Optional}}absents{{else}}à revoir{{end}}</span> {{.Text}}</td></tr>{{end}}
       {{- if .Icon}}<tr><th>Icône</th><td>{{.Icon}}</td></tr>{{end}}
       {{- if or .Usage .UsageErr}}<tr><th>Ressources</th><td>{{range .Usage}}<div>{{.}}</div>{{end}}{{if .UsageErr}}<div><span class="badge error">relevé impossible</span> {{.UsageErr}}</div>{{end}}</td></tr>{{end}}
       <tr><th>Pause</th><td>{{if $.Paused}}oui : aucune décision acceptée{{else}}non{{end}}</td></tr>

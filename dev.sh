@@ -51,8 +51,12 @@ Usage : ./dev.sh <commande> [arguments...]
   decide [-m msg] <demande> <allow|deny>
                      décide une demande du serveur en marche (jeton local), en attendant
                      les boutons de la page ; <demande> : identifiant montré par la page
-  hooks              affiche le bloc « hooks » de settings.json qui branche Claude Code
-                     (beacon-hook du service s'il est installé), pour un essai
+  hooks [install|uninstall|status]
+                     seul : affiche le bloc « hooks » de settings.json qui branche Claude
+                     Code, pour un essai dans un projet ; install / uninstall / status :
+                     pose, retire ou vérifie ces hooks dans ~/.claude/settings.json (autres
+                     hooks intacts, sauvegarde avant écriture) ; beacon-hook du service
+                     s'il est installé, sinon celui de .build
   e2e [-run motif]   tests de bout en bout avec le vrai Claude Code (haiku) piloté dans un
                      terminal virtuel, contre un serveur de test à part ; demande un Claude
                      connecté, quelques minutes, un peu de tokens (docs/sources.md)
@@ -65,7 +69,8 @@ Usage : ./dev.sh <commande> [arguments...]
   restart            relance le service (après une modification de config.json, vérifiée avant)
   status             état du service et dernières lignes du journal
   logs               suit le journal du service (Ctrl-C pour quitter)
-  uninstall          arrête et retire le service (journal et config.json restent)
+  uninstall          arrête et retire le service et ses hooks de Claude Code (journal et
+                     config.json restent)
                      install, restart, status, logs, uninstall : macOS seulement
 
   clean              supprime les fichiers de compilation
@@ -369,6 +374,8 @@ service_install() {
   echo "  programme : $SERVICE_BIN"
   echo "  journal   : $LOG_FILE (./dev.sh logs)"
   echo "  état      : ./dev.sh status"
+  echo "  hooks     : $("$SERVICE_BIN" hooks status 2>&1 | head -n 1)"
+  echo "              (./dev.sh hooks install pour brancher Claude Code)"
 }
 
 service_restart() {
@@ -405,6 +412,9 @@ service_status() {
 
 service_uninstall() {
   need_macos
+  if [ -x "$SERVICE_BIN" ]; then
+    "$SERVICE_BIN" hooks uninstall || echo "hooks de Claude Code non retirés : ./dev.sh hooks status" >&2
+  fi
   stop_label "$SERVICE_LABEL"
   rm -f "$SERVICE_PLIST" "$SERVICE_BIN" "$SERVICE_MENUBAR" "$SERVICE_HOOK"
   rmdir "$SERVICE_DIR" 2>/dev/null || true  # gardé s'il contient config.json

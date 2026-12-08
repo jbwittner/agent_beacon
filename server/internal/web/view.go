@@ -33,6 +33,7 @@ type serverView struct {
 	Uptime   string   // durée de marche
 	Usage    []string // consommation, une ligne par processus
 	UsageErr string   // dernier relevé raté
+	Hooks    *Check   // hooks de Claude Code dans settings.json ; nil : non montrés
 }
 
 type sourceView struct {
@@ -49,8 +50,9 @@ type requestView struct {
 
 type sessionView struct {
 	core.Session
-	Started string
-	Updated string
+	Started  string
+	Duration string // depuis le début de la session
+	Updated  string
 }
 
 func clock(t time.Time) string {
@@ -70,6 +72,10 @@ func (s *Server) view(snap core.Snapshot) view {
 	if !s.Info.Started.IsZero() {
 		v.Server.Uptime = uptime(now.Sub(s.Info.Started))
 	}
+	if s.Hooks != nil {
+		c := s.Hooks()
+		v.Server.Hooks = &c
+	}
 	if s.Usage != nil {
 		for _, st := range s.Usage.Stats() {
 			v.Server.Usage = append(v.Server.Usage, usageLine(st))
@@ -80,7 +86,11 @@ func (s *Server) view(snap core.Snapshot) view {
 	}
 	names := map[string]string{}
 	for _, x := range snap.Sessions {
-		v.Sessions = append(v.Sessions, sessionView{Session: x, Started: clock(x.Started), Updated: clock(x.Updated)})
+		sv := sessionView{Session: x, Started: clock(x.Started), Updated: clock(x.Updated)}
+		if !x.Started.IsZero() {
+			sv.Duration = uptime(now.Sub(x.Started))
+		}
+		v.Sessions = append(v.Sessions, sv)
 		name := x.Project
 		if x.Title != "" {
 			if name != "" {

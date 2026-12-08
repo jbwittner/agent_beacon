@@ -41,7 +41,7 @@ Le journal occupe donc au plus (`keep` + 1) × `max_size_mb` Mo : 20 Mo par déf
 | --- | --- | --- | --- |
 | `requests.timeout_s` | `300` | 10 à 540 | Délai d'une demande (permission, question), en secondes. Sans décision d'un afficheur dans ce délai, la demande est retirée et l'outil garde son dialogue normal : **jamais d'autorisation**. Les hooks de Claude Code sont déclarés avec un délai plus long d'une minute (plafonné à 600 s) : c'est toujours le serveur qui rend la main. |
 
-La borne haute laisse une marge sous le délai par défaut des hooks de Claude Code (600 s) : leur hook sera installé avec un délai plus long que celui-ci, pour que ce soit toujours le serveur qui rende la main. Voir [docs/serveur.md](serveur.md#cycle-des-demandes).
+La borne haute laisse une marge sous le délai par défaut des hooks de Claude Code (600 s) : leur hook est installé avec un délai plus long que celui-ci, pour que ce soit toujours le serveur qui rende la main. Après un changement de cette clé, `./dev.sh hooks install` remet ce délai à jour dans `~/.claude/settings.json` (l'onglet Statut et `./dev.sh hooks status` disent « à mettre à jour » d'ici là). Voir [docs/serveur.md](serveur.md#cycle-des-demandes).
 
 ### `web` : page de suivi
 

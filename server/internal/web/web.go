@@ -73,6 +73,10 @@ type Server struct {
 	Log     *log.Logger         // nil : rien
 	Now     func() time.Time    // nil : time.Now
 	Usage   *ressources.Monitor // consommation du serveur et de l'icône ; nil : non montrée
+	// Hooks : état des hooks de Claude Code dans settings.json (OK :
+	// installés ; Optional : absents ; ni l'un ni l'autre : à revoir) ; nil :
+	// non montré.
+	Hooks func() Check
 
 	// Token : jeton local des routes qui agissent ; vide : elles sont
 	// fermées. Claude : reçoit les hooks de Claude Code (POST /hook/claude) ;

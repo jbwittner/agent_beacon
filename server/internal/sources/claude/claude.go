@@ -15,6 +15,12 @@
 //     demande.
 //   - Les autres événements donnent l'état des sessions ; une session
 //     inconnue qui envoie un événement est créée.
+//   - Le transcript de chaque session (transcript_path) est relu par
+//     morceaux après chaque événement et à chaque relevé : titre, modèle,
+//     branche, origine exacte, contexte, début.
+//   - Relevé périodique de ~/.claude/sessions/<pid>.json : sessions ouvertes
+//     avant le serveur (ou sans hooks) amorcées, sessions dont le processus
+//     est mort sans SessionEnd fermées.
 //
 // Constats de l'essai : docs/essais/hooks-claude.md. Voir docs/sources.md.
 package claude
@@ -32,6 +38,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"time"
 	"unicode/utf8"
 
 	"github.com/jbwittner/agent_beacon/server/internal/core"
@@ -70,17 +77,45 @@ type Source struct {
 	// Closed : raison pour laquelle les hooks ne peuvent pas arriver (point
 	// d'écoute fermé) ; non vide, la source se dit en erreur.
 	Closed string
+	// ClaudeDir : dossier de Claude Code (ConfigDir) ; vide : pas de relevé
+	// de sessions/<pid>.json, et pas de transcript sans hook qui le donne.
+	ClaudeDir string
+	// Alive dit si un processus vit encore ; nil : processAlive.
+	Alive func(pid int) bool
+	// Every : intervalle du relevé (sessions/<pid>.json, transcripts) ;
+	// 0 : DefaultEvery.
+	Every time.Duration
 
 	mu       sync.Mutex
 	sink     core.Sink // nil hors de Run
 	sessions map[string]*session
 	pending  map[string]*pending
 	seq      int
+	dirty    map[string]bool      // transcripts à relire au plus tôt
+	ended    map[string]time.Time // sessions finies (SessionEnd) : pas réamorcées
+	wake     chan struct{}        // réveille la boucle (transcripts à relire)
+
+	readers map[string]*transcript // par session ; boucle seulement, sans verrou
 }
+
+// DefaultEvery : intervalle du relevé par défaut.
+const DefaultEvery = 5 * time.Second
+
+// endedKeep : durée pendant laquelle une session finie n'est pas réamorcée
+// depuis un sessions/<pid>.json pas encore retiré.
+const endedKeep = 10 * time.Minute
 
 type session struct {
 	core.Session
 	base core.State // état hors demandes ouvertes
+
+	// Ce que disent les hooks, sessions/<pid>.json et le transcript ; les
+	// champs publiés en sont tirés par derive.
+	hookEntry, hookModel string
+	pid                  int
+	pidFile              pidFile
+	transcriptPath       string
+	info                 transcriptInfo
 }
 
 type pending struct {
@@ -115,7 +150,8 @@ func (s *Source) Capabilities() core.Capabilities {
 	return core.Capabilities{ReplyPermission: true}
 }
 
-// Run publie les sessions et demandes connues, puis attend l'annulation.
+// Run publie les sessions et demandes connues, puis relève sessions et
+// transcripts jusqu'à l'annulation.
 func (s *Source) Run(ctx context.Context, sink core.Sink) error {
 	s.mu.Lock()
 	s.init()
@@ -137,9 +173,10 @@ func (s *Source) Run(ctx context.Context, sink core.Sink) error {
 			}
 		}
 	}
+	wake := s.wake
 	s.mu.Unlock()
 
-	<-ctx.Done()
+	s.loop(ctx, wake)
 	s.mu.Lock()
 	if s.sink == sink { // pas un lancement plus récent
 		s.sink = nil
@@ -152,6 +189,9 @@ func (s *Source) init() {
 	if s.sessions == nil {
 		s.sessions = map[string]*session{}
 		s.pending = map[string]*pending{}
+		s.dirty = map[string]bool{}
+		s.ended = map[string]time.Time{}
+		s.wake = make(chan struct{}, 1)
 	}
 }
 
@@ -277,15 +317,27 @@ func (s *Source) event(ev event, entry string) {
 	s.init()
 	if ev.Name == "SessionEnd" {
 		s.answered(ev, func(*pending) bool { return true })
-		if _, ok := s.sessions[ev.SessionID]; ok {
-			delete(s.sessions, ev.SessionID)
-			if s.sink != nil {
-				s.sink.SessionClosed(ev.SessionID)
-			}
-		}
+		s.ended[ev.SessionID] = time.Now()
+		s.close(ev.SessionID)
 		return
 	}
+	if _, ok := s.ended[ev.SessionID]; ok {
+		if ev.Name != "SessionStart" {
+			return // arrivé après SessionEnd (hooks asynchrones) : ne recrée pas la session
+		}
+		delete(s.ended, ev.SessionID) // reprise (claude --resume)
+	}
 	x := s.ensure(ev, entry)
+	if validTranscript(ev.TranscriptPath) && x.transcriptPath != ev.TranscriptPath {
+		x.transcriptPath = ev.TranscriptPath
+	}
+	if x.transcriptPath != "" {
+		s.dirty[x.ID] = true
+		select {
+		case s.wake <- struct{}{}:
+		default:
+		}
+	}
 	switch ev.Name {
 	case "SessionStart":
 		x.base = core.Done // attend le premier message
@@ -333,13 +385,48 @@ func (s *Source) ensure(ev event, entry string) *session {
 	if ev.Cwd != "" {
 		x.Project = filepath.Base(ev.Cwd)
 	}
-	if o := origin(entry); o != "" {
-		x.Origin = o
+	if entry != "" {
+		x.hookEntry = entry
 	}
 	if m := model(ev.Model); m != "" {
-		x.Model = m
+		x.hookModel = m
 	}
+	x.derive()
 	return x
+}
+
+// close retire une session de la source et du cœur. Verrou pris.
+func (s *Source) close(id string) {
+	if _, ok := s.sessions[id]; !ok {
+		return
+	}
+	delete(s.sessions, id)
+	delete(s.dirty, id)
+	if s.sink != nil {
+		s.sink.SessionClosed(id)
+	}
+}
+
+// derive tire les champs publiés de ce que disent le transcript,
+// sessions/<pid>.json et les hooks, dans cet ordre de confiance : le
+// transcript donne l'origine exacte (CLAUDE_CODE_ENTRYPOINT, recopié par
+// beacon-hook, est hérité par un claude lancé depuis une autre session).
+func (x *session) derive() {
+	ti, pf := x.info, x.pidFile
+	x.Title = first(ti.CustomTitle, pf.Name, ti.AgentName, ti.Summary)
+	x.Model = first(ti.Model, x.hookModel)
+	x.Branch = ti.Branch
+	x.ContextTokens = ti.Context
+	entry := first(ti.Entrypoint, pf.Entrypoint, x.hookEntry)
+	x.Origin = origin(entry)
+	x.Autonomous = strings.HasPrefix(entry, "sdk-") || !pf.interactive()
+	// Début : le plus tardif de ce qu'on sait. Session reprise (--resume) :
+	// son transcript commence avant le processus ; après /clear, le
+	// processus a démarré avant le nouveau transcript.
+	x.Started = ti.Started
+	if st := pf.started(); st.After(x.Started) {
+		x.Started = st
+	}
 }
 
 // origin : libellé de l'origine selon CLAUDE_CODE_ENTRYPOINT.

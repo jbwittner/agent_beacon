@@ -5,7 +5,8 @@
 //	agent-beacon check [-config fichier]    vérifie la configuration et les outils, puis s'arrête
 //	agent-beacon devices                    liste les afficheurs branchés, sans ouvrir leur port
 //	agent-beacon decide [-m msg] <id> <allow|deny>  décide une demande (serveur en marche, jeton local)
-//	agent-beacon hooks [-hook chemin]       affiche le bloc « hooks » de settings.json pour Claude Code
+//	agent-beacon hooks [-hook chemin]       affiche le bloc « hooks » de settings.json pour Claude Code (essai)
+//	agent-beacon hooks install|uninstall|status  pose, retire ou vérifie ces hooks dans ~/.claude/settings.json
 //	agent-beacon version                    affiche la version
 //
 // Le serveur tient un verrou (une instance par utilisateur), écrit son
@@ -173,7 +174,19 @@ func serve(args []string) error {
 	// page), opencode à venir.
 	timeout := time.Duration(cfg.Requests.TimeoutS) * time.Second
 	c := core.New(core.Options{Timeout: timeout, Log: logger})
-	claudeSrc := &claude.Source{Log: logger}
+	claudeDir, err := claude.ConfigDir()
+	if err != nil {
+		logger.Printf("dossier de Claude Code introuvable, ni amorçage ni transcript sans hook : %v", err)
+	}
+	claudeSrc := &claude.Source{Log: logger, ClaudeDir: claudeDir}
+	hooksCheck := hooksCheck(timeout)
+	if hc := hooksCheck(); hc.OK {
+		logger.Printf("hooks de Claude Code : installés %s", hc.Text)
+	} else if hc.Optional {
+		logger.Printf("hooks de Claude Code : absents %s", hc.Text)
+	} else {
+		logger.Printf("hooks de Claude Code : à revoir, %s", hc.Text)
+	}
 	if err := c.Add(claudeSrc); err != nil {
 		return err
 	}
@@ -205,7 +218,7 @@ func serve(args []string) error {
 	if err != nil {
 		return err
 	}
-	page := &web.Server{Core: c, Version: version, Port: cfg.Web.Port, Log: logger, Info: info, Usage: usage, Token: token, Claude: claudeSrc}
+	page := &web.Server{Core: c, Version: version, Port: cfg.Web.Port, Log: logger, Info: info, Usage: usage, Token: token, Claude: claudeSrc, Hooks: hooksCheck}
 	var ln net.Listener
 	if cfg.Web.Port == 0 {
 		logger.Print("page de suivi : fermée (web.port = 0)")

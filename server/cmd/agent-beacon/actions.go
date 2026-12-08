@@ -10,6 +10,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"strings"
 	"time"
 
 	"github.com/jbwittner/agent_beacon/server/internal/access"
@@ -96,38 +97,141 @@ func decide(args []string) error {
 	return nil
 }
 
-// hooks : « agent-beacon hooks [-config f] [-hook chemin] », le bloc
-// « hooks » de settings.json qui branche Claude Code sur le serveur, pour
-// un essai (settings.json d'un projet) ; l'installation dans
-// ~/.claude/settings.json arrive avec S9.
+// hooks : « agent-beacon hooks [print|install|uninstall|status] [-config f]
+// [-hook chemin] [-settings fichier] ». print (défaut) affiche le bloc
+// « hooks » pour un essai dans le settings.json d'un projet ; install,
+// uninstall et status agissent sur ~/.claude/settings.json (ou -settings),
+// sans toucher aux autres hooks, avec une sauvegarde avant chaque écriture.
 func hooks(args []string) error {
-	hookPath := ""
-	cfg, err := loadConfig("hooks", args, func(fs *flag.FlagSet) {
+	action := "print"
+	if len(args) > 0 && !strings.HasPrefix(args[0], "-") {
+		action, args = args[0], args[1:]
+	}
+	switch action {
+	case "print", "install", "uninstall", "status":
+	default:
+		return fmt.Errorf("hooks %s : print, install, uninstall ou status", action)
+	}
+	hookPath, settings := "", ""
+	cfg, err := loadConfig("hooks "+action, args, func(fs *flag.FlagSet) {
 		fs.StringVar(&hookPath, "hook", "", "chemin de beacon-hook (défaut : à côté de ce programme)")
+		fs.StringVar(&settings, "settings", "", "settings.json de Claude Code (défaut : ~/.claude/settings.json, ou $CLAUDE_CONFIG_DIR)")
 	})
 	if err != nil {
 		return err
 	}
 	if hookPath == "" {
-		exe, err := os.Executable()
-		if err != nil {
+		if hookPath, err = defaultHook(); err != nil {
 			return err
 		}
-		if real, err := filepath.EvalSymlinks(exe); err == nil {
-			exe = real
-		}
-		hookPath = filepath.Join(filepath.Dir(exe), HookBinary)
 	}
 	if !filepath.IsAbs(hookPath) {
 		return fmt.Errorf("%s : chemin absolu attendu", hookPath)
 	}
-	if _, err := os.Stat(hookPath); err != nil {
-		fmt.Fprintf(os.Stderr, "attention : %v (./dev.sh build le compile)\n", err)
+	timeout := time.Duration(cfg.Requests.TimeoutS) * time.Second
+	if action == "print" {
+		if _, err := os.Stat(hookPath); err != nil {
+			fmt.Fprintf(os.Stderr, "attention : %v (./dev.sh build le compile)\n", err)
+		}
+		out, err := json.MarshalIndent(claude.Settings(hookPath, timeout), "", "  ")
+		if err != nil {
+			return err
+		}
+		fmt.Println(string(out))
+		return nil
 	}
-	out, err := json.MarshalIndent(claude.Settings(hookPath, time.Duration(cfg.Requests.TimeoutS)*time.Second), "", "  ")
+	h, err := newHooks(settings, hookPath, timeout)
 	if err != nil {
 		return err
 	}
-	fmt.Println(string(out))
+	switch action {
+	case "status":
+		st, err := h.Status()
+		if err != nil {
+			return err
+		}
+		fmt.Printf("hooks d'Agent Beacon dans %s : %s\n", h.Settings, st.Text())
+		if st.State == claude.HooksOutdated {
+			fmt.Printf("attendu : %s ; ./dev.sh hooks install les remet à jour\n", hookPath)
+		}
+	case "install":
+		if _, err := os.Stat(hookPath); err != nil {
+			return fmt.Errorf("%v : ./dev.sh build ou ./dev.sh install d'abord", err)
+		}
+		changed, err := h.Install()
+		if err != nil {
+			return err
+		}
+		if !changed {
+			fmt.Printf("hooks d'Agent Beacon déjà installés dans %s : rien à faire\n", h.Settings)
+			return nil
+		}
+		fmt.Printf("hooks d'Agent Beacon installés dans %s (beacon-hook : %s)\n", h.Settings, hookPath)
+		fmt.Printf("ancien fichier sauvegardé dans %s ; autres hooks laissés tels quels\n", h.BackupDir)
+	case "uninstall":
+		changed, err := h.Uninstall()
+		if err != nil {
+			return err
+		}
+		if !changed {
+			fmt.Printf("aucun hook d'Agent Beacon dans %s : rien à faire\n", h.Settings)
+			return nil
+		}
+		fmt.Printf("hooks d'Agent Beacon retirés de %s (ancien fichier sauvegardé dans %s)\n", h.Settings, h.BackupDir)
+	}
 	return nil
+}
+
+// defaultHook : beacon-hook à côté de ce programme (le service, ou .build).
+func defaultHook() (string, error) {
+	exe, err := os.Executable()
+	if err != nil {
+		return "", err
+	}
+	if real, err := filepath.EvalSymlinks(exe); err == nil {
+		exe = real
+	}
+	return filepath.Join(filepath.Dir(exe), HookBinary), nil
+}
+
+// newHooks : l'installation des hooks dans settings (vide :
+// settings.json du dossier de Claude Code), sauvegardes dans le cache.
+func newHooks(settings, hookPath string, timeout time.Duration) (*claude.Hooks, error) {
+	if settings == "" {
+		dir, err := claude.ConfigDir()
+		if err != nil {
+			return nil, err
+		}
+		settings = filepath.Join(dir, "settings.json")
+	}
+	cache, err := paths.CacheDir()
+	if err != nil {
+		return nil, err
+	}
+	return &claude.Hooks{Settings: settings, Hook: hookPath, Timeout: timeout, BackupDir: filepath.Join(cache, claude.BackupDirName)}, nil
+}
+
+// hooksCheck : l'état des hooks de Claude Code pour la page de suivi,
+// relu dans settings.json à chaque affichage.
+func hooksCheck(timeout time.Duration) func() web.Check {
+	hookPath, err := defaultHook()
+	var h *claude.Hooks
+	if err == nil {
+		h, err = newHooks("", hookPath, timeout)
+	}
+	return func() web.Check {
+		if err != nil {
+			return web.Check{Text: err.Error()}
+		}
+		st, err := h.Status()
+		switch {
+		case err != nil:
+			return web.Check{Text: err.Error()}
+		case st.State == claude.HooksInstalled:
+			return web.Check{OK: true, Text: fmt.Sprintf("dans %s, vers %s", h.Settings, hookPath)}
+		case st.State == claude.HooksAbsent:
+			return web.Check{Optional: true, Text: fmt.Sprintf("dans %s : sessions vues seulement par sessions/<pid>.json, sans demandes ; ./dev.sh hooks install", h.Settings)}
+		}
+		return web.Check{Text: fmt.Sprintf("dans %s, %s ; attendu %s : ./dev.sh hooks install", h.Settings, st.Text(), hookPath)}
+	}
 }

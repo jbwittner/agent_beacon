@@ -42,7 +42,7 @@ sequenceDiagram
 - Déclaré pour chaque événement dans `settings.json` (`agent-beacon hooks` affiche le bloc, voir plus bas). Il lit l'événement sur l'entrée standard, lit l'adresse et le jeton du serveur dans `acces.json` (dossier de cache, droits 0600 ; écrit par le serveur une fois son port pris, retiré à l'arrêt), poste l'événement à `POST /hook/claude` et recopie la réponse sur sa sortie standard.
 - **Ne décide jamais rien** : serveur arrêté, fichier d'accès absent ou trop ouvert, erreur, réponse vide ou qui n'est pas du JSON → rien sur la sortie, code 0, et Claude Code continue comme sans lui. Rien n'est écrit sur la sortie d'erreur.
 - Attente : PermissionRequest aussi longtemps qu'il le faut (garde-fou de 15 min ; le serveur rend la main à son délai, Claude tue le hook au sien), les autres événements 3 s.
-- Il recopie `CLAUDE_CODE_ENTRYPOINT` de son environnement dans l'en-tête `X-Beacon-Entrypoint`, d'où une première origine de la session (`cli` → Terminal, `claude-desktop` → Desktop, `sdk-cli` → Autonome). Cette variable est héritée : un `claude` lancé depuis une session Desktop se dit Desktop. Le transcript (S9) donnera l'origine exacte.
+- Il recopie `CLAUDE_CODE_ENTRYPOINT` de son environnement dans l'en-tête `X-Beacon-Entrypoint`, d'où une première origine de la session (`cli` → Terminal, `claude-desktop` → Desktop, `sdk-cli` → Autonome). Cette variable est héritée : un `claude` lancé depuis une session Desktop se dit Desktop. Le transcript donne ensuite l'origine exacte (plus bas).
 
 ### Événements
 
@@ -54,10 +54,38 @@ sequenceDiagram
 | `Notification` | `idle_prompt` : état `done` ; les autres sont ignorées |
 | `Stop` | état `done` |
 | `StopFailure` | état `failed` (erreur d'API : quota, modèle introuvable…) ; un outil en échec (`PostToolUseFailure`) n'est pas un échec de session |
-| `SessionEnd` | session fermée, ses demandes retirées |
+| `SessionEnd` | session fermée, ses demandes retirées ; pendant 10 min, ni réamorcée par un `sessions/<pid>.json` pas encore retiré, ni recréée par un événement asynchrone arrivé en retard (seul un `SessionStart`, reprise par `claude --resume`, la fait revenir) |
 | autres (`SubagentStop`…) | session créée si inconnue, état inchangé |
 
-Certains de ces événements retirent aussi les demandes répondues dans Claude (voir plus bas). Une session inconnue qui envoie un événement est créée (sessions ouvertes avant le serveur). Projet : dernier dossier de `cwd`. Titre, branche, contexte et origine exacte viendront du transcript (S9) ; les sessions fermées sans `SessionEnd` (Claude tué) restent affichées jusqu'à l'amorçage par `~/.claude/sessions/<pid>.json` (S9).
+Certains de ces événements retirent aussi les demandes répondues dans Claude (voir plus bas). Une session inconnue qui envoie un événement est créée (sessions ouvertes avant le serveur). Projet : dernier dossier de `cwd`. Chaque événement fait relire le transcript de sa session (plus bas).
+
+### Transcript
+
+Claude Code écrit le fil de chaque session dans un fichier JSONL (`transcript_path` des hooks, sous `~/.claude/projects/<dossier>/<session>.jsonl` ; format non documenté). La source le lit **par morceaux** : après chaque événement de la session, et à chaque relevé (toutes les 5 s, sans rien relire si la taille n'a pas bougé), elle reprend à la dernière ligne complète lue ; une ligne en cours d'écriture attend le passage suivant, un fichier raccourci est relu depuis le début, une ligne de plus de 32 Mo (sortie d'outil énorme) est sautée sans être chargée. **Lecture tolérante** : ligne illisible, type inconnu ou champ absent sont ignorés ; ce qui manque reste vide sur la page.
+
+| Information | D'où |
+| --- | --- |
+| Titre | `custom-title` (renommage, titre Desktop), sinon le `name` de `sessions/<pid>.json`, sinon `agent-name`, sinon `summary` (anciennes versions) |
+| Modèle | `message.model` de la dernière réponse (`assistant`) ; sinon celui de `SessionStart` |
+| Contexte | `input_tokens + cache_read_input_tokens + cache_creation_input_tokens` de la dernière réponse |
+| Branche | `gitBranch` le plus récent (`HEAD` hors branche) |
+| Origine | `entrypoint` : `cli` → Terminal, `claude-desktop` → Desktop, `sdk-cli`… → Autonome ; passe avant `sessions/<pid>.json` et l'en-tête de `beacon-hook` (hérité, donc faux pour un `claude` lancé depuis une autre session) |
+| Début | le plus tardif du premier horodatage du transcript et du lancement du processus (`startedAt`) : une session reprise (`--resume`) compte depuis la reprise, une session vidée (`/clear`) depuis son nouveau transcript. La page en tire la durée |
+
+Les réponses des sous-agents (`isSidechain`) et les messages produits par Claude Code lui-même (modèle `<synthetic>`) ne comptent ni pour le modèle ni pour le contexte. Un chemin de transcript n'est retenu que s'il est absolu, propre et finit en `.jsonl` ; il n'est que lu, pour ces quelques champs.
+
+**Sessions autonomes** (`claude -p`, SDK : `entrypoint` `sdk-…`, ou `kind` autre que `interactive` dans `sessions/<pid>.json`) : marquées `autonomous` (« autonome » sur la page). Leurs permissions sont montrées comme les autres ; les règles d'affichage (S10) ne leur feront pas de notification « terminé », personne n'étant devant l'écran.
+
+### Amorçage par `sessions/<pid>.json`
+
+Claude Code écrit `~/.claude/sessions/<pid>.json` pour chaque processus en marche (identifiant de session, dossier, `kind`, `entrypoint`, `name`, `status`, `startedAt` ; format non documenté) et le retire à sa sortie. Toutes les 5 s, la source relit ce dossier (lecture seule ; les fichiers `.key` voisins ne sont jamais ouverts) :
+
+- **session vivante inconnue** (processus vivant, signal 0) → **amorcée** : ouverte avant le serveur, ou sans hooks installés. Son état vient du `status` du fichier (`busy` → `running`, `waiting` → `waiting`, sinon `done`) ; les hooks le tiennent ensuite. Son transcript est cherché à l'endroit où Claude le range (`projects/<dossier de travail, tout caractère autre que lettre ou chiffre changé en « - »>/<session>.jsonl`, sinon dans tous les projets) ;
+- **session connue** → son processus lui est rattaché (et son `name`, s'il change dans Desktop) ;
+- **processus mort** sans `SessionEnd` (Claude tué, plantage), ou **passé à une autre session** (`/clear`) → session fermée, ses demandes retirées (le hook qui attendait reçoit une réponse vide) ;
+- fichier retiré mais processus encore vivant (sortie en cours), ou fichier illisible (en cours d'écriture) → rien ne change à ce relevé.
+
+Sans hooks, on voit donc les sessions, leur titre, modèle, contexte… mais **pas leurs demandes** ni leurs changements d'état au fil de l'eau.
 
 ### Demandes
 
@@ -79,19 +107,34 @@ Texte coupé à 2 000 caractères. Identifiants des demandes : `claude-code/r1`,
 - **Délai** : à `requests.timeout_s` (5 min par défaut), le cœur retire la demande et le hook reçoit une réponse vide ; la session reste `waiting` (le dialogue de Claude attend encore). Le hook est déclaré avec un délai plus long d'une minute (plafonné à 600 s), pour que ce soit toujours le serveur qui rende la main.
 - Source arrêtée ou relancée : le hook rend la main sans décision ; au lancement suivant, la source republie ses sessions et demandes encore ouvertes.
 
-### Brancher Claude Code (essai)
+### Installer les hooks
 
-L'installation dans `~/.claude/settings.json` (sans toucher aux autres hooks, avec sauvegarde) arrive en S9. D'ici là, pour essayer dans un projet :
+Une fois le service installé (ou mis à jour : l'ancien programme du service ne connaît pas ces commandes) :
 
 ```bash
 ./dev.sh install
 ```
 
 ```bash
+./dev.sh hooks install
+```
+
+`agent-beacon hooks install` ajoute une entrée `beacon-hook` pour chacun des événements du tableau plus haut dans `~/.claude/settings.json` (ou `$CLAUDE_CONFIG_DIR/settings.json`, ou le fichier donné par `-settings`) :
+
+- **le reste du fichier n'est pas touché** : autres réglages, hooks des autres outils (le `PreToolUse` de `rtk` reste en place, avant le nôtre), ordre des clés, caractères (`&`, `<`… gardés tels quels). Notre entrée est ajoutée dans un groupe à elle, sans `matcher` ; un retrait rend le fichier d'origine à l'octet près (vérifié sur le `settings.json` de l'auteur) ;
+- une entrée est à nous si sa commande lance un programme nommé **`beacon-hook`**, quel que soit son dossier : installer deux fois ne change rien (aucune écriture), installer depuis un autre dossier (`.build` puis le service) ou après avoir changé `requests.timeout_s` **remplace** les entrées au lieu d'en ajouter ;
+- avant chaque écriture, l'ancien fichier est **sauvegardé** dans le cache du serveur (`sauvegardes-settings-claude/settings-<date>.json`, droits 0600, 10 gardées) ; l'écriture est atomique (fichier temporaire puis renommage) et garde les droits du fichier ; un `settings.json` qui est un lien (dépôt de configuration) reste un lien, sa cible est réécrite ;
+- un fichier illisible ou d'une forme inattendue (`hooks` qui n'est pas un objet…) n'est jamais réécrit : la commande s'arrête sur l'erreur.
+
+`./dev.sh hooks status` dit si nos hooks sont **installés** (toutes les entrées, vers ce `beacon-hook`, avec les bons délais), **absents** ou **à mettre à jour** ; l'onglet Statut de la page le montre aussi. `./dev.sh hooks uninstall` les retire, et `./dev.sh uninstall` le fait avant de retirer le service. Les hooks restent en place quand le serveur est arrêté : `beacon-hook` se tait alors (aucune erreur, aucune attente). Les sessions déjà ouvertes prennent les hooks en compte quand Claude relit sa configuration ; au besoin, relancer la session.
+
+`./dev.sh hooks` seul affiche le bloc, pour un essai limité à un projet :
+
+```bash
 mkdir -p ~/essai-beacon/.claude && ./dev.sh hooks > ~/essai-beacon/.claude/settings.json
 ```
 
-`./dev.sh hooks` désigne le `beacon-hook` du service (`~/Library/Application Support/agent-beacon/beacon-hook`, chemin entre apostrophes pour le shell). Puis, dans ce dossier, `claude` (terminal) ou une session Desktop qui l'ouvre : la session apparaît dans l'onglet « En cours » de la page de suivi, et chaque permission avec son identifiant. Pour décider :
+`./dev.sh hooks` désigne le `beacon-hook` du service (`~/Library/Application Support/agent-beacon/beacon-hook`, chemin entre apostrophes pour le shell), sinon celui de `.build`. Puis `claude` (terminal) ou une session Desktop : la session apparaît dans l'onglet « En cours » de la page de suivi, et chaque permission avec son identifiant. Pour décider :
 
 ```bash
 ./dev.sh decide claude-code/r1 allow
@@ -101,7 +144,7 @@ mkdir -p ~/essai-beacon/.claude && ./dev.sh hooks > ~/essai-beacon/.claude/setti
 ./dev.sh decide -m "pas sur main" claude-code/r2 deny
 ```
 
-`/hooks` dans Claude montre les hooks chargés et leur source. Si le service est désinstallé, retirer ce `settings.json` d'essai : Claude ne trouverait plus `beacon-hook`.
+`/hooks` dans Claude montre les hooks chargés et leur source. Si le service est désinstallé, retirer un `settings.json` d'essai écrit à la main : Claude ne trouverait plus `beacon-hook` (`./dev.sh uninstall` ne retire que ceux de `~/.claude/settings.json`).
 
 Essai du 8 décembre (Claude Code 2.1.323, `claude -p --model haiku` dans un projet d'essai) : la permission `touch /tmp/…` apparaît sur la page en ~2 s, `decide … allow` → la commande s'exécute et Claude répond « OK » ; `decide -m … deny` → Claude recopie le message de refus mot pour mot ; une seconde décision sur la même demande est refusée.
 
@@ -113,7 +156,7 @@ Les tests unitaires de la source rejouent des suites d'événements écrites à 
 ./dev.sh e2e
 ```
 
-- Un **serveur de test** tourne à part : dossiers dans `.build/e2e/<date>/home` (variable `AGENT_BEACON_HOME`, voir [docs/serveur.md](serveur.md#fichiers)), port libre, délai des demandes de 10 s, sans icône. Le service n'est pas touché ; `beacon-hook`, qui hérite de la variable par Claude, joint ce serveur-là.
+- Un **serveur de test** tourne à part : dossiers dans `.build/e2e/<date>/home` (variable `AGENT_BEACON_HOME`, voir [docs/serveur.md](serveur.md#fichiers)), port libre, délai des demandes de 10 s, sans icône. Le service n'est pas touché ; `beacon-hook`, qui hérite de la variable par Claude, joint ce serveur-là. Ce serveur amorce aussi les sessions Claude ouvertes ailleurs sur le poste (`sessions/<pid>.json`) : le test ne regarde que celle du projet d'essai.
 - Un **projet d'essai** fixe (`.build/e2e/projet`, pour que la confiance du dossier reste acquise) déclare `beacon-hook` dans son `.claude/settings.json` et dit à l'agent, dans son `CLAUDE.md`, de lancer les commandes telles quelles.
 - Un vrai **`claude --model haiku --permission-mode default`** interactif tourne dans un terminal virtuel (paquet `internal/pty`, Go pur). Le test tape les messages et les réponses aux dialogues (Entrée pour « Yes », Échap pour non), au moment où le serveur montre la demande ; il vérifie l'état du serveur (`/api/etat`), le disque (fichier créé ou non) et l'écran de Claude.
 
@@ -121,6 +164,7 @@ Les tests unitaires de la source rejouent des suites d'événements écrites à 
 | --- | --- |
 | session | outil `claude-code`, origine Terminal, projet, fournisseur |
 | autorisée par le serveur | demande (texte, décidable, session `waiting`), `/api/decision` allow → commande lancée, tour fini, seconde décision 404 |
+| transcript lu | modèle haiku, contexte, branche, début lus dans le transcript ; origine Terminal, pas autonome |
 | refusée par le serveur | deny avec message → commande non lancée, message affiché par Claude |
 | autorisée dans le dialogue | Entrée → demande retirée par `PostToolUse` (lu dans le journal du serveur de test), commande lancée |
 | refusée dans le dialogue | Échap → commande non lancée ; demande retirée (Claude coupe le hook, sinon au message suivant ; la raison est notée) ; décision tardive 404 |

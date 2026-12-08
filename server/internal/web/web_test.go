@@ -789,3 +789,32 @@ func TestClaudeHookThroughServer(t *testing.T) {
 		t.Errorf("hook à l'arrêt : %q, attendu sans décision", got)
 	}
 }
+
+// Durée de la session, marque « autonome », état des hooks dans Statut.
+func TestSessionDurationAndHooks(t *testing.T) {
+	s, src, _ := setup(t)
+	s.Info = Info{Started: t0}
+	src.Sink().Session(core.Session{ID: "s1", Tool: "claude-code", Origin: "Autonome", Autonomous: true, State: core.Running, Started: t0.Add(-75 * time.Minute)})
+	body := get(t, s, "GET", "127.0.0.1:7342", "/etat").Body.String()
+	for _, want := range []string{"1 h 15 min", ">autonome<"} {
+		if !strings.Contains(body, want) {
+			t.Errorf("état sans %q", want)
+		}
+	}
+	if strings.Contains(get(t, s, "GET", "127.0.0.1:7342", "/statut").Body.String(), "Hooks Claude Code") {
+		t.Error("hooks montrés sans Hooks")
+	}
+	for _, c := range []struct {
+		check Check
+		want  string
+	}{
+		{Check{OK: true, Text: "dans x"}, `badge ok">installés</span> dans x`},
+		{Check{Optional: true, Text: "dans y"}, `badge stopped">absents</span> dans y`},
+		{Check{Text: "autre chemin"}, `badge error">à revoir</span> autre chemin`},
+	} {
+		s.Hooks = func() Check { return c.check }
+		if body := get(t, s, "GET", "127.0.0.1:7342", "/statut").Body.String(); !strings.Contains(body, c.want) {
+			t.Errorf("statut sans %q", c.want)
+		}
+	}
+}
