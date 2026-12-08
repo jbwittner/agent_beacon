@@ -58,10 +58,11 @@ jobs:
           claude --version
 
       - name: Premier lancement de Claude déjà fait
-        # Sur une machine neuve, Claude interactif demande le thème, et
-        # confirmation d'une clé d'API (choix par défaut : non) : réponses
-        # données d'avance. La confiance du dossier, elle, est acceptée par le
-        # test.
+        # Sur une machine neuve, Claude interactif demande le thème, la
+        # confirmation d'une clé d'API (choix par défaut : non) et la confiance
+        # du dossier d'essai et du dépôt (choix par défaut : non, le dossier
+        # déclarant des hooks) : réponses données d'avance. Le test sait aussi
+        # accepter la confiance, au cas où le format changerait.
         env:
           APIKEY_SECRET: ${{ secrets.ANTHROPIC_API_KEY }}
         run: |
@@ -69,7 +70,10 @@ jobs:
           if [ -n "$APIKEY_SECRET" ]; then
             approved="[\"${APIKEY_SECRET: -20}\"]"
           fi
-          printf '{"hasCompletedOnboarding":true,"theme":"dark","customApiKeyResponses":{"approved":%s,"rejected":[]}}\n' "$approved" > ~/.claude.json
+          trust='{"hasTrustDialogAccepted":true}'
+          printf '{"hasCompletedOnboarding":true,"theme":"dark","customApiKeyResponses":{"approved":%s,"rejected":[]},"projects":{"%s":%s,"%s":%s}}\n' \
+            "$approved" "$GITHUB_WORKSPACE" "$trust" "$GITHUB_WORKSPACE/.build/e2e/projet" "$trust" > ~/.claude.json
+          jq . ~/.claude.json > /dev/null # JSON valide
 
       - name: ./dev.sh e2e
         env:
@@ -83,7 +87,7 @@ jobs:
 
       - name: Écran de Claude et journal du serveur de test
         if: failure()
-        uses: actions/upload-artifact@v5
+        uses: actions/upload-artifact@v6
         with:
           name: e2e-${{ github.run_id }}
           path: |

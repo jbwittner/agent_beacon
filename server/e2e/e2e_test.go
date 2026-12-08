@@ -26,6 +26,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"strconv"
 	"strings"
 	"sync"
 	"syscall"
@@ -198,6 +199,13 @@ func (e *env) startClaude(t *testing.T) {
 	waitUntil(t, "session Claude sur le serveur", stepTimeout, func() bool {
 		if !trusted && e.scr.contains(0, "trust") {
 			trusted = true
+			time.Sleep(time.Second) // dialogue affiché en entier
+			if e.scr.contains(0, "No, exit") {
+				// Claude ≥ 2.1.33x, dossier qui déclare des hooks : « No, exit »
+				// est le choix par défaut, « Yes » est en dessous.
+				e.keys(t, "\x1b[B")
+				time.Sleep(300 * time.Millisecond)
+			}
 			e.keys(t, "\r")
 		}
 		if e.scr.contains(0, "select login method") || e.scr.contains(0, "invalid api key") || e.scr.contains(0, "please run /login") {
@@ -354,6 +362,9 @@ func (s *screen) mark() int {
 	return s.buf.Len()
 }
 
+// forward : déplacement du curseur vers la droite, qui tient lieu d'espaces.
+var forward = regexp.MustCompile(`\x1b\[(\d*)C`)
+
 var ansi = regexp.MustCompile(`\x1b\[[0-?]*[ -/]*[@-~]|\x1b\][^\x07\x1b]*(\x07|\x1b\\)|\x1b[@-Z\\-_]|\r`)
 
 // text : l'écran depuis from, sans les séquences de contrôle.
@@ -364,11 +375,21 @@ func (s *screen) text(from int) string {
 	if from > len(b) {
 		from = len(b)
 	}
-	return ansi.ReplaceAllString(string(b[from:]), "")
+	spaced := forward.ReplaceAllStringFunc(string(b[from:]), func(m string) string {
+		n, _ := strconv.Atoi(forward.FindStringSubmatch(m)[1])
+		return strings.Repeat(" ", max(n, 1))
+	})
+	return ansi.ReplaceAllString(spaced, "")
 }
 
+// contains cherche want dans l'écran, sans tenir compte de la casse ni des
+// blancs (l'affichage de Claude en place selon la largeur et la version).
 func (s *screen) contains(from int, want string) bool {
-	return strings.Contains(strings.ToLower(s.text(from)), strings.ToLower(want))
+	return strings.Contains(squash(s.text(from)), squash(want))
+}
+
+func squash(s string) string {
+	return strings.ToLower(strings.Join(strings.Fields(s), ""))
 }
 
 // --- outils -----------------------------------------------------------------
