@@ -1,0 +1,92 @@
+# Tests de bout en bout avec le vrai Claude Code (./dev.sh e2e), chaque jour
+# contre la dernière version de Claude Code : une mise à jour qui change son
+# comportement (hooks, dialogues) se voit le lendemain. Aussi à la main
+# (onglet Actions, « Run workflow »).
+#
+# Secret à créer dans le dépôt (Settings → Secrets and variables → Actions),
+# l'un ou l'autre :
+#   CLAUDE_CODE_OAUTH_TOKEN  jeton de l'abonnement, créé par « claude setup-token »
+#   ANTHROPIC_API_KEY        clé d'API (facturée à l'usage ; quelques centimes par passage)
+# Voir docs/sources.md (tests de bout en bout).
+name: e2e
+
+on:
+  schedule:
+    - cron: "17 5 * * *" # chaque jour à 5 h 17 UTC
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: e2e
+  cancel-in-progress: false
+
+jobs:
+  claude:
+    name: Claude Code réel
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    # Secrets donnés seulement aux étapes qui en ont besoin (pas à npm install),
+    # et exportés sous leur vrai nom seulement s'ils existent : une variable
+    # vide gênerait Claude.
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Secret présent
+        env:
+          OAUTH_SECRET: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
+          APIKEY_SECRET: ${{ secrets.ANTHROPIC_API_KEY }}
+        run: |
+          if [ -z "$OAUTH_SECRET" ] && [ -z "$APIKEY_SECRET" ]; then
+            echo "::error::Secret CLAUDE_CODE_OAUTH_TOKEN ou ANTHROPIC_API_KEY absent (voir docs/sources.md)"
+            exit 1
+          fi
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: server/go.mod
+          cache: false
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Claude Code, dernière version
+        run: |
+          npm install -g @anthropic-ai/claude-code
+          claude --version
+
+      - name: Premier lancement de Claude déjà fait
+        # Sur une machine neuve, Claude interactif demande le thème, et
+        # confirmation d'une clé d'API (choix par défaut : non) : réponses
+        # données d'avance. La confiance du dossier, elle, est acceptée par le
+        # test.
+        env:
+          APIKEY_SECRET: ${{ secrets.ANTHROPIC_API_KEY }}
+        run: |
+          approved='[]'
+          if [ -n "$APIKEY_SECRET" ]; then
+            approved="[\"${APIKEY_SECRET: -20}\"]"
+          fi
+          printf '{"hasCompletedOnboarding":true,"theme":"dark","customApiKeyResponses":{"approved":%s,"rejected":[]}}\n' "$approved" > ~/.claude.json
+
+      - name: ./dev.sh e2e
+        env:
+          OAUTH_SECRET: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
+          APIKEY_SECRET: ${{ secrets.ANTHROPIC_API_KEY }}
+        run: |
+          if [ -n "$OAUTH_SECRET" ]; then export CLAUDE_CODE_OAUTH_TOKEN="$OAUTH_SECRET"; fi
+          if [ -n "$APIKEY_SECRET" ]; then export ANTHROPIC_API_KEY="$APIKEY_SECRET"; fi
+          unset OAUTH_SECRET APIKEY_SECRET
+          ./dev.sh e2e
+
+      - name: Écran de Claude et journal du serveur de test
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: e2e-${{ github.run_id }}
+          path: |
+            .build/e2e/
+            !.build/e2e/projet/
+          retention-days: 14

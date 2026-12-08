@@ -129,3 +129,17 @@ Les tests unitaires de la source rejouent des suites d'événements écrites à 
 | serveur arrêté | dialogue normal seul juge, aucun message d'erreur de hook dans Claude |
 
 Il faut un Claude Code connecté ; un passage dure environ une minute et consomme un peu de tokens (haiku). Jamais lancé par `./dev.sh test`. L'écran de Claude (`ecran.txt`) et le journal du serveur de test restent dans `.build/e2e/<date>/` ; le chemin est affiché à la fin. À relancer après chaque mise à jour de Claude Code et chaque changement de la source. Desktop ne se pilote pas ainsi : il reste à essayer à la main.
+
+#### En CI (GitHub Actions)
+
+| Workflow | Quand | Ce qu'il fait |
+| --- | --- | --- |
+| [`tests`](../.github/workflows/tests.yml) | chaque push sur `main`, chaque pull request | `go vet` et `go test -race` du serveur sous Linux, de l'icône sous macOS (cgo, AppKit) ; vérifie aussi que l'e2e compile |
+| [`e2e`](../.github/workflows/e2e.yml) | **chaque jour** à 5 h 17 UTC, et à la main (onglet Actions, « Run workflow ») | `./dev.sh e2e` sous Linux contre la **dernière version** de Claude Code (`npm install -g @anthropic-ai/claude-code`) : une mise à jour qui change les hooks ou les dialogues se voit le lendemain |
+
+L'e2e a besoin d'un secret du dépôt (Settings → Secrets and variables → Actions), l'un ou l'autre :
+
+- `CLAUDE_CODE_OAUTH_TOKEN` : jeton de l'abonnement, créé sur le poste par `claude setup-token` ;
+- `ANTHROPIC_API_KEY` : clé d'API, facturée à l'usage (quelques centimes par passage avec haiku).
+
+Le secret n'est donné qu'aux étapes qui en ont besoin (pas à `npm install`). Une machine neuve poserait à Claude les questions du premier lancement (thème, confirmation de la clé d'API) : le workflow écrit les réponses d'avance dans `~/.claude.json` ; la confiance du dossier est acceptée par le test, et un Claude non connecté arrête le test tout de suite avec l'écran. En cas d'échec, l'écran de Claude et le journal du serveur de test sont joints au passage (artefact `e2e-<numéro>`, 14 jours), et GitHub prévient par courriel l'auteur du workflow.

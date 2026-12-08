@@ -171,7 +171,9 @@ func (e *env) claudeEnv() []string {
 	var out []string
 	for _, kv := range os.Environ() {
 		k, _, _ := strings.Cut(kv, "=")
-		if k == "CLAUDECODE" || strings.HasPrefix(k, "CLAUDE_CODE_") || k == "TERM" || k == "AGENT_BEACON_HOME" {
+		session := k == "CLAUDECODE" || (strings.HasPrefix(k, "CLAUDE_CODE_") &&
+			k != "CLAUDE_CODE_OAUTH_TOKEN" && !strings.HasPrefix(k, "CLAUDE_CODE_USE_")) // garder l'authentification (CI)
+		if session || k == "TERM" || k == "AGENT_BEACON_HOME" {
 			continue
 		}
 		out = append(out, kv)
@@ -190,12 +192,16 @@ func (e *env) startClaude(t *testing.T) {
 	go io.Copy(e.scr, master)
 
 	// Prêt quand la session apparaît (SessionStart) ; le dialogue de
-	// confiance du dossier, au premier lancement, est accepté.
+	// confiance du dossier, au premier lancement, est accepté. Claude non
+	// connecté : arrêt tout de suite, avec la raison.
 	trusted := false
 	waitUntil(t, "session Claude sur le serveur", stepTimeout, func() bool {
 		if !trusted && e.scr.contains(0, "trust") {
 			trusted = true
 			e.keys(t, "\r")
+		}
+		if e.scr.contains(0, "select login method") || e.scr.contains(0, "invalid api key") || e.scr.contains(0, "please run /login") {
+			t.Fatalf("Claude n'est pas connecté (claude /login, ou CLAUDE_CODE_OAUTH_TOKEN / ANTHROPIC_API_KEY en CI) :\n%s", e.scr.text(0))
 		}
 		s, err := e.state()
 		return err == nil && len(s.Sessions) == 1
@@ -372,6 +378,13 @@ func waitUntil(t *testing.T, what string, within time.Duration, ok func() bool) 
 	deadline := time.Now().Add(within)
 	for !ok() {
 		if time.Now().After(deadline) {
+			if bench != nil && bench.scr != nil {
+				tail := bench.scr.text(0)
+				if len(tail) > 2000 {
+					tail = tail[len(tail)-2000:]
+				}
+				t.Logf("fin de l'écran de Claude :\n%s", tail)
+			}
 			t.Fatalf("délai dépassé (%v) : %s", within, what)
 		}
 		time.Sleep(poll)

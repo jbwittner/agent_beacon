@@ -1,0 +1,42 @@
+# Tests unitaires à chaque push sur main et à chaque pull request (./dev.sh test
+# sur le poste). Le serveur (Go pur) tourne sous Linux ; l'icône de barre des
+# menus (cgo, AppKit) seulement sous macOS. Voir docs/sources.md (tests).
+name: tests
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  serveur:
+    name: serveur (Linux)
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: server/go.mod
+          cache: false # aucune dépendance
+      - name: go vet et go test -race
+        working-directory: server
+        run: go vet ./... && go vet -tags e2e ./e2e/ && go test -race ./...
+
+  icone:
+    name: icône (macOS)
+    runs-on: macos-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: menubar/go.mod
+          cache-dependency-path: menubar/go.sum
+      - name: go vet et go test -race
+        working-directory: menubar
+        run: go vet ./... && go test -race ./...
