@@ -71,10 +71,10 @@ S26 se fait juste avant la bascule (après S27) : une fois flashé avec le nouve
 Code jetable ; chaque essai laisse une note de constats dans `docs/essais/`.
 
 - [x] **Hooks HTTP de Claude Code** (→ plan B, [note](docs/essais/hooks-claude.md)) : blocage fiable de `PermissionRequest` (CLI et Desktop), délai maximal, format allow / deny / sans décision, comportement serveur arrêté (erreurs visibles ? latence ?), événements `PermissionDenied` / `PostToolUseFailure` / `StopFailure`, arrivée de `ExitPlanMode` / `AskUserQuestion`, jeton en en-tête. Sinon : plan B binaire Go en hook commande.
-- [ ] **CrowPanel 10.1"** : allumage ESP-IDF ≥ 5.4.2 + LVGL 9 (écran, tactile, révision de la carte, ordre des lignes de données), USB série vers le Mac (USB natif du P4 ou pont USB-série : relever VID/PID, la détection de l'étape 4 en dépend).
+- [x] **CrowPanel 10.1"** (→ marche en IDF 5.5.4 + LVGL 9 avec `swap_bytes = false`, pont WCH CH340K `1A86:7522`, [note](docs/essais/crowpanel-p4.md), code dans `essais/crowpanel-p4/`) : allumage ESP-IDF ≥ 5.4.2 + LVGL 9 (écran, tactile, révision de la carte, ordre des lignes de données), USB série vers le Mac (USB natif du P4 ou pont USB-série : relever VID/PID, la détection de l'étape 4 en dépend). Reste : essai en IDF 6.1.1, révision imprimée sur la carte.
 - [ ] **Écran rond en ESP-IDF** : portage des pilotes de l'exemple Arduino Waveshare (ST7701, CST820, extenseur TCA9554, buzzer EXIO8), LVGL 9.
 - [x] **Barre des menus en Go** (→ `fyne.io/systray` dans un binaire `beacon-menubar` à part, [note](docs/essais/barre-menus.md)) : icône (cgo) lancée depuis un LaunchAgent, menu, mise à jour du compteur.
-- [ ] **Outil de compilation des firmwares** : `idf.py` direct ou PlatformIO s'il suit ESP-IDF 5.4.2 sur le P4 ; tranché pendant l'essai CrowPanel, choix enveloppé par `dev.sh`.
+- [~] **Outil de compilation des firmwares** (→ `idf.py` direct, [note](docs/essais/crowpanel-p4.md#platformio-contre-idfpy) ; version d'IDF fixée après l'essai en 6.1.1) : `idf.py` direct ou PlatformIO s'il suit ESP-IDF 5.4.2 sur le P4 ; tranché pendant l'essai CrowPanel, choix enveloppé par `dev.sh`.
 
 ## 1 · Socle
 
