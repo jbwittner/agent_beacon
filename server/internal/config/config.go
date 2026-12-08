@@ -36,6 +36,8 @@ type Config struct {
 	Requests Requests `json:"requests"`
 	Web      Web      `json:"web"`
 	Menubar  Menubar  `json:"menubar"`
+	// Notifications : sortes de notifications produites (F20).
+	Notifications Notifications `json:"notifications"`
 }
 
 // Logs : taille du journal du serveur. Au-delà de MaxSizeMB, le fichier
@@ -70,6 +72,16 @@ type Menubar struct {
 	Enabled bool `json:"enabled"`
 }
 
+// Notifications : sortes de notifications produites par le serveur pour
+// les afficheurs. Une sorte désactivée n'apparaît plus dans la file (ni
+// écran, ni son) ; les demandes restent ouvertes et décidables.
+type Notifications struct {
+	Permission bool `json:"permission"`
+	Question   bool `json:"question"`
+	Failed     bool `json:"failed"`
+	Done       bool `json:"done"`
+}
+
 // Bornes des réglages.
 const (
 	MinLogSizeMB = 1
@@ -85,10 +97,11 @@ const (
 // Default : les réglages sans fichier.
 func Default() Config {
 	return Config{
-		Logs:     Logs{MaxSizeMB: 5, Keep: 3},
-		Requests: Requests{TimeoutS: 300},
-		Web:      Web{Port: 7342},
-		Menubar:  Menubar{Enabled: true},
+		Logs:          Logs{MaxSizeMB: 5, Keep: 3},
+		Requests:      Requests{TimeoutS: 300},
+		Web:           Web{Port: 7342},
+		Menubar:       Menubar{Enabled: true},
+		Notifications: Notifications{Permission: true, Question: true, Failed: true, Done: true},
 	}
 }
 

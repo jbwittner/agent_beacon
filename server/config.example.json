@@ -11,5 +11,11 @@
   },
   "menubar": {
     "enabled": true
+  },
+  "notifications": {
+    "permission": true,
+    "question": true,
+    "failed": true,
+    "done": true
   }
 }

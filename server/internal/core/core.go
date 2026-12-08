@@ -42,6 +42,7 @@ var (
 	ErrBadAnswer      = errors.New("décision invalide")
 	ErrUnknownSession = errors.New("session inconnue")
 	ErrInvalid        = errors.New("publication invalide")
+	ErrUnknownNotice  = errors.New("notification inconnue ou déjà levée")
 )
 
 // Valeurs par défaut des Options.
@@ -54,6 +55,9 @@ const (
 	// demande reste ouverte, son délai reprend).
 	DecideTimeout = 30 * time.Second
 	tickEvery     = time.Second
+	// EndKeep : une notification de fin (échec, terminé) que personne ne lève
+	// est oubliée au bout de ce délai.
+	EndKeep = 12 * time.Hour
 )
 
 // Options : réglages du cœur ; la valeur zéro de chaque champ prend le défaut.
@@ -63,6 +67,9 @@ type Options struct {
 	MaxRestartDelay time.Duration    // attente maximale (doublée à chaque échec) ; DefaultMaxRestartDelay
 	Log             *log.Logger      // nil : rien
 	Now             func() time.Time // nil : time.Now (les tests le remplacent)
+	// Disabled : sortes de notifications à ne pas produire (config
+	// notifications.*) ; les demandes restent ouvertes et décidables.
+	Disabled map[NoticeKind]bool
 }
 
 // Core : le cœur. Créé par New, sources ajoutées par Add avant Run.
@@ -78,6 +85,8 @@ type Core struct {
 	requests map[string]*request
 	paused   bool
 	subs     map[chan struct{}]struct{}
+	ends     map[string]*Notification // fins (échec, terminé), par session
+	seq      uint64                   // dernier numéro de notification
 }
 
 type entry struct {
@@ -96,8 +105,10 @@ type session struct {
 
 type request struct {
 	Request
-	entry  *entry
-	native string
+	entry     *entry
+	native    string
+	seq       uint64 // numéro de sa notification
+	dismissed bool   // notification acquittée
 }
 
 // New prépare un cœur sans source.
@@ -124,6 +135,7 @@ func New(opts Options) *Core {
 		byName:   map[string]*entry{},
 		sessions: map[string]*session{},
 		requests: map[string]*request{},
+		ends:     map[string]*Notification{},
 		subs:     map[chan struct{}]struct{}{},
 	}
 }
@@ -247,6 +259,7 @@ func (c *Core) end(e *entry, gen uint64, err error, shutdown bool) {
 	for id, s := range c.sessions {
 		if s.entry == e {
 			delete(c.sessions, id)
+			delete(c.ends, id)
 		}
 	}
 	if shutdown {
@@ -319,7 +332,8 @@ func (c *Core) claim(d Decision) (*request, error) {
 
 // ExpireDue retire les demandes dont le délai est dépassé (sauf celles dont
 // une décision s'exécute) et demande à leur source de rendre la main sans
-// décision. Run l'appelle chaque seconde.
+// décision. Il oublie aussi les notifications de fin plus vieilles que
+// EndKeep. Run l'appelle chaque seconde.
 func (c *Core) ExpireDue() {
 	now := c.opts.Now()
 	type due struct {
@@ -337,6 +351,17 @@ func (c *Core) ExpireDue() {
 		c.log.Printf("demande %s : délai dépassé, sans décision", id)
 	}
 	if len(expired) > 0 {
+		c.notify()
+	}
+	changed := false
+	for sid, n := range c.ends {
+		if now.Sub(n.Since) >= EndKeep {
+			delete(c.ends, sid)
+			changed = true
+			c.log.Printf("notification %s : oubliée après %v", n.ID, EndKeep)
+		}
+	}
+	if changed && len(expired) == 0 {
 		c.notify()
 	}
 	c.mu.Unlock()
@@ -372,7 +397,7 @@ func (c *Core) Paused() bool {
 func (c *Core) Snapshot() Snapshot {
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	s := Snapshot{Paused: c.paused, Sources: []SourceInfo{}, Sessions: []Session{}, Requests: []Request{}}
+	s := Snapshot{Paused: c.paused, Sources: []SourceInfo{}, Sessions: []Session{}, Requests: []Request{}, Notifications: []Notification{}}
 	for _, e := range c.sources {
 		s.Sources = append(s.Sources, SourceInfo{Name: e.name, Capabilities: e.caps, Health: e.health})
 	}
@@ -384,6 +409,7 @@ func (c *Core) Snapshot() Snapshot {
 		r.Answers = slices.Clone(r.Answers)
 		s.Requests = append(s.Requests, r)
 	}
+	s.Notifications = c.notifications()
 	slices.SortFunc(s.Sessions, func(a, b Session) int {
 		if n := a.Started.Compare(b.Started); n != 0 {
 			return n
@@ -461,6 +487,9 @@ func (s *sink) Session(x Session) error {
 	native := x.ID
 	x.ID, x.Source, x.Updated = id, s.e.name, now
 	c.sessions[id] = &session{Session: x, entry: s.e, native: native}
+	if ok {
+		c.sessionNotice(old.Session, x, now)
+	}
 	if !ok {
 		c.log.Printf("session %s : ouverte (%s)", id, x.State)
 	} else if old.State != x.State {
@@ -487,6 +516,7 @@ func (s *sink) SessionClosed(native string) {
 			delete(c.requests, rid)
 		}
 	}
+	delete(c.ends, id)
 	c.log.Printf("session %s : fermée", id)
 	c.notify()
 }
@@ -521,7 +551,7 @@ func (s *sink) Request(x Request) error {
 	if x.Kind == Permission && s.e.caps.ReplyPermission {
 		x.Answers = []Answer{AllowOnce, Deny}
 	}
-	c.requests[id] = &request{Request: x, entry: s.e, native: native}
+	c.requests[id] = &request{Request: x, entry: s.e, native: native, seq: c.nextSeq(now)}
 	c.log.Printf("demande %s : %s ouverte (session %s)", id, x.Kind, sid)
 	c.notify()
 	return nil

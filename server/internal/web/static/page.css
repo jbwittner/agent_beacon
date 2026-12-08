@@ -119,3 +119,9 @@ body[data-page="statut"] .onglet.statut { color: var(--texte); border-bottom-col
 .alerte { color: var(--rouge); font-size: 10px; vertical-align: 2px; }
 #onglets .pause { margin: 16px 24px 0; }
 a { color: var(--bleu); }
+
+/* Notifications et pastilles d'agents (S10). */
+.plus { color: var(--doux); font-size: 13px; font-weight: normal; }
+.acquittees, .agents { color: var(--doux); font-size: 13px; margin: 8px 0 0; }
+.pastille { display: inline-block; min-width: 18px; padding: 0 5px; border-radius: 9px; background: var(--orange); color: var(--carte); text-align: center; font-size: 12px; }
+.pastille.vide { background: var(--gris); }

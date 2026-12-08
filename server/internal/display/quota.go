@@ -1,0 +1,240 @@
+package display
+
+import (
+	"time"
+
+	"github.com/jbwittner/agent_beacon/server/internal/core"
+)
+
+// Level : comment présenter une valeur de quota. Les seuils s'appliquent à
+// chaque fenêtre, sur le pourcentage affiché (arrondi) : un « 80 % » à
+// l'écran est toujours « warning », le chiffre et la couleur ne se
+// contredisent jamais.
+type Level string
+
+// Niveaux.
+const (
+	Normal   Level = "normal"   // sous WarningPercent
+	Warning  Level = "warning"  // de WarningPercent à CriticalPercent exclu
+	Critical Level = "critical" // à partir de CriticalPercent
+	Stale    Level = "stale"    // mesure plus vieille que StaleAfter : valeur gardée, grisée
+	Absent   Level = "absent"   // donnée manquante : jamais 0 %
+	Expired  Level = "expired"  // réinitialisation passée : la valeur décrit une période finie
+)
+
+// Seuils.
+const (
+	WarningPercent  = 80
+	CriticalPercent = 95
+	// StaleAfter : au-delà, une mesure est montrée grisée avec son âge plutôt
+	// que retirée (deux mesures prévues de 10 min ont manqué).
+	StaleAfter = 20 * time.Minute
+)
+
+// Textes des quotas.
+const (
+	textUnknownValue  = "--"
+	textWindowMissing = "donnée absente"
+	textResetUnknown  = "reset inconnu"
+	textResetPassed   = "reset atteint"
+	textResetIn       = "reset dans "
+	textRefreshIn     = "Maj : "
+	textRefreshing    = "Maj : en cours"
+	textMeasuredAgo   = "mesuré il y a "
+	textAgo           = "il y a "
+	textWaiting       = "En attente de données"
+	textSeeServer     = "Voir Agent Beacon sur le PC"
+)
+
+// WindowView : une fenêtre de quota prête à afficher.
+type WindowView struct {
+	Name    string `json:"name"`
+	Caption string `json:"caption"` // « Session 5 h », « 7 jours », « Crédits du mois »
+	Level   Level  `json:"level"`
+	Percent int    `json:"percent"` // arrondi ; 0 si absent ou expiré
+	Arc     int    `json:"arc"`     // longueur d'un anneau, 0 à 100
+	Value   string `json:"value"`   // « 62 % », « -- »
+	Reset   string `json:"reset"`   // « reset dans 1 h 30 », « reset inconnu »…
+	// ResetInS : secondes avant la réinitialisation, que l'afficheur décompte
+	// seul ; -1 : inconnue ou sans objet.
+	ResetInS int    `json:"reset_in_s"`
+	Count    string `json:"count"` // « 2 371 / 6 000 » ; vide : pas de compteur
+}
+
+// QuotaView : les quotas d'un fournisseur prêts à afficher.
+type QuotaView struct {
+	Provider string `json:"provider"`
+	Name     string `json:"name"` // « Claude », « Copilot »
+	// Title, Detail : message qui remplace les valeurs quand elles ne sont pas
+	// lisibles (« En veille » / « Ouvre Claude Code ») ; vides sinon.
+	Title   string       `json:"title"`
+	Detail  string       `json:"detail"`
+	Windows []WindowView `json:"windows"`
+	// Refresh : bas d'écran, prochaine mesure et âge d'une mesure ancienne
+	// (« Maj : 7 min », « il y a 25 min · Maj : 3 min ») ; vide : rien à dire.
+	Refresh string `json:"refresh"`
+	// AgeS, NextInS : âge de la mesure et secondes avant la suivante ; -1 :
+	// inconnus.
+	AgeS    int  `json:"age_s"`
+	NextInS int  `json:"next_in_s"`
+	Stale   bool `json:"stale"`
+	Test    bool `json:"test"`
+}
+
+// ProviderName : « Claude », « Copilot », sinon le nom tel quel.
+func ProviderName(p string) string {
+	switch p {
+	case "claude":
+		return "Claude"
+	case "copilot":
+		return "Copilot"
+	}
+	return p
+}
+
+// Caption : légende d'une fenêtre.
+func Caption(name string) string {
+	switch name {
+	case core.WindowFiveHour:
+		return "Session 5 h"
+	case core.WindowSevenDay:
+		return "7 jours"
+	case core.WindowMonth:
+		return "Crédits du mois"
+	}
+	return name
+}
+
+// WindowLevel : le niveau d'une fenêtre, dans cet ordre : absente,
+// réinitialisation passée, mesure ancienne, puis les seuils.
+func WindowLevel(w core.QuotaWindow, stale bool, now time.Time) Level {
+	switch {
+	case !w.Known:
+		return Absent
+	case !w.ResetAt.IsZero() && !w.ResetAt.After(now):
+		return Expired
+	case stale:
+		return Stale
+	}
+	switch p := Percent(w.Used); {
+	case p >= CriticalPercent:
+		return Critical
+	case p >= WarningPercent:
+		return Warning
+	}
+	return Normal
+}
+
+// Window : la vue d'une fenêtre. stale : la mesure du fournisseur est
+// ancienne (voir IsStale).
+func Window(w core.QuotaWindow, stale bool, now time.Time) WindowView {
+	v := WindowView{Name: w.Name, Caption: Caption(w.Name), Level: WindowLevel(w, stale, now), Value: textUnknownValue, ResetInS: -1}
+	switch v.Level {
+	case Absent:
+		v.Reset = textWindowMissing
+		return v
+	case Expired:
+		v.Reset = textResetPassed
+		return v
+	}
+	v.Percent = Percent(w.Used)
+	v.Arc = min(max(v.Percent, 0), 100)
+	v.Value = FormatPercent(w.Used)
+	if w.ResetAt.IsZero() {
+		v.Reset = textResetUnknown
+	} else {
+		v.ResetInS = seconds(w.ResetAt.Sub(now))
+		v.Reset = textResetIn + FormatDuration(w.ResetAt.Sub(now))
+	}
+	if w.Limit > 0 {
+		v.Count = FormatCount(w.Count, w.Limit)
+	}
+	return v
+}
+
+// IsStale : la mesure date de plus de StaleAfter.
+func IsStale(q core.Quota, now time.Time) bool {
+	return !q.MeasuredAt.IsZero() && now.Sub(q.MeasuredAt) > StaleAfter
+}
+
+// StatusTexts : le message qui remplace les valeurs d'un fournisseur dont
+// les quotas ne sont pas lisibles, propre au fournisseur (Claude Code pour
+// Claude, opencode pour Copilot) ; vides pour QuotaOK.
+func StatusTexts(provider string, status core.QuotaStatus) (title, detail string) {
+	claude := provider == "claude"
+	switch status {
+	case core.QuotaOK:
+		return "", ""
+	case core.QuotaTokenExpired:
+		if claude { // le jeton GitHub n'expire pas : motif inattendu sinon
+			return "En veille", "Ouvre Claude Code"
+		}
+	case core.QuotaAuthRefused:
+		if claude {
+			return "Accès Claude refusé", "Reconnecte Claude Code"
+		}
+		return "Accès Copilot refusé", "Reconnecte opencode"
+	case core.QuotaNoCredentials:
+		if claude {
+			return "Claude Code introuvable", "Connecte-toi à Claude Code"
+		}
+		return "Copilot introuvable", "Connecte-toi dans opencode"
+	case core.QuotaDisabled:
+		return "Désactivé", textSeeServer
+	}
+	return "Quotas indisponibles", textSeeServer
+}
+
+// Quota : la vue des quotas d'un fournisseur. q nil : aucune mesure encore
+// (« En attente de données »).
+func Quota(provider string, q *core.Quota, now time.Time) QuotaView {
+	v := QuotaView{Provider: provider, Name: ProviderName(provider), Windows: []WindowView{}, AgeS: -1, NextInS: -1}
+	if q == nil {
+		v.Title = textWaiting
+		return v
+	}
+	v.Test = q.Test
+	if !q.NextAt.IsZero() {
+		v.NextInS = seconds(q.NextAt.Sub(now))
+	}
+	if !q.MeasuredAt.IsZero() {
+		v.AgeS = seconds(now.Sub(q.MeasuredAt))
+	}
+	if v.Title, v.Detail = StatusTexts(provider, q.Status); v.Title != "" {
+		return v
+	}
+	v.Stale = IsStale(*q, now)
+	for _, w := range q.Windows {
+		v.Windows = append(v.Windows, Window(w, v.Stale, now))
+	}
+	v.Refresh = refresh(*q, v.Stale, now)
+	return v
+}
+
+// refresh : le bas d'écran. Rien si on ne connaît ni la prochaine mesure ni
+// l'âge ; l'âge n'apparaît que pour une mesure ancienne.
+func refresh(q core.Quota, stale bool, now time.Time) string {
+	nextKnown := !q.NextAt.IsZero()
+	refreshing := nextKnown && !q.NextAt.After(now)
+	next := ""
+	if nextKnown {
+		next = FormatDuration(q.NextAt.Sub(now))
+	}
+	if !stale {
+		switch {
+		case refreshing:
+			return textRefreshing
+		case nextKnown:
+			return textRefreshIn + next
+		}
+		return ""
+	}
+	age := FormatDuration(now.Sub(q.MeasuredAt))
+	switch {
+	case refreshing:
+		return textAgo + age + " · " + textRefreshing
+	case nextKnown:
+		return textAgo + age + " · " + textRefreshIn + next
+	}
+	return textMeasuredAgo + age
+}

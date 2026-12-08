@@ -60,34 +60,8 @@ func decide(args []string) error {
 	default:
 		return fmt.Errorf("réponse %q : allow ou deny", answer)
 	}
-	a, err := readAccess()
-	if err != nil {
-		return err
-	}
-	body, _ := json.Marshal(map[string]string{"request_id": id, "answer": answer, "message": *msg, "from": "commande"})
-	req, err := http.NewRequest(http.MethodPost, a.Endpoint(web.DecisionPath), bytes.NewReader(body))
-	if err != nil {
-		return err
-	}
-	req.Header.Set("Content-Type", "application/json")
-	a.Set(req)
-	client := &http.Client{Timeout: time.Minute}
-	resp, err := client.Do(req)
-	if err != nil {
-		return fmt.Errorf("serveur injoignable : %v", err)
-	}
-	defer resp.Body.Close()
-	data, _ := io.ReadAll(io.LimitReader(resp.Body, 64<<10))
-	var res struct {
-		OK    bool   `json:"ok"`
-		Error string `json:"error"`
-	}
-	json.Unmarshal(data, &res)
-	if resp.StatusCode != http.StatusOK || !res.OK {
-		if res.Error == "" {
-			res.Error = fmt.Sprintf("%s %s", resp.Status, bytes.TrimSpace(data))
-		}
-		return fmt.Errorf("demande %s : %s", id, res.Error)
+	if err := postAction(web.DecisionPath, map[string]string{"request_id": id, "answer": answer, "message": *msg, "from": "commande"}); err != nil {
+		return fmt.Errorf("demande %s : %w", id, err)
 	}
 	verb := "autorisée une fois"
 	if answer == "deny" {
@@ -234,4 +208,62 @@ func hooksCheck(timeout time.Duration) func() web.Check {
 		}
 		return web.Check{Text: fmt.Sprintf("dans %s, %s ; attendu %s : ./dev.sh hooks install", h.Settings, st.Text(), hookPath)}
 	}
+}
+
+// postAction envoie une action au serveur en marche, avec le jeton local.
+func postAction(path string, payload any) error {
+	a, err := readAccess()
+	if err != nil {
+		return err
+	}
+	body, _ := json.Marshal(payload)
+	req, err := http.NewRequest(http.MethodPost, a.Endpoint(path), bytes.NewReader(body))
+	if err != nil {
+		return err
+	}
+	req.Header.Set("Content-Type", "application/json")
+	a.Set(req)
+	client := &http.Client{Timeout: time.Minute}
+	resp, err := client.Do(req)
+	if err != nil {
+		return fmt.Errorf("serveur injoignable : %v", err)
+	}
+	defer resp.Body.Close()
+	data, _ := io.ReadAll(io.LimitReader(resp.Body, 64<<10))
+	var res struct {
+		OK    bool   `json:"ok"`
+		Error string `json:"error"`
+	}
+	json.Unmarshal(data, &res)
+	if resp.StatusCode != http.StatusOK || !res.OK {
+		if res.Error == "" {
+			res.Error = fmt.Sprintf("%s %s", resp.Status, bytes.TrimSpace(data))
+		}
+		return errors.New(res.Error)
+	}
+	return nil
+}
+
+// dismiss : « agent-beacon dismiss <notification> », acquitte une
+// notification du serveur en marche (une permission acquittée reste en
+// attente : rien n'est refusé).
+func dismiss(args []string) error {
+	fs := flag.NewFlagSet("dismiss", flag.ContinueOnError)
+	fs.Usage = func() {
+		fmt.Fprintln(fs.Output(), "usage : agent-beacon dismiss <notification>")
+		fmt.Fprintln(fs.Output(), "  <notification> : identifiant montré par la page de suivi (claude-code/r3, claude-code/<session>#<n>…)")
+	}
+	if err := fs.Parse(args); err != nil {
+		return err
+	}
+	if fs.NArg() != 1 {
+		fs.Usage()
+		return errors.New("notification attendue")
+	}
+	id := fs.Arg(0)
+	if err := postAction(web.DismissPath, map[string]string{"id": id}); err != nil {
+		return fmt.Errorf("notification %s : %w", id, err)
+	}
+	fmt.Printf("notification %s : acquittée\n", id)
+	return nil
 }

@@ -40,22 +40,48 @@
 {{- if .Paused}}<p class="pause">En pause : aucune décision n'est acceptée, la surveillance continue.</p>{{end}}
 {{end}}
 
-{{/* Onglet « En cours » : ce que font les agents. */}}
+{{/* Onglet « En cours » : ce que font les agents. Textes, durées et
+     priorités calculés par le serveur (paquet display), comme sur les écrans. */}}
 {{define "encours"}}
+<section>
+  <h2>Notifications <span class="nb{{if .Notices}} attente{{end}}">{{len .Notices}}</span>{{if .More}} <span class="plus" title="derrière la première, montrées aux appuis suivants">{{.More}}</span>{{end}}</h2>
+  {{- if .Notices}}
+  <table>
+    <thead><tr><th>Notification</th><th>Session</th><th>Outil</th><th>Depuis</th><th>Apparue</th><th>Identifiant</th></tr></thead>
+    <tbody>
+    {{- range .Notices}}
+      <tr>
+        <td><span class="badge {{.Kind}}">{{.Title}}</span></td>
+        <td>{{.Session}}</td>
+        <td>{{.Label}}</td>
+        <td>{{.SinceText}}</td>
+        <td>{{.Since}}</td>
+        <td><code>{{.ID}}</code></td>
+      </tr>
+    {{- end}}
+    </tbody>
+  </table>
+  {{- else}}
+  <p class="vide">Aucune notification : rien n'attend l'utilisateur.</p>
+  {{- end}}
+  {{- if .Dismissed}}
+  <p class="acquittees">Acquittées (plus montrées aux afficheurs, la demande reste en attente) : {{range $i, $n := .Dismissed}}{{if $i}} · {{end}}{{$n.Title}} — {{$n.Session}} (<code>{{$n.ID}}</code>){{end}}</p>
+  {{- end}}
+  <p class="agents">Agents actifs : {{range $i, $a := .Agents}}{{if $i}} · {{end}}{{$a.Name}} <span class="pastille{{if not $a.Badge}} vide{{end}}">{{if $a.Badge}}{{$a.Badge}}{{else}}0{{end}}</span>{{end}} <span class="desc">(sessions qui travaillent ou attendent une réponse)</span></p>
+</section>
 <section>
   <h2>Demandes en attente <span class="nb">{{len .Requests}}</span></h2>
   {{- if .Requests}}
   <table>
-    <thead><tr><th>Demande</th><th>Sorte</th><th>Session</th><th>Texte</th><th>Réponses possibles</th><th>Apparue</th><th>Délai</th></tr></thead>
+    <thead><tr><th>Demande</th><th>Session</th><th>Texte</th><th>Réponses possibles</th><th>Depuis</th><th>Délai</th></tr></thead>
     <tbody>
     {{- range .Requests}}
       <tr>
-        <td><code>{{.ID}}</code></td>
-        <td><span class="badge {{.Kind}}">{{.Kind}}</span></td>
-        <td>{{.Session}}</td>
+        <td><span class="badge {{.Kind}}">{{.Title}}</span><div class="desc"><code>{{.ID}}</code></div></td>
+        <td>{{.Session}}{{if .Label}}<div class="desc">{{.Label}}</div>{{end}}</td>
         <td><code class="texte">{{.Text}}</code>{{if .Description}}<div class="desc">{{.Description}}</div>{{end}}</td>
         <td>{{if .Deciding}}<span class="badge deciding">décision en cours</span>{{else if .Answers}}{{range $i, $a := .Answers}}{{if $i}} · {{end}}<code>{{$a}}</code>{{end}}{{else}}aucune (montrée seulement){{end}}</td>
-        <td>{{.Created}}</td>
+        <td>{{.SinceText}}<div class="desc">{{.Created}}</div></td>
         <td class="delai">{{.RemainingS}} s</td>
       </tr>
     {{- end}}
@@ -69,20 +95,17 @@
   <h2>Sessions <span class="nb">{{len .Sessions}}</span></h2>
   {{- if .Sessions}}
   <table>
-    <thead><tr><th>Outil</th><th>Origine</th><th>Projet</th><th>Titre</th><th>Modèle</th><th>Branche</th><th>État</th><th>Contexte</th><th>Début</th><th>Durée</th><th>Mise à jour</th></tr></thead>
+    <thead><tr><th>Session</th><th>Outil</th><th>État</th><th>Modèle</th><th>Branche</th><th>Contexte</th><th>Durée</th><th>Mise à jour</th></tr></thead>
     <tbody>
     {{- range .Sessions}}
       <tr>
-        <td><code>{{.Tool}}</code>{{if .Provider}} <span class="fournisseur">{{.Provider}}</span>{{end}}</td>
-        <td>{{.Origin}}{{if .Autonomous}} <span class="fournisseur" title="personne devant la session : pas de notification « terminé »">autonome</span>{{end}}</td>
-        <td>{{.Project}}</td>
-        <td>{{.Title}}</td>
+        <td>{{if .Name}}{{.Name}}{{else}}<code>{{.ID}}</code>{{end}}</td>
+        <td>{{.Label}}{{if .Autonomous}} <span class="fournisseur" title="personne devant la session : pas de notification « terminé »">autonome</span>{{end}}{{if .Provider}} <span class="fournisseur">{{.Provider}}</span>{{end}}</td>
+        <td><span class="badge {{.State}}">{{.StateLabel}}</span></td>
         <td><code>{{.Model}}</code></td>
         <td><code>{{.Branch}}</code></td>
-        <td><span class="badge {{.State}}">{{.State}}</span></td>
-        <td>{{if .ContextTokens}}{{.ContextTokens}} tokens{{end}}</td>
-        <td>{{.Started}}</td>
-        <td>{{.Duration}}</td>
+        <td>{{.Context}}</td>
+        <td>{{.Duration}}{{if .Started}}<div class="desc">depuis {{.Started}}</div>{{end}}</td>
         <td>{{.Updated}}</td>
       </tr>
     {{- end}}

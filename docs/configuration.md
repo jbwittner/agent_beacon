@@ -58,3 +58,22 @@ Un port déjà pris n'empêche pas le serveur de tourner : le journal dit « pag
 | `menubar.enabled` | `true` | `true` ou `false` | Le serveur lance l'icône (`beacon-menubar`, macOS seulement), la relance si elle plante et l'arrête avec lui. Elle lit l'état sur la page de suivi : avec `web.port` à `0`, pas d'icône. |
 
 Programme absent ou plantages répétés : le serveur continue sans icône et le dit dans le journal. Voir [docs/interface.md](interface.md#icône-de-barre-des-menus).
+
+### `notifications` : sortes de notifications
+
+| Clé | Défaut | Bornes | Effet |
+| --- | --- | --- | --- |
+| `notifications.permission` | `true` | `true` ou `false` | Notification « Autorisation demandée » pour chaque permission en attente. |
+| `notifications.question` | `true` | `true` ou `false` | Notification « Question posée » pour chaque question ou plan à approuver. |
+| `notifications.failed` | `true` | `true` ou `false` | Notification « Échec » quand un tour finit sur une erreur (quota, API…). |
+| `notifications.done` | `true` | `true` ou `false` | Notification « Terminé » quand un tour qui travaillait se termine (jamais pour une session autonome, `claude -p`). |
+
+Une sorte désactivée n'entre plus dans la file : ni écran, ni son, ni ligne sur la page. Les demandes, elles, restent ouvertes et décidables : désactiver `permission` n'autorise ni ne refuse rien. Voir [docs/serveur.md](serveur.md#notifications).
+
+Exemple, sans « Terminé » :
+
+```json
+{
+  "notifications": { "done": false }
+}
+```

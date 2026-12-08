@@ -128,6 +128,8 @@ Une fois le service installé (ou mis à jour : l'ancien programme du service ne
 
 `./dev.sh hooks status` dit si nos hooks sont **installés** (toutes les entrées, vers ce `beacon-hook`, avec les bons délais), **absents** ou **à mettre à jour** ; l'onglet Statut de la page le montre aussi. `./dev.sh hooks uninstall` les retire, et `./dev.sh uninstall` le fait avant de retirer le service. Les hooks restent en place quand le serveur est arrêté : `beacon-hook` se tait alors (aucune erreur, aucune attente). Les sessions déjà ouvertes prennent les hooks en compte quand Claude relit sa configuration ; au besoin, relancer la session.
 
+**Ne pas cumuler** : si les hooks sont installés dans `~/.claude/settings.json`, ne pas déclarer aussi `beacon-hook` dans le `settings.json` d'un projet. Claude lancerait les deux, et chaque permission ferait deux demandes sur la page (constaté par l'e2e, qui lance donc Claude avec `--setting-sources project,local`).
+
 `./dev.sh hooks` seul affiche le bloc, pour un essai limité à un projet :
 
 ```bash
@@ -158,7 +160,7 @@ Les tests unitaires de la source rejouent des suites d'événements écrites à 
 
 - Un **serveur de test** tourne à part : dossiers dans `.build/e2e/<date>/home` (variable `AGENT_BEACON_HOME`, voir [docs/serveur.md](serveur.md#fichiers)), port libre, délai des demandes de 10 s, sans icône. Le service n'est pas touché ; `beacon-hook`, qui hérite de la variable par Claude, joint ce serveur-là. Ce serveur amorce aussi les sessions Claude ouvertes ailleurs sur le poste (`sessions/<pid>.json`) : le test ne regarde que celle du projet d'essai.
 - Un **projet d'essai** fixe (`.build/e2e/projet`, pour que la confiance du dossier reste acquise) déclare `beacon-hook` dans son `.claude/settings.json` et dit à l'agent, dans son `CLAUDE.md`, de lancer les commandes telles quelles.
-- Un vrai **`claude --model haiku --permission-mode default`** interactif tourne dans un terminal virtuel (paquet `internal/pty`, Go pur). Le test tape les messages et les réponses aux dialogues (Entrée pour « Yes », Échap pour non), au moment où le serveur montre la demande ; il vérifie l'état du serveur (`/api/etat`), le disque (fichier créé ou non) et l'écran de Claude.
+- Un vrai **`claude --model haiku --permission-mode default --setting-sources project,local`** interactif tourne (réglages du projet d'essai seulement : des hooks installés dans `~/.claude/settings.json` doubleraient chaque demande) dans un terminal virtuel (paquet `internal/pty`, Go pur). Le test tape les messages et les réponses aux dialogues (Entrée pour « Yes », Échap pour non), au moment où le serveur montre la demande ; il vérifie l'état du serveur (`/api/etat`), le disque (fichier créé ou non) et l'écran de Claude.
 
 | Cas | Ce qui est vérifié |
 | --- | --- |

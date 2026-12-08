@@ -137,7 +137,8 @@ func TestStateShowsCore(t *testing.T) {
 	for _, want := range []string{
 		"<code>essai</code>", "outil absent", // source
 		"beacon · Refonte", "rm -rf &lt;build&gt;", "Nettoyer", "<code>allow_once</code> · <code>deny</code>", "300 s", // demande
-		"claude-code", "Desktop", "claude-opus-5-5", "42000 tokens", `badge waiting`, // session
+		"Claude · Desktop", "claude-opus-5-5", "42 000 tokens", `badge waiting">Attend une réponse`, // session
+		`badge permission">Autorisation demandée`, "à l&#39;instant", "Agents actifs", // file
 		"En pause", "10:00:00",
 	} {
 		if !strings.Contains(body, want) {
@@ -366,26 +367,13 @@ func TestServerBlock(t *testing.T) {
 	}
 	body := get(t, s, "GET", "127.0.0.1:7342", "/etat").Body.String()
 	for _, want := range []string{
-		"<h2>Serveur</h2>", "depuis 3 h 05 min", "pid 4242", "valeurs par défaut",
+		"<h2>Serveur</h2>", "depuis 3 h 05", "pid 4242", "valeurs par défaut",
 		"requests.timeout_s = 300", "web.port = 7342", "agent-beacon.log",
 		`badge ok">trouvé</span> Claude Code : installé`, `badge error">absent</span> opencode : introuvable`, `badge stopped">absent</span> opencode Desktop`,
 		"lancée par le serveur", "<th>Pause</th><td>non</td>",
 	} {
 		if !strings.Contains(body, want) {
 			t.Errorf("bloc Serveur sans %q", want)
-		}
-	}
-}
-
-func TestUptime(t *testing.T) {
-	for d, want := range map[time.Duration]string{
-		30 * time.Second:                "moins d'une minute",
-		12*time.Minute + 59*time.Second: "12 min",
-		3*time.Hour + 5*time.Minute:     "3 h 05 min",
-		50 * time.Hour:                  "2 j 2 h",
-	} {
-		if got := uptime(d); got != want {
-			t.Errorf("%v : %q, attendu %q", d, got, want)
 		}
 	}
 }
@@ -596,7 +584,7 @@ func TestActionsNeedToken(t *testing.T) {
 	hits := 0
 	s.Claude = http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { hits++ })
 	s.Token = testToken
-	for _, path := range []string{"/hook/claude", "/api/decision"} {
+	for _, path := range []string{"/hook/claude", "/api/decision", "/api/dismiss"} {
 		cases := []struct {
 			headers map[string]string
 			code    int
@@ -796,7 +784,7 @@ func TestSessionDurationAndHooks(t *testing.T) {
 	s.Info = Info{Started: t0}
 	src.Sink().Session(core.Session{ID: "s1", Tool: "claude-code", Origin: "Autonome", Autonomous: true, State: core.Running, Started: t0.Add(-75 * time.Minute)})
 	body := get(t, s, "GET", "127.0.0.1:7342", "/etat").Body.String()
-	for _, want := range []string{"1 h 15 min", ">autonome<"} {
+	for _, want := range []string{"1 h 15", ">autonome<"} {
 		if !strings.Contains(body, want) {
 			t.Errorf("état sans %q", want)
 		}
@@ -816,5 +804,26 @@ func TestSessionDurationAndHooks(t *testing.T) {
 		if body := get(t, s, "GET", "127.0.0.1:7342", "/statut").Body.String(); !strings.Contains(body, c.want) {
 			t.Errorf("statut sans %q", c.want)
 		}
+	}
+}
+
+func TestDismissAPI(t *testing.T) {
+	s, src, c := setup(t)
+	s.Token = testToken
+	sink := src.Sink()
+	sink.Session(core.Session{ID: "s1", State: core.Waiting})
+	sink.Request(core.Request{ID: "r1", SessionID: "s1", Kind: core.Permission, Text: "ls"})
+	if w := post(t, s, "/api/dismiss", `pas du json`, bearer); w.Code != http.StatusBadRequest {
+		t.Errorf("illisible : %d", w.Code)
+	}
+	if w := post(t, s, "/api/dismiss", `{"id":"essai/inconnue"}`, bearer); w.Code != http.StatusNotFound {
+		t.Errorf("inconnue : %d", w.Code)
+	}
+	if w := post(t, s, "/api/dismiss", `{"id":"essai/r1"}`, bearer); w.Code != http.StatusOK {
+		t.Fatalf("acquittement : %d %s", w.Code, w.Body)
+	}
+	snap := c.Snapshot()
+	if len(snap.Requests) != 1 || len(snap.Notifications) != 1 || !snap.Notifications[0].Dismissed {
+		t.Errorf("après acquittement : %+v", snap)
 	}
 }

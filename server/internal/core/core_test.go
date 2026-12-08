@@ -45,8 +45,16 @@ var canReply = core.Capabilities{ReplyPermission: true}
 // start lance un cœur avec une source factice « essai ».
 func start(t *testing.T, caps core.Capabilities) *rig {
 	t.Helper()
+	return startWith(t, caps, core.Options{})
+}
+
+// startWith : comme start, avec des options (délai, horloge et relance
+// fixés par le test).
+func startWith(t *testing.T, caps core.Capabilities, opts core.Options) *rig {
+	t.Helper()
 	clk := &clock{t: t0}
-	c := core.New(core.Options{Timeout: 5 * time.Minute, RestartDelay: 10 * time.Millisecond, Now: clk.Now})
+	opts.Timeout, opts.RestartDelay, opts.Now = 5*time.Minute, 10*time.Millisecond, clk.Now
+	c := core.New(opts)
 	src := fake.New("essai", caps)
 	if err := c.Add(src); err != nil {
 		t.Fatal(err)

@@ -2,18 +2,19 @@ package web
 
 import (
 	"fmt"
-	"math"
+	"slices"
 	"strings"
 	"time"
 
 	"github.com/jbwittner/agent_beacon/server/internal/core"
+	"github.com/jbwittner/agent_beacon/server/internal/display"
 	"github.com/jbwittner/agent_beacon/server/internal/ressources"
 )
 
-// État brut du cœur mis en forme pour la page. Les textes calculés (libellés
-// d'état, durées relatives, priorités) viendront des règles d'affichage
-// (S10), communes à la page et aux écrans ; d'ici là, la page montre les
-// valeurs telles quelles, avec des heures et des secondes.
+// État du cœur mis en forme pour la page : les textes, durées, priorités et
+// compteurs viennent des règles d'affichage (paquet display), les mêmes que
+// sur les écrans ; la page n'ajoute que les heures (15:04:05) et quelques
+// valeurs brutes utiles au suivi (identifiants, états).
 
 type view struct {
 	Tab      string // onglet affiché (page complète) ; vide pour les morceaux
@@ -25,6 +26,12 @@ type view struct {
 	Sources  []sourceView
 	Requests []requestView
 	Sessions []sessionView
+	// Notices : la file montrée aux afficheurs, la plus urgente d'abord ;
+	// More : « +N » derrière la première ; Dismissed : les acquittées.
+	Notices   []noticeView
+	More      string
+	Dismissed []noticeView
+	Agents    []agentView // pastille d'agents par fournisseur
 }
 
 type serverView struct {
@@ -42,17 +49,26 @@ type sourceView struct {
 }
 
 type requestView struct {
-	core.Request
-	Session    string // projet et titre de la session, sinon son identifiant
-	Created    string
-	RemainingS int // secondes avant le délai, jamais négatif
+	display.RequestView
+	Created string
 }
 
 type sessionView struct {
-	core.Session
-	Started  string
-	Duration string // depuis le début de la session
-	Updated  string
+	display.SessionView
+	Started string
+	Updated string
+}
+
+type noticeView struct {
+	display.NoticeView
+	Since string // heure d'apparition
+}
+
+// agentView : agents actifs d'un fournisseur et le texte de sa pastille.
+type agentView struct {
+	Name  string
+	Count int
+	Badge string
 }
 
 func clock(t time.Time) string {
@@ -70,7 +86,7 @@ func (s *Server) view(snap core.Snapshot) view {
 		v.Alert = v.Alert || (!t.OK && !t.Optional)
 	}
 	if !s.Info.Started.IsZero() {
-		v.Server.Uptime = uptime(now.Sub(s.Info.Started))
+		v.Server.Uptime = display.FormatDuration(now.Sub(s.Info.Started))
 	}
 	if s.Hooks != nil {
 		c := s.Hooks()
@@ -84,55 +100,38 @@ func (s *Server) view(snap core.Snapshot) view {
 			v.Server.UsageErr = err.Error()
 		}
 	}
-	names := map[string]string{}
-	for _, x := range snap.Sessions {
-		sv := sessionView{Session: x, Started: clock(x.Started), Updated: clock(x.Updated)}
-		if !x.Started.IsZero() {
-			sv.Duration = uptime(now.Sub(x.Started))
-		}
-		v.Sessions = append(v.Sessions, sv)
-		name := x.Project
-		if x.Title != "" {
-			if name != "" {
-				name += " · "
-			}
-			name += x.Title
-		}
-		if name == "" {
-			name = x.ID
-		}
-		names[x.ID] = name
-	}
 	for _, x := range snap.Sources {
 		v.Sources = append(v.Sources, sourceView{SourceInfo: x, Since: clock(x.Health.Since)})
 		v.Alert = v.Alert || x.Health.State == core.Error
 	}
-	for _, x := range snap.Requests {
-		left := int(math.Ceil(x.Deadline.Sub(now).Seconds()))
-		v.Requests = append(v.Requests, requestView{
-			Request:    x,
-			Session:    names[x.SessionID],
-			Created:    clock(x.Created),
-			RemainingS: max(left, 0),
-		})
+
+	a := display.Build(snap, now)
+	for _, x := range a.Sessions {
+		v.Sessions = append(v.Sessions, sessionView{SessionView: x, Started: clock(x.Session.Started), Updated: clock(x.Session.Updated)})
+	}
+	for _, x := range a.Requests {
+		v.Requests = append(v.Requests, requestView{RequestView: x, Created: clock(x.Request.Created)})
+	}
+	for _, x := range a.Notices {
+		v.Notices = append(v.Notices, noticeView{NoticeView: x, Since: clock(x.Notification.Since)})
+	}
+	for _, x := range a.Dismissed {
+		v.Dismissed = append(v.Dismissed, noticeView{NoticeView: x, Since: clock(x.Notification.Since)})
+	}
+	v.More = a.More
+	// Fournisseurs connus toujours montrés (pastille vide à zéro), puis les
+	// autres qui ont des agents.
+	providers := []string{"claude", "copilot"}
+	for p := range a.Agents {
+		if p != "claude" && p != "copilot" {
+			providers = append(providers, p)
+		}
+	}
+	slices.Sort(providers[2:])
+	for _, p := range providers {
+		v.Agents = append(v.Agents, agentView{Name: display.ProviderName(p), Count: a.Agents[p], Badge: display.Badge(a.Agents[p])})
 	}
 	return v
-}
-
-// uptime : durée de marche à la minute (« moins d'une minute », « 12 min »,
-// « 3 h 05 min », « 2 j 4 h »). Mise en forme provisoire, avant les règles
-// d'affichage communes (S10).
-func uptime(d time.Duration) string {
-	m := int(d / time.Minute)
-	switch {
-	case m < 1:
-		return "moins d'une minute"
-	case m < 60:
-		return fmt.Sprintf("%d min", m)
-	case m < 24*60:
-		return fmt.Sprintf("%d h %02d min", m/60, m%60)
-	}
-	return fmt.Sprintf("%d j %d h", m/(24*60), m%(24*60)/60)
 }
 
 // usageLine : la consommation d'un processus sur la fenêtre, par exemple

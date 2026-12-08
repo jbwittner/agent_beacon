@@ -162,6 +162,7 @@ func (s *Server) Handler() http.Handler {
 		mux.Handle("POST "+HookPath, s.withToken(s.Claude))
 	}
 	mux.Handle("POST "+DecisionPath, s.withToken(http.HandlerFunc(s.serveDecision)))
+	mux.Handle("POST "+DismissPath, s.withToken(http.HandlerFunc(s.serveDismiss)))
 	return s.guard(mux)
 }
 
@@ -169,10 +170,11 @@ func (s *Server) Handler() http.Handler {
 const (
 	HookPath     = "/hook/claude" // hooks de Claude Code, relayés par beacon-hook
 	DecisionPath = "/api/decision"
+	DismissPath  = "/api/dismiss" // acquitter une notification
 )
 
 // actions : les routes qui acceptent POST, derrière le jeton.
-var actions = map[string]bool{HookPath: true, DecisionPath: true}
+var actions = map[string]bool{HookPath: true, DecisionPath: true, DismissPath: true}
 
 // withToken : jeton local exigé, pas d'en-tête Origin (un navigateur en
 // met un à toute requête POST), corps JSON.
@@ -227,6 +229,23 @@ func (s *Server) serveDecision(w http.ResponseWriter, r *http.Request) {
 		code = http.StatusBadRequest
 	}
 	writeJSON(w, code, map[string]string{"error": err.Error()})
+}
+
+// serveDismiss : POST /api/dismiss {"id": "…"}, acquitte une notification
+// (une permission acquittée reste en attente).
+func (s *Server) serveDismiss(w http.ResponseWriter, r *http.Request) {
+	var d struct {
+		ID string `json:"id"`
+	}
+	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 64<<10)).Decode(&d); err != nil {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "acquittement illisible"})
+		return
+	}
+	if err := s.Core.Dismiss(d.ID); err != nil {
+		writeJSON(w, http.StatusNotFound, map[string]string{"error": err.Error()})
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]bool{"ok": true})
 }
 
 func writeJSON(w http.ResponseWriter, code int, v any) {

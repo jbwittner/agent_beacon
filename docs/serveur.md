@@ -12,11 +12,12 @@ Ce document décrit chaque module au fur et à mesure qu'il est écrit.
 | `agent-beacon check` | Vérifie la configuration (fichier lu, valeurs effectives) et les outils suivis, puis s'arrête. Ne prend pas le verrou : utilisable pendant que le service tourne. Configuration refusée : code de sortie 1. |
 | `agent-beacon devices` | Liste les ports série USB avec le VID/PID et le modèle probable, **sans ouvrir aucun port**. |
 | `agent-beacon decide [-m message] <demande> <allow|deny>` | Décide une demande du serveur en marche (adresse et jeton lus dans `acces.json`), en attendant les boutons de la page : `allow` (une fois) ou `deny`, `-m` joint un message au refus. Erreur (demande inconnue, question, pause…) : code de sortie 1. |
+| `agent-beacon dismiss <notification>` | Acquitte une notification du serveur en marche (jeton local) : une fin disparaît, une permission ou une question n'est plus montrée aux afficheurs mais reste en attente. Inconnue : code de sortie 1. |
 | `agent-beacon hooks [-hook chemin]` | Affiche le bloc `hooks` de `settings.json` qui branche Claude Code sur le serveur (`beacon-hook` à côté de ce programme par défaut), pour un essai dans un projet. |
 | `agent-beacon hooks install\|uninstall\|status [-hook chemin] [-settings fichier]` | Pose, retire ou vérifie ces hooks dans `~/.claude/settings.json` (ou `$CLAUDE_CONFIG_DIR`, ou `-settings`) : autres hooks et réglages intacts, aucun doublon, sauvegarde dans le cache avant chaque écriture ([docs/sources.md](sources.md#installer-les-hooks)). |
 | `agent-beacon version` | Version du dépôt à la compilation (`git describe`). |
 
-`./dev.sh run`, `check`, `devices` et `decide` compilent puis lancent ces commandes ; `./dev.sh hooks` (avec `install`, `uninstall`, `status`) utilise le programme du service s'il est installé ; `./dev.sh install` installe le service (plus bas), `./dev.sh uninstall` retire aussi les hooks.
+`./dev.sh run`, `check`, `devices`, `decide` et `dismiss` compilent puis lancent ces commandes ; `./dev.sh hooks` (avec `install`, `uninstall`, `status`) utilise le programme du service s'il est installé ; `./dev.sh install` installe le service (plus bas), `./dev.sh uninstall` retire aussi les hooks.
 
 ## Démarrage
 
@@ -62,7 +63,8 @@ L'ancien beacon-host (tag `v1.4.0`) utilisait les mêmes dossiers. Ce qu'il a la
 | `internal/presence` | Vérification des outils au démarrage. |
 | `internal/usb` | Liste des ports série USB et de leur VID/PID, sans les ouvrir. |
 | `internal/pty` | Terminal virtuel en Go pur (`/dev/ptmx`, macOS et Linux), pour piloter Claude Code dans les tests de bout en bout. |
-| `internal/core` | Cœur : modèle commun (session, demande, décision), interface des sources, cycle des demandes. |
+| `internal/core` | Cœur : modèle commun (session, demande, décision, notification, quota), interface des sources, cycle des demandes, file de notifications. |
+| `internal/display` | Règles d'affichage : textes français, durées, niveaux de quota, compteur d'agents, libellés ; paquet pur testé en tableaux. |
 | `internal/sources/fake` | Source factice, pilotée par les tests du cœur. |
 | `internal/sources/demo` | Source de démonstration (`-demo`) : scénario inventé joué en boucle. |
 | `internal/sources/claude` | Source Claude Code : hooks reçus sur `POST /hook/claude`, sessions, permissions bloquantes, questions ; transcript lu par morceaux (titre, modèle, branche, origine, contexte, début) ; relevé de `~/.claude/sessions/<pid>.json` toutes les 5 s (amorçage, sessions mortes fermées) ; installation des hooks dans `settings.json` ([docs/sources.md](sources.md#claude-code)). |
@@ -116,8 +118,10 @@ Le cœur (`internal/core`) tient les sessions d'agents et les demandes qui atten
 | Demande | identifiant, session, sorte (`permission` ou `question`), texte principal (commande exacte ou question), description, réponses possibles, apparition, échéance, décision en cours. |
 | Décision | demande visée, réponse (`allow_once` ou `deny`, rien d'autre), message joint à un refus (1 000 caractères au plus), qui décide. |
 | Source | nom, capacités (`reply_permission` : sait exécuter une décision), santé (`starting`, `ok`, `error` avec sa raison, `stopped`). |
+| Notification | identifiant, numéro croissant, sorte (`permission`, `question`, `failed`, `done`), session, demande (pour les deux premières), apparition, acquittée ([plus bas](#notifications)). |
+| Quota | fournisseur, statut (`ok`, `token_expired`, `auth_refused`, `no_credentials`, `unavailable`, `disabled`), fenêtres (5 h, 7 jours, mois : fraction consommée, réinitialisation, compteur), moment de la mesure, prochaine mesure, données de test. Modèle seulement : les sources de quotas arrivent à l'étape 7. |
 
-Les identifiants sont préfixés par le nom de la source (`claude-code/abc`) : deux outils ne peuvent pas se marcher dessus. Quotas et notifications rejoignent le modèle avec les règles d'affichage (S10).
+Les identifiants sont préfixés par le nom de la source (`claude-code/abc`) : deux outils ne peuvent pas se marcher dessus. Les textes, niveaux et priorités montrés sont calculés à part, par les [règles d'affichage](#règles-daffichage).
 
 #### Sources
 
@@ -159,13 +163,49 @@ sequenceDiagram
     C-->>A: demande retirée
 ```
 
-Les afficheurs s'abonnent aux changements (`Subscribe`) et relisent une copie de l'état (`Snapshot` : pause, sources, sessions par début, demandes par apparition). L'ordre de priorité et les textes d'affichage sont des conclusions calculées plus loin (S10).
+Les afficheurs s'abonnent aux changements (`Subscribe`) et relisent une copie de l'état (`Snapshot` : pause, sources, sessions par début, demandes par apparition, notifications par priorité). Les textes d'affichage sont calculés par les [règles d'affichage](#règles-daffichage).
 
 Le journal note l'ouverture, les changements d'état et la fermeture des sessions, l'ouverture et le sort de chaque demande (décision et qui l'a prise, délai, retrait), la santé des sources. Jamais le texte d'une demande : une commande peut contenir un secret.
+
+#### Notifications
+
+La **file de notifications vit dans le cœur** (et non plus sur la carte, comme avec l'ancien rond) : elle survit à un message perdu, au redémarrage d'un afficheur, et un acquittement fait sur un afficheur disparaît partout. Le cœur la tient sous le même verrou que les sessions et les demandes, ce qui lui fait voir chaque changement d'état, même rapide (un abonné aux instantanés regroupés pourrait manquer un `running` → `done` → `running`).
+
+| Sorte | Apparaît | Disparaît |
+| --- | --- | --- |
+| `permission`, `question` | une par demande ouverte, du **même identifiant** que la demande (`claude-code/r3`), à son apparition | avec la demande (décision, délai, réponse ailleurs, session fermée, source arrêtée) |
+| `failed` | une session qui travaillait (`running`) passe en `failed` | la session reprend (`running`, `waiting`) ou se ferme, acquittement, **12 h**, source arrêtée |
+| `done` | une session qui travaillait (`running`) passe en `done`, **sauf** session autonome (`claude -p`, SDK : personne devant l'écran) | comme `failed` |
+
+- Une seule fin par session : une nouvelle fin remplace la précédente. Une session vue pour la première fois au repos (amorçage, relance d'une source) ne produit rien, ni une fin après une attente (`waiting` → `done` : l'utilisateur était là, il vient de refuser ou d'interrompre).
+- **Ordre** (F16) : `permission` > `question` > `failed` > `done`, puis la plus ancienne, puis le numéro. Les afficheurs montrent la première et « +N » pour les autres.
+- **Acquitter** (`Dismiss`, F17 ; `./dev.sh dismiss <id>` en attendant les boutons, appui sur un afficheur plus tard) : une fin disparaît ; une permission ou une question n'est **plus montrée aux afficheurs mais reste en attente**, décidable sur la page et dans Claude. Acquitter ne refuse jamais rien.
+- **Numéro** (`seq`) : croissant, jamais réutilisé, parti de l'heure Unix pour le rester d'un lancement à l'autre ; un afficheur sonne une fois pour ceux qu'il n'a pas encore vus (F19, détaillé avec le protocole en S11).
+- **Sortes désactivables** (F20, [`notifications.*`](configuration.md#notifications--sortes-de-notifications)) : une sorte désactivée n'entre pas dans la file ; les demandes restent ouvertes et décidables.
+
+Le journal note chaque fin (`notification claude-code/<session>#<n> : done`), sa levée et chaque acquittement.
 
 #### Source factice
 
 `internal/sources/fake` est une source pilotée par les tests : elle publie ce que le test lui dit, note les décisions et les retours de main, peut faire échouer ou retenir une décision et simuler un arrêt. Les tests du cœur font vivre avec elle sessions et demandes de bout en bout.
+
+### Règles d'affichage
+
+`internal/display` calcule les **conclusions** que montrent les afficheurs et la page : un seul endroit, testé en tableaux (chaque seuil, chaque règle), repris du `view_model` de l'ancien firmware (`git show v1.4.0:firmware/src/core/view_model.cpp`). Paquet pur : il ne lit que l'instantané du cœur et l'heure qu'on lui passe. Les écrans ne recopient aucune règle : ils placent les textes et choisissent leurs couleurs selon les niveaux.
+
+| Règle | Résultat |
+| --- | --- |
+| Durées | « 3 j 4 h », « 2 j », « 1 h 05 », « 12 min », « < 1 min » ; arrondi à l'inférieur (on n'annonce jamais un reset plus tard qu'en réalité). Accompagnées de leur valeur en secondes (`reset_in_s`, `age_s`, `next_in_s`, `since_s`) que l'afficheur décompte seul |
+| Pourcentages, compteurs | « 62 % » (arrondi au plus proche, sans plafond à 100), « 2 371 / 6 000 » (milliers séparés par une espace) |
+| Niveau d'une fenêtre de quota | dans cet ordre : `absent` (donnée manquante, jamais 0 %), `expired` (réinitialisation passée), `stale` (mesure de plus de 20 min : valeur gardée, grisée), puis sur le pourcentage **arrondi** : `critical` ≥ 95 %, `warning` ≥ 80 %, sinon `normal` (un « 80 % » affiché est toujours `warning`) |
+| Fenêtre de quota | légende (« Session 5 h », « 7 jours », « Crédits du mois »), valeur ou « -- », anneau 0 à 100, « reset dans 1 h 30 » / « reset inconnu » / « reset atteint » / « donnée absente » |
+| Statut des quotas | message qui remplace les valeurs, propre au fournisseur : « En veille / Ouvre Claude Code », « Accès Copilot refusé / Reconnecte opencode », « Désactivé / Voir Agent Beacon sur le PC »… ; sans mesure : « En attente de données » |
+| Bas d'écran des quotas | « Maj : 7 min », « Maj : en cours », et pour une mesure ancienne « il y a 25 min · Maj : 3 min » ou « mesuré il y a 25 min » |
+| Notifications | titre (« Autorisation demandée », « Question posée », « Échec », « Terminé »), session, outil, « à l'instant » sous une minute puis « depuis 3 min » (ce qui attend) ou « il y a 5 min » (une fin) ; « +N » ; les acquittées à part |
+| Compteur d'agents | par fournisseur, les sessions qui **travaillent ou attendent une réponse** (`running`, `waiting`) : Claude Desktop garde un processus par session ouverte, même inactive depuis des heures, qu'on ne compte pas (même choix que l'ancien rond, qui comptait les sessions `busy`). Pastille vide à zéro, « 99+ » au-delà de 99 |
+| Sessions, demandes | « Claude · Desktop », « opencode » ; « projet · titre » ; état « Travaille », « Attend une réponse », « Au repos », « En échec » ; « 84 846 tokens » ; durée depuis le début |
+
+Les quotas n'ont pas encore de source (étape 7) : leur modèle (`core.Quota`) et leurs règles existent et sont testés sur des données de test. Le pourcentage de contexte attendra une clé de configuration donnant la fenêtre de chaque modèle.
 
 ### Ressources
 

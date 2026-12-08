@@ -189,4 +189,111 @@ type Snapshot struct {
 	Sources  []SourceInfo `json:"sources"`  // ordre d'ajout
 	Sessions []Session    `json:"sessions"` // par début, puis identifiant
 	Requests []Request    `json:"requests"` // par apparition, puis identifiant
+	// Notifications : la file, acquittées comprises, par priorité (voir
+	// NoticeKind.Rank), puis la plus ancienne, puis le numéro.
+	Notifications []Notification `json:"notifications"`
+}
+
+// NoticeKind : sorte de notification.
+type NoticeKind string
+
+// Sortes de notifications, par priorité décroissante.
+const (
+	NoticePermission NoticeKind = "permission" // permission demandée
+	NoticeQuestion   NoticeKind = "question"   // question posée, plan à approuver
+	NoticeFailed     NoticeKind = "failed"     // tour fini sur une erreur
+	NoticeDone       NoticeKind = "done"       // tour terminé
+)
+
+// NoticeKinds : toutes les sortes, par priorité décroissante.
+var NoticeKinds = []NoticeKind{NoticePermission, NoticeQuestion, NoticeFailed, NoticeDone}
+
+// Rank : rang de priorité, 0 pour la plus urgente ; sorte inconnue : après
+// toutes les autres.
+func (k NoticeKind) Rank() int {
+	for i, x := range NoticeKinds {
+		if x == k {
+			return i
+		}
+	}
+	return len(NoticeKinds)
+}
+
+// Valid : la sorte fait partie de la liste.
+func (k NoticeKind) Valid() bool { return k.Rank() < len(NoticeKinds) }
+
+// Notification : ce qui doit attirer l'attention sur les afficheurs. La file
+// est tenue par le cœur : elle survit à un message perdu ou au redémarrage
+// d'un afficheur.
+//
+//   - Permission et question : une par demande ouverte, du même identifiant
+//     que la demande ; elle disparaît avec la demande (décision, délai,
+//     réponse ailleurs). Acquittée, elle n'est plus montrée aux afficheurs
+//     mais la demande reste ouverte : acquitter ne refuse jamais.
+//   - Échec et terminé : une par session au plus, quand un tour qui
+//     travaillait (running) se termine ; levée quand la session reprend
+//     (running, waiting) ou se ferme, quand on l'acquitte, ou au bout de
+//     EndKeep. Une session autonome (personne devant) n'a pas de « terminé ».
+type Notification struct {
+	ID string `json:"id"` // demande : son identifiant ; fin : « <session>#<numéro> »
+	// Seq : numéro croissant, jamais réutilisé pendant la vie du serveur : un
+	// afficheur sonne pour ceux qu'il n'a pas encore vus.
+	Seq       uint64     `json:"seq"`
+	Kind      NoticeKind `json:"kind"`
+	Source    string     `json:"source"`
+	SessionID string     `json:"session_id"`
+	RequestID string     `json:"request_id"` // vide pour une fin
+	// Since : apparition de la demande, ou fin du tour.
+	Since time.Time `json:"since"`
+	// Dismissed : acquittée (permission, question seulement : une fin
+	// acquittée disparaît).
+	Dismissed bool `json:"dismissed"`
+}
+
+// QuotaStatus : lisibilité des quotas d'un fournisseur.
+type QuotaStatus string
+
+// Statuts des quotas ; tout autre que QuotaOK remplace les valeurs par un
+// message qui dit quoi faire.
+const (
+	QuotaOK            QuotaStatus = "ok"
+	QuotaTokenExpired  QuotaStatus = "token_expired"  // jeton expiré : ouvrir l'outil le renouvelle
+	QuotaAuthRefused   QuotaStatus = "auth_refused"   // accès refusé : se reconnecter
+	QuotaNoCredentials QuotaStatus = "no_credentials" // aucun identifiant : se connecter
+	QuotaUnavailable   QuotaStatus = "unavailable"    // autre erreur
+	QuotaDisabled      QuotaStatus = "disabled"       // fournisseur désactivé dans la config
+)
+
+// Fenêtres de quota connues.
+const (
+	WindowFiveHour = "five_hour" // Claude : session de 5 h
+	WindowSevenDay = "seven_day" // Claude : 7 jours
+	WindowMonth    = "month"     // Copilot : crédits du mois
+)
+
+// QuotaWindow : une fenêtre de consommation.
+type QuotaWindow struct {
+	Name  string  `json:"name"`  // WindowFiveHour…
+	Known bool    `json:"known"` // faux : donnée absente (jamais 0 %)
+	Used  float64 `json:"used"`  // fraction consommée, 0 à 1, au-delà en dépassement
+	// ResetAt : réinitialisation ; zéro : inconnue.
+	ResetAt time.Time `json:"reset_at"`
+	// Count, Limit : unités consommées et incluses (crédits Copilot) ;
+	// Limit 0 : pas de compteur.
+	Count int `json:"count"`
+	Limit int `json:"limit"`
+}
+
+// Quota : les quotas d'un fournisseur, tels que sa source les a mesurés.
+// Les sources de quotas arrivent à l'étape 7 ; le modèle et ses règles
+// d'affichage existent dès maintenant (données de test).
+type Quota struct {
+	Provider string        `json:"provider"` // « claude », « copilot »
+	Status   QuotaStatus   `json:"status"`
+	Windows  []QuotaWindow `json:"windows"`
+	// MeasuredAt : moment de la mesure ; NextAt : prochaine mesure prévue ;
+	// zéro : inconnu.
+	MeasuredAt time.Time `json:"measured_at"`
+	NextAt     time.Time `json:"next_at"`
+	Test       bool      `json:"test"` // données de test, pas une vraie mesure
 }

@@ -5,6 +5,7 @@
 //	agent-beacon check [-config fichier]    vérifie la configuration et les outils, puis s'arrête
 //	agent-beacon devices                    liste les afficheurs branchés, sans ouvrir leur port
 //	agent-beacon decide [-m msg] <id> <allow|deny>  décide une demande (serveur en marche, jeton local)
+//	agent-beacon dismiss <id>               acquitte une notification (une permission acquittée reste en attente)
 //	agent-beacon hooks [-hook chemin]       affiche le bloc « hooks » de settings.json pour Claude Code (essai)
 //	agent-beacon hooks install|uninstall|status  pose, retire ou vérifie ces hooks dans ~/.claude/settings.json
 //	agent-beacon version                    affiche la version
@@ -70,12 +71,14 @@ func main() {
 		err = devices(args)
 	case "decide":
 		err = decide(args)
+	case "dismiss":
+		err = dismiss(args)
 	case "hooks":
 		err = hooks(args)
 	case "version":
 		fmt.Println(version)
 	default:
-		err = fmt.Errorf("commande inconnue %q (serve, check, devices, decide, hooks, version)", cmd)
+		err = fmt.Errorf("commande inconnue %q (serve, check, devices, decide, dismiss, hooks, version)", cmd)
 	}
 	if err != nil {
 		fmt.Fprintln(os.Stderr, "agent-beacon :", err)
@@ -173,7 +176,7 @@ func serve(args []string) error {
 	// Cœur et sources : Claude Code (hooks relayés par beacon-hook sur la
 	// page), opencode à venir.
 	timeout := time.Duration(cfg.Requests.TimeoutS) * time.Second
-	c := core.New(core.Options{Timeout: timeout, Log: logger})
+	c := core.New(core.Options{Timeout: timeout, Log: logger, Disabled: disabledNotices(cfg.Notifications)})
 	claudeDir, err := claude.ConfigDir()
 	if err != nil {
 		logger.Printf("dossier de Claude Code introuvable, ni amorçage ni transcript sans hook : %v", err)
@@ -341,4 +344,14 @@ func devices(args []string) error {
 func isTerminal(f *os.File) bool {
 	info, err := f.Stat()
 	return err == nil && info.Mode()&os.ModeCharDevice != 0
+}
+
+// disabledNotices : les sortes de notifications désactivées dans la config.
+func disabledNotices(n config.Notifications) map[core.NoticeKind]bool {
+	return map[core.NoticeKind]bool{
+		core.NoticePermission: !n.Permission,
+		core.NoticeQuestion:   !n.Question,
+		core.NoticeFailed:     !n.Failed,
+		core.NoticeDone:       !n.Done,
+	}
 }

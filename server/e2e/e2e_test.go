@@ -184,7 +184,11 @@ func (e *env) claudeEnv() []string {
 
 func (e *env) startClaude(t *testing.T) {
 	t.Helper()
-	c := exec.Command("claude", "--model", "haiku", "--permission-mode", "default")
+	// Réglages du projet d'essai seulement : si les hooks d'Agent Beacon sont
+	// aussi installés dans ~/.claude/settings.json (./dev.sh hooks install),
+	// beacon-hook tournerait deux fois par événement et chaque permission
+	// ferait deux demandes.
+	c := exec.Command("claude", "--model", "haiku", "--permission-mode", "default", "--setting-sources", "project,local")
 	c.Dir = e.project
 	c.Env = e.claudeEnv()
 	master, err := pty.Start(c, 40, 140)
