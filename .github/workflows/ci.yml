@@ -1,11 +1,11 @@
 # Intégration continue d'Agent Beacon : un seul job, deux étapes de test.
 #
-#   1. Tests unitaires du serveur (go vet, go test -race), à chaque passage :
-#      push sur main, pull request, chaque jour, à la main. Aucun secret.
+# Chaque jour à 5 h 17 UTC et à la main (onglet Actions, « Run workflow ») ;
+# pas à chaque push pour l'instant.
+#
+#   1. Tests unitaires du serveur (go vet, go test -race). Aucun secret.
 #   2. Tests de bout en bout avec le vrai Claude Code (./dev.sh e2e), contre
-#      sa dernière version : chaque jour à 5 h 17 UTC et à la main (onglet
-#      Actions, « Run workflow »), pas à chaque push (coût, dépendance au
-#      service de Claude). Une mise à jour de Claude qui change les hooks ou
+#      sa dernière version : une mise à jour de Claude qui change les hooks ou
 #      les dialogues se voit le lendemain.
 #
 # L'icône de barre des menus (cgo, AppKit, runner macOS) n'est pas testée ici
@@ -21,9 +21,6 @@
 name: ci
 
 on:
-  push:
-    branches: [main]
-  pull_request:
   schedule:
     - cron: "17 5 * * *" # chaque jour à 5 h 17 UTC
   workflow_dispatch:
@@ -40,9 +37,6 @@ jobs:
     name: tests
     runs-on: ubuntu-latest
     timeout-minutes: 25
-    env:
-      # Étape 2 : seulement chaque jour et à la main.
-      E2E: ${{ github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' }}
     steps:
       - uses: actions/checkout@v5
 
@@ -58,7 +52,6 @@ jobs:
       # --- 2. Tests de bout en bout ---------------------------------------
 
       - name: "2. e2e : secret présent"
-        if: env.E2E == 'true'
         env:
           OAUTH_SECRET: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
           APIKEY_SECRET: ${{ secrets.ANTHROPIC_API_KEY }}
@@ -69,12 +62,10 @@ jobs:
           fi
 
       - uses: actions/setup-node@v5
-        if: env.E2E == 'true'
         with:
           node-version: 22
 
       - name: "2. e2e : Claude Code, dernière version"
-        if: env.E2E == 'true'
         run: |
           npm install -g @anthropic-ai/claude-code
           claude --version
@@ -85,7 +76,6 @@ jobs:
         # du dossier d'essai et du dépôt (choix par défaut : non, le dossier
         # déclarant des hooks) : réponses données d'avance. Le test sait aussi
         # accepter la confiance, au cas où le format changerait.
-        if: env.E2E == 'true'
         env:
           APIKEY_SECRET: ${{ secrets.ANTHROPIC_API_KEY }}
         run: |
@@ -99,7 +89,6 @@ jobs:
           jq . ~/.claude.json > /dev/null # JSON valide
 
       - name: "2. Tests de bout en bout (./dev.sh e2e)"
-        if: env.E2E == 'true'
         env:
           OAUTH_SECRET: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
           APIKEY_SECRET: ${{ secrets.ANTHROPIC_API_KEY }}
@@ -110,7 +99,7 @@ jobs:
           ./dev.sh e2e
 
       - name: "2. e2e : écran de Claude et journal du serveur de test"
-        if: failure() && env.E2E == 'true'
+        if: failure()
         uses: actions/upload-artifact@v6
         with:
           name: e2e-${{ github.run_id }}

@@ -136,8 +136,8 @@ Un seul workflow, [`ci`](../.github/workflows/ci.yml), un seul job, deux étapes
 
 | Étape | Quand | Ce qu'elle fait |
 | --- | --- | --- |
-| 1. Tests unitaires | à chaque passage : push sur `main`, pull request, chaque jour, à la main | `go vet` et `go test -race` du serveur sous Linux, sans aucun secret (ni Claude ni jeton : les tests unitaires n'en ont pas besoin) ; vérifie aussi que l'e2e compile. L'icône (cgo, AppKit) n'est pas testée en CI pour l'instant : il faudrait un runner macOS |
-| 2. Tests de bout en bout | **chaque jour** à 5 h 17 UTC, et à la main (onglet Actions, « Run workflow ») ; pas à chaque push (coût, dépendance au service de Claude) | `./dev.sh e2e` sous Linux contre la **dernière version** de Claude Code (`npm install -g @anthropic-ai/claude-code`) : une mise à jour qui change les hooks ou les dialogues se voit le lendemain |
+| 1. Tests unitaires | chaque jour à 5 h 17 UTC, et à la main (onglet Actions, « Run workflow ») ; pas à chaque push pour l'instant | `go vet` et `go test -race` du serveur sous Linux, sans aucun secret (ni Claude ni jeton : les tests unitaires n'en ont pas besoin) ; vérifie aussi que l'e2e compile. L'icône (cgo, AppKit) n'est pas testée en CI pour l'instant : il faudrait un runner macOS |
+| 2. Tests de bout en bout | dans le même passage, juste après | `./dev.sh e2e` sous Linux contre la **dernière version** de Claude Code (`npm install -g @anthropic-ai/claude-code`) : une mise à jour qui change les hooks ou les dialogues se voit le lendemain |
 
 L'e2e a besoin d'un secret du dépôt (Settings → Secrets and variables → Actions), l'un ou l'autre :
 
