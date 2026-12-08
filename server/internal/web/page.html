@@ -46,10 +46,11 @@
   <h2>Demandes en attente <span class="nb">{{len .Requests}}</span></h2>
   {{- if .Requests}}
   <table>
-    <thead><tr><th>Sorte</th><th>Session</th><th>Texte</th><th>Réponses possibles</th><th>Apparue</th><th>Délai</th></tr></thead>
+    <thead><tr><th>Demande</th><th>Sorte</th><th>Session</th><th>Texte</th><th>Réponses possibles</th><th>Apparue</th><th>Délai</th></tr></thead>
     <tbody>
     {{- range .Requests}}
       <tr>
+        <td><code>{{.ID}}</code></td>
         <td><span class="badge {{.Kind}}">{{.Kind}}</span></td>
         <td>{{.Session}}</td>
         <td><code class="texte">{{.Text}}</code>{{if .Description}}<div class="desc">{{.Description}}</div>{{end}}</td>

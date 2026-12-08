@@ -1,0 +1,542 @@
+// Package claude est la source Claude Code : elle reçoit les hooks de
+// Claude Code (CLI, Desktop, autonome) relayés par beacon-hook sur
+// POST /hook/claude, en tient les sessions et les demandes, et répond aux
+// permissions.
+//
+//   - PermissionRequest est synchrone : la requête reste ouverte jusqu'à une
+//     décision (réponse hookSpecificOutput allow ou deny), le délai du
+//     serveur (réponse vide : le dialogue de Claude reste seul juge), ou la
+//     coupure de la connexion (Claude a tué le hook : répondue dans le
+//     terminal ou dans Desktop, session fermée), qui retire la demande.
+//   - Questions (AskUserQuestion) et plans (ExitPlanMode) passent aussi par
+//     PermissionRequest : montrés, jamais décidés ; Claude ne coupe pas leur
+//     hook, ils sont retirés à l'activité suivante de leur session.
+//   - Les outils internes de Claude Desktop (mcp__ccd_*) ne font pas de
+//     demande.
+//   - Les autres événements donnent l'état des sessions ; une session
+//     inconnue qui envoie un événement est créée.
+//
+// Constats de l'essai : docs/essais/hooks-claude.md. Voir docs/sources.md.
+package claude
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"log"
+	"net/http"
+	"path/filepath"
+	"regexp"
+	"strconv"
+	"strings"
+	"sync"
+	"unicode/utf8"
+
+	"github.com/jbwittner/agent_beacon/server/internal/core"
+)
+
+// Name : nom de la source dans le cœur.
+const Name = "claude-code"
+
+// Tool : outil des sessions, pour le logo.
+const Tool = "claude-code"
+
+// EntrypointHeader : en-tête où beacon-hook recopie CLAUDE_CODE_ENTRYPOINT
+// (cli, claude-desktop, sdk-cli…), d'où l'origine de la session.
+const EntrypointHeader = "X-Beacon-Entrypoint"
+
+// MaxEvent : taille maximale d'un événement (un Write porte le fichier
+// entier dans tool_input).
+const MaxEvent = 16 << 20
+
+// MaxText : longueur maximale du texte d'une demande, en caractères.
+const MaxText = 2000
+
+// Message envoyé avec un refus sans message.
+const defaultDenyMessage = "Refusé depuis Agent Beacon."
+
+// Erreurs de Decide.
+var (
+	ErrGone     = errors.New("le hook n'attend plus (demande répondue ailleurs ou abandonnée)")
+	ErrNotReady = errors.New("source arrêtée")
+)
+
+// Source : la source Claude Code. Sa valeur zéro est prête ; elle reçoit
+// les événements par ServeHTTP, à brancher derrière le jeton local.
+type Source struct {
+	Log *log.Logger // nil : rien
+	// Closed : raison pour laquelle les hooks ne peuvent pas arriver (point
+	// d'écoute fermé) ; non vide, la source se dit en erreur.
+	Closed string
+
+	mu       sync.Mutex
+	sink     core.Sink // nil hors de Run
+	sessions map[string]*session
+	pending  map[string]*pending
+	seq      int
+}
+
+type session struct {
+	core.Session
+	base core.State // état hors demandes ouvertes
+}
+
+type pending struct {
+	req   core.Request
+	reply chan reply // une seule réponse, posée verrou pris
+}
+
+// reply : ce que le hook doit recopier (vide : sans décision) ; done, s'il
+// n'est pas nil, reçoit le résultat de l'écriture (Decide l'attend).
+type reply struct {
+	body []byte
+	done chan error
+	// closeInCore : la demande est encore dans le cœur, à retirer.
+	closeInCore bool
+	after       core.State // état de la session ensuite
+}
+
+func (s *Source) logf(format string, args ...any) {
+	if s.Log != nil {
+		s.Log.Printf(format, args...)
+	}
+}
+
+// Name : nom de la source.
+func (s *Source) Name() string { return Name }
+
+// Capabilities : répond aux permissions.
+func (s *Source) Capabilities() core.Capabilities {
+	return core.Capabilities{ReplyPermission: true}
+}
+
+// Run publie les sessions et demandes connues, puis attend l'annulation.
+func (s *Source) Run(ctx context.Context, sink core.Sink) error {
+	s.mu.Lock()
+	s.init()
+	s.sink = sink
+	if s.Closed != "" {
+		sink.Health(core.Health{State: core.Error, Reason: s.Closed})
+	} else {
+		sink.Health(core.Health{State: core.OK})
+	}
+	for _, x := range s.sessions {
+		s.publish(x)
+	}
+	for id, p := range s.pending {
+		if err := sink.Request(p.req); err != nil {
+			s.logf("claude-code : demande %s non republiée : %v", id, err)
+		}
+	}
+	s.mu.Unlock()
+
+	<-ctx.Done()
+	s.mu.Lock()
+	s.sink = nil
+	s.mu.Unlock()
+	return nil
+}
+
+func (s *Source) init() {
+	if s.sessions == nil {
+		s.sessions = map[string]*session{}
+		s.pending = map[string]*pending{}
+	}
+}
+
+// Decide transmet la décision au hook qui attend, et attend qu'elle soit
+// écrite.
+func (s *Source) Decide(ctx context.Context, id string, answer core.Answer, message string) error {
+	body, err := decisionBody(answer, message)
+	if err != nil {
+		return err
+	}
+	done := make(chan error, 1)
+	s.mu.Lock()
+	p, ok := s.pending[id]
+	if !ok {
+		s.mu.Unlock()
+		return ErrGone
+	}
+	select {
+	case p.reply <- reply{body: body, done: done, after: core.Running}:
+	default:
+		s.mu.Unlock()
+		return ErrGone // déjà une réponse en route (délai, activité)
+	}
+	s.mu.Unlock()
+	select {
+	case err := <-done:
+		return err
+	case <-ctx.Done():
+		return ctx.Err()
+	}
+}
+
+// Release rend la main au hook sans décision (délai du serveur).
+func (s *Source) Release(id string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if p, ok := s.pending[id]; ok {
+		select {
+		case p.reply <- reply{after: core.Waiting}: // le dialogue de Claude attend encore
+		default:
+		}
+	}
+}
+
+// decisionBody : la sortie du hook pour une décision.
+func decisionBody(answer core.Answer, message string) ([]byte, error) {
+	type decision struct {
+		Behavior string `json:"behavior"`
+		Message  string `json:"message,omitempty"`
+	}
+	d := decision{}
+	switch answer {
+	case core.AllowOnce:
+		d.Behavior = "allow"
+	case core.Deny:
+		d.Behavior, d.Message = "deny", message
+		if d.Message == "" {
+			d.Message = defaultDenyMessage
+		}
+	default:
+		return nil, fmt.Errorf("réponse %q", answer)
+	}
+	return json.Marshal(map[string]any{"hookSpecificOutput": map[string]any{
+		"hookEventName": "PermissionRequest",
+		"decision":      d,
+	}})
+}
+
+// event : les champs lus d'un événement de hook ; les autres sont ignorés.
+type event struct {
+	Name           string          `json:"hook_event_name"`
+	SessionID      string          `json:"session_id"`
+	TranscriptPath string          `json:"transcript_path"`
+	Cwd            string          `json:"cwd"`
+	Model          json.RawMessage `json:"model"` // texte, ou objet selon les versions
+	Source         string          `json:"source"`
+	ToolName       string          `json:"tool_name"`
+	ToolInput      json.RawMessage `json:"tool_input"`
+	Type           string          `json:"notification_type"`
+	Message        string          `json:"message"`
+}
+
+var validID = regexp.MustCompile(`^[A-Za-z0-9._-]{1,128}$`)
+
+// ServeHTTP reçoit un événement de hook (corps : l'entrée du hook telle
+// quelle) et répond ce que le hook doit recopier sur sa sortie (vide : rien).
+func (s *Source) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	data, err := io.ReadAll(http.MaxBytesReader(w, r.Body, MaxEvent))
+	if err != nil {
+		http.Error(w, "événement illisible ou trop gros", http.StatusRequestEntityTooLarge)
+		return
+	}
+	var ev event
+	if err := json.Unmarshal(data, &ev); err != nil {
+		http.Error(w, "événement illisible", http.StatusBadRequest)
+		return
+	}
+	if !validID.MatchString(ev.SessionID) || ev.Name == "" {
+		http.Error(w, "événement sans session", http.StatusBadRequest)
+		return
+	}
+	entry := r.Header.Get(EntrypointHeader)
+	if ev.Name == "PermissionRequest" {
+		s.permission(r.Context(), w, ev, entry)
+		return
+	}
+	s.event(ev, entry)
+	w.WriteHeader(http.StatusOK)
+}
+
+// event applique un événement asynchrone à sa session.
+func (s *Source) event(ev event, entry string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.init()
+	if ev.Name == "SessionEnd" {
+		s.closeQuestions(ev.SessionID)
+		if _, ok := s.sessions[ev.SessionID]; ok {
+			delete(s.sessions, ev.SessionID)
+			if s.sink != nil {
+				s.sink.SessionClosed(ev.SessionID)
+			}
+		}
+		return
+	}
+	x := s.ensure(ev, entry)
+	switch ev.Name {
+	case "SessionStart":
+		x.base = core.Done // attend le premier message
+	case "UserPromptSubmit", "PreToolUse", "PostToolUse", "PostToolUseFailure", "PermissionDenied":
+		x.base = core.Running
+	case "Stop":
+		x.base = core.Done
+	case "StopFailure":
+		x.base = core.Failed
+	case "Notification":
+		if ev.Type == "idle_prompt" {
+			x.base = core.Done
+		}
+	}
+	switch ev.Name {
+	case "UserPromptSubmit", "PreToolUse", "PostToolUse", "Stop", "StopFailure":
+		s.closeQuestions(ev.SessionID) // une question ou un plan a eu sa réponse
+	}
+	s.publish(x)
+}
+
+// ensure : la session de ev, créée si inconnue, mise à jour (projet,
+// origine, modèle). Verrou pris.
+func (s *Source) ensure(ev event, entry string) *session {
+	x, ok := s.sessions[ev.SessionID]
+	if !ok {
+		x = &session{Session: core.Session{ID: ev.SessionID, Tool: Tool, Provider: "claude"}, base: core.Running}
+		s.sessions[ev.SessionID] = x
+	}
+	if ev.Cwd != "" {
+		x.Project = filepath.Base(ev.Cwd)
+	}
+	if o := origin(entry); o != "" {
+		x.Origin = o
+	}
+	if m := model(ev.Model); m != "" {
+		x.Model = m
+	}
+	return x
+}
+
+// origin : libellé de l'origine selon CLAUDE_CODE_ENTRYPOINT.
+func origin(entry string) string {
+	switch entry {
+	case "":
+		return ""
+	case "cli":
+		return "Terminal"
+	case "claude-desktop":
+		return "Desktop"
+	case "sdk-cli", "sdk-ts", "sdk-py":
+		return "Autonome"
+	}
+	if validID.MatchString(entry) {
+		return entry
+	}
+	return ""
+}
+
+// model : le modèle de SessionStart, en texte ou en objet {id, display_name}.
+func model(raw json.RawMessage) string {
+	var s string
+	if json.Unmarshal(raw, &s) == nil {
+		return s
+	}
+	var o struct {
+		ID string `json:"id"`
+	}
+	if json.Unmarshal(raw, &o) == nil {
+		return o.ID
+	}
+	return ""
+}
+
+// publish envoie la session au cœur : en attente tant qu'une demande est
+// ouverte. Verrou pris.
+func (s *Source) publish(x *session) {
+	if s.sink == nil {
+		return
+	}
+	x.State = x.base
+	for _, p := range s.pending {
+		if p.req.SessionID == x.ID {
+			x.State = core.Waiting
+			break
+		}
+	}
+	if err := s.sink.Session(x.Session); err != nil {
+		s.logf("claude-code : session %s : %v", x.ID, err)
+	}
+}
+
+// closeQuestions rend la main aux questions et plans ouverts de la session.
+// Verrou pris.
+func (s *Source) closeQuestions(sessionID string) {
+	for _, p := range s.pending {
+		if p.req.SessionID == sessionID && p.req.Kind == core.Question {
+			select {
+			case p.reply <- reply{closeInCore: true, after: core.Running}:
+			default:
+			}
+		}
+	}
+}
+
+// permission garde la requête ouverte jusqu'à sa réponse.
+func (s *Source) permission(ctx context.Context, w http.ResponseWriter, ev event, entry string) {
+	if strings.HasPrefix(ev.ToolName, "mcp__ccd_") {
+		w.WriteHeader(http.StatusOK) // outil interne de Claude Desktop
+		return
+	}
+	kind, text, desc := describe(ev.ToolName, ev.ToolInput)
+
+	s.mu.Lock()
+	s.init()
+	x := s.ensure(ev, entry)
+	s.seq++
+	id := "r" + strconv.Itoa(s.seq)
+	p := &pending{
+		req:   core.Request{ID: id, SessionID: x.ID, Kind: kind, Text: text, Description: desc},
+		reply: make(chan reply, 1),
+	}
+	s.pending[id] = p
+	s.publish(x)
+	if s.sink == nil {
+		s.finish(id, p, reply{after: x.base})
+		s.mu.Unlock()
+		w.WriteHeader(http.StatusOK)
+		return
+	}
+	if err := s.sink.Request(p.req); err != nil {
+		s.logf("claude-code : demande refusée par le cœur : %v", err)
+		s.finish(id, p, reply{after: x.base})
+		s.mu.Unlock()
+		w.WriteHeader(http.StatusOK)
+		return
+	}
+	s.mu.Unlock()
+
+	var rep reply
+	select {
+	case rep = <-p.reply:
+	case <-ctx.Done():
+		rep = reply{closeInCore: true, after: core.Running} // hook tué : répondue ailleurs
+	}
+
+	var werr error
+	if len(rep.body) > 0 {
+		w.Header().Set("Content-Type", "application/json")
+		_, werr = w.Write(rep.body)
+		if werr == nil {
+			werr = http.NewResponseController(w).Flush()
+		}
+		if werr == nil && ctx.Err() != nil {
+			werr = ErrGone
+		}
+	} else {
+		w.WriteHeader(http.StatusOK)
+	}
+	if rep.done != nil {
+		rep.done <- werr
+		if werr != nil {
+			rep.closeInCore = true // décision perdue : le hook n'est plus là
+		}
+	}
+
+	s.mu.Lock()
+	s.finish(id, p, rep)
+	s.mu.Unlock()
+}
+
+// finish retire la demande de la source (et du cœur si besoin), répond
+// ErrGone à une décision arrivée trop tard, et republie la session. Verrou
+// pris.
+func (s *Source) finish(id string, p *pending, rep reply) {
+	delete(s.pending, id)
+	select {
+	case late := <-p.reply:
+		if late.done != nil {
+			late.done <- ErrGone
+		}
+	default:
+	}
+	if rep.closeInCore && s.sink != nil {
+		s.sink.RequestClosed(id)
+	}
+	if x, ok := s.sessions[p.req.SessionID]; ok {
+		if rep.after.Valid() {
+			x.base = rep.after
+		}
+		s.publish(x)
+	}
+}
+
+// describe : sorte, texte et description d'une demande selon l'outil.
+func describe(tool string, raw json.RawMessage) (core.Kind, string, string) {
+	var in map[string]any
+	json.Unmarshal(raw, &in)
+	str := func(k string) string {
+		v, _ := in[k].(string)
+		return v
+	}
+	switch tool {
+	case "AskUserQuestion":
+		text, desc := "question", tool
+		if qs, ok := in["questions"].([]any); ok && len(qs) > 0 {
+			if q, ok := qs[0].(map[string]any); ok {
+				if v, _ := q["question"].(string); v != "" {
+					text = v
+				}
+				if h, _ := q["header"].(string); h != "" {
+					desc += " · " + h
+				}
+			}
+			if len(qs) > 1 {
+				desc += fmt.Sprintf(" · %d questions", len(qs))
+			}
+		}
+		return core.Question, clip(text), desc
+	case "ExitPlanMode":
+		return core.Question, clip(firstLine(str("plan"), "plan à approuver")), "ExitPlanMode · plan à approuver"
+	case "Bash":
+		return core.Permission, clip(or(str("command"), tool)), join(tool, str("description"))
+	case "Write", "Edit", "MultiEdit", "Read":
+		return core.Permission, clip(or(str("file_path"), tool)), tool
+	case "NotebookEdit":
+		return core.Permission, clip(or(str("notebook_path"), tool)), tool
+	case "WebFetch":
+		return core.Permission, clip(or(str("url"), tool)), tool
+	case "WebSearch":
+		return core.Permission, clip(or(str("query"), tool)), tool
+	}
+	args := strings.TrimSpace(string(raw))
+	if args == "" || args == "null" || args == "{}" {
+		return core.Permission, clip(or(tool, "outil")), ""
+	}
+	return core.Permission, clip(or(tool, "outil") + " " + args), ""
+}
+
+func or(s, def string) string {
+	if strings.TrimSpace(s) == "" {
+		return def
+	}
+	return s
+}
+
+func join(a, b string) string {
+	if b == "" {
+		return a
+	}
+	return a + " · " + b
+}
+
+// firstLine : première ligne non vide, sans les « # » d'un titre Markdown.
+func firstLine(s, def string) string {
+	for line := range strings.Lines(s) {
+		if l := strings.TrimSpace(strings.TrimLeft(strings.TrimSpace(line), "#")); l != "" {
+			return l
+		}
+	}
+	return def
+}
+
+// clip coupe à MaxText caractères.
+func clip(s string) string {
+	if utf8.RuneCountInString(s) <= MaxText {
+		return s
+	}
+	r := []rune(s)
+	return string(r[:MaxText-1]) + "…"
+}

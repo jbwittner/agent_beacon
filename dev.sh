@@ -7,6 +7,7 @@ cd "$(dirname "$0")"
 BUILD=.build                       # programmes compilés (ignoré par git)
 SERVER_BIN="$BUILD/agent-beacon"
 MENUBAR_BIN="$BUILD/beacon-menubar"   # icône de barre des menus (cgo), à côté du serveur
+HOOK_BIN="$BUILD/beacon-hook"         # hook de Claude Code, à côté du serveur
 
 # Versions épinglées des outils (docs/poste-de-dev.md).
 GO_MIN=1.27
@@ -20,6 +21,7 @@ SERVICE_LABEL=tech.wittner.agent-beacon
 SERVICE_DIR="$HOME/Library/Application Support/$NAME"   # aussi le dossier de config.json
 SERVICE_BIN="$SERVICE_DIR/agent-beacon"
 SERVICE_MENUBAR="$SERVICE_DIR/beacon-menubar"
+SERVICE_HOOK="$SERVICE_DIR/beacon-hook"
 SERVICE_PLIST="$HOME/Library/LaunchAgents/$SERVICE_LABEL.plist"
 LOG_DIR="$HOME/Library/Logs/$NAME"
 LOG_FILE="$LOG_DIR/agent-beacon.log"    # journal plafonné, écrit par le serveur
@@ -37,14 +39,20 @@ usage() {
   cat <<'EOF'
 Usage : ./dev.sh <commande> [arguments...]
 
-  build              compile le serveur (.build/agent-beacon) et, sur macOS, l'icône de
-                     barre des menus (.build/beacon-menubar)
+  build              compile le serveur (.build/agent-beacon), le hook de Claude Code
+                     (.build/beacon-hook) et, sur macOS, l'icône de barre des menus
+                     (.build/beacon-menubar)
   test               go vet et tests du serveur et de l'icône (arguments en plus :
                      go test, ex. -race)
   run [options]      compile et lance le serveur au premier plan (Ctrl-C arrête) ;
                      -demo ajoute une source de démonstration
   check [options]    vérifie la configuration (config.json) et les outils suivis
   devices            liste les afficheurs branchés (port, VID/PID), sans ouvrir leur port
+  decide [-m msg] <demande> <allow|deny>
+                     décide une demande du serveur en marche (jeton local), en attendant
+                     les boutons de la page ; <demande> : identifiant montré par la page
+  hooks              affiche le bloc « hooks » de settings.json qui branche Claude Code
+                     (beacon-hook du service s'il est installé), pour un essai
   doctor             vérifie le poste de dev (outils pour compiler et flasher), n'installe rien
   version            version du dépôt (celle injectée dans le serveur)
 
@@ -76,6 +84,7 @@ build_server() {
   need_go
   mkdir -p "$BUILD"
   (cd server && go build -ldflags "-X main.version=$(repo_version)" -o "../$SERVER_BIN" ./cmd/agent-beacon)
+  (cd server && go build -o "../$HOOK_BIN" ./cmd/beacon-hook)
   build_menubar
 }
 
@@ -344,6 +353,9 @@ service_install() {
     cp "$MENUBAR_BIN" "$SERVICE_MENUBAR.new"
     mv "$SERVICE_MENUBAR.new" "$SERVICE_MENUBAR"
   fi
+  # Le hook de Claude Code aussi : settings.json le désigne par ce chemin.
+  cp "$HOOK_BIN" "$SERVICE_HOOK.new"
+  mv "$SERVICE_HOOK.new" "$SERVICE_HOOK"
   # La sortie brute de launchd n'a que les plantages ; plafonnée à chaque install.
   if [ -f "$LAUNCHD_LOG" ] && [ "$(wc -c < "$LAUNCHD_LOG")" -gt 1048576 ]; then
     mv "$LAUNCHD_LOG" "$LAUNCHD_LOG.1"
@@ -391,7 +403,7 @@ service_status() {
 service_uninstall() {
   need_macos
   stop_label "$SERVICE_LABEL"
-  rm -f "$SERVICE_PLIST" "$SERVICE_BIN" "$SERVICE_MENUBAR"
+  rm -f "$SERVICE_PLIST" "$SERVICE_BIN" "$SERVICE_MENUBAR" "$SERVICE_HOOK"
   rmdir "$SERVICE_DIR" 2>/dev/null || true  # gardé s'il contient config.json
   echo "Service agent-beacon retiré. Gardés : journal ($LOG_DIR)$( [ -f "$SERVICE_DIR/config.json" ] && echo ", $SERVICE_DIR/config.json")."
 }
@@ -402,11 +414,13 @@ cmd="${1:-help}"
 shift || true
 
 case "$cmd" in
-  build)   build_server; echo "$SERVER_BIN ($(repo_version))"; [ -x "$MENUBAR_BIN" ] && echo "$MENUBAR_BIN" || true ;;
+  build)   build_server; echo "$SERVER_BIN ($(repo_version))"; echo "$HOOK_BIN"; [ -x "$MENUBAR_BIN" ] && echo "$MENUBAR_BIN" || true ;;
   test)    need_go; (cd server && go vet ./... && go test ./... "$@") && (cd menubar && go vet ./... && go test ./... "$@") ;;
   run)     build_server; exec "$SERVER_BIN" serve "$@" ;;
   check)   build_server; "$SERVER_BIN" check "$@" ;;
   devices) build_server; "$SERVER_BIN" devices ;;
+  decide)  build_server; "$SERVER_BIN" decide "$@" ;;
+  hooks)   if [ -x "$SERVICE_BIN" ]; then "$SERVICE_BIN" hooks "$@"; else build_server; "$SERVER_BIN" hooks "$@"; fi ;;
   doctor)  doctor ;;
   version) repo_version ;;
   install)   service_install ;;

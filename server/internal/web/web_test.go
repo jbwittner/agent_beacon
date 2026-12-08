@@ -556,3 +556,147 @@ func TestUsageReadError(t *testing.T) {
 		t.Error("erreur de relevé non montrée")
 	}
 }
+
+const testToken = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
+
+// post : requête POST avec corps JSON, jeton et en-têtes donnés.
+func post(t *testing.T, s *Server, path, body string, headers map[string]string) *httptest.ResponseRecorder {
+	t.Helper()
+	r := httptest.NewRequest("POST", path, strings.NewReader(body))
+	r.Host = "127.0.0.1:7342"
+	r.Header.Set("Content-Type", "application/json")
+	for k, v := range headers {
+		if v == "" {
+			r.Header.Del(k)
+		} else {
+			r.Header.Set(k, v)
+		}
+	}
+	w := httptest.NewRecorder()
+	s.Handler().ServeHTTP(w, r)
+	return w
+}
+
+var bearer = map[string]string{"Authorization": "Bearer " + testToken}
+
+func with(h map[string]string, k, v string) map[string]string {
+	out := map[string]string{k: v}
+	for a, b := range h {
+		if a != k {
+			out[a] = b
+		}
+	}
+	return out
+}
+
+func TestActionsNeedToken(t *testing.T) {
+	s, _, _ := setup(t)
+	hits := 0
+	s.Claude = http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { hits++ })
+	s.Token = testToken
+	for _, path := range []string{"/hook/claude", "/api/decision"} {
+		cases := []struct {
+			headers map[string]string
+			code    int
+		}{
+			{nil, http.StatusUnauthorized},
+			{map[string]string{"Authorization": "Bearer " + strings.Repeat("0", 64)}, http.StatusUnauthorized},
+			{map[string]string{"Authorization": testToken}, http.StatusUnauthorized},
+			{with(bearer, "Origin", "http://127.0.0.1:7342"), http.StatusForbidden},
+			{with(bearer, "Origin", "https://evil.example"), http.StatusForbidden},
+			{with(bearer, "Content-Type", "text/plain"), http.StatusUnsupportedMediaType},
+			{with(bearer, "Content-Type", ""), http.StatusUnsupportedMediaType},
+		}
+		for _, c := range cases {
+			if w := post(t, s, path, "{}", c.headers); w.Code != c.code {
+				t.Errorf("%s %v : %d, attendu %d", path, c.headers, w.Code, c.code)
+			}
+		}
+	}
+	if hits != 0 {
+		t.Fatalf("hook appelé sans jeton valide (%d)", hits)
+	}
+	if w := post(t, s, "/hook/claude", "{}", bearer); w.Code != http.StatusOK || hits != 1 {
+		t.Errorf("hook avec jeton : %d, %d appels", w.Code, hits)
+	}
+	// Jeton vide côté serveur : routes fermées, même avec un en-tête vide.
+	s.Token = ""
+	if w := post(t, s, "/api/decision", "{}", map[string]string{"Authorization": "Bearer "}); w.Code != http.StatusUnauthorized {
+		t.Errorf("jeton vide accepté : %d", w.Code)
+	}
+	// Les autres routes restent en lecture seule.
+	if w := post(t, s, "/", "{}", bearer); w.Code != http.StatusMethodNotAllowed {
+		t.Errorf("POST / : %d", w.Code)
+	}
+	if w := post(t, s, "/api/etat", "{}", bearer); w.Code != http.StatusMethodNotAllowed {
+		t.Errorf("POST /api/etat : %d", w.Code)
+	}
+	// Host étranger : refusé avant le jeton.
+	r := httptest.NewRequest("POST", "/hook/claude", strings.NewReader("{}"))
+	r.Host = "evil.example:7342"
+	w := httptest.NewRecorder()
+	s.Handler().ServeHTTP(w, r)
+	if w.Code != http.StatusMisdirectedRequest {
+		t.Errorf("Host étranger : %d", w.Code)
+	}
+}
+
+func TestHookRouteAbsentWithoutSource(t *testing.T) {
+	s, _, _ := setup(t)
+	s.Token = testToken
+	if w := post(t, s, "/hook/claude", "{}", bearer); w.Code != http.StatusNotFound {
+		t.Errorf("sans source Claude : %d", w.Code)
+	}
+}
+
+func TestDecisionAPI(t *testing.T) {
+	s, src, c := setup(t)
+	s.Token = testToken
+	sink := src.Sink()
+	sink.Session(core.Session{ID: "s1", State: core.Waiting})
+	sink.Request(core.Request{ID: "r1", SessionID: "s1", Kind: core.Permission, Text: "ls"})
+	sink.Request(core.Request{ID: "q1", SessionID: "s1", Kind: core.Question, Text: "nom ?"})
+
+	cases := []struct {
+		body string
+		code int
+	}{
+		{`pas du json`, http.StatusBadRequest},
+		{`{"request_id":"essai/inconnue","answer":"allow_once"}`, http.StatusNotFound},
+		{`{"request_id":"essai/q1","answer":"allow_once"}`, http.StatusConflict},
+		{`{"request_id":"essai/r1","answer":"allow_always"}`, http.StatusBadRequest},
+		{`{"request_id":"essai/r1","answer":"allow_once","message":"non"}`, http.StatusBadRequest},
+	}
+	for _, x := range cases {
+		if w := post(t, s, "/api/decision", x.body, bearer); w.Code != x.code {
+			t.Errorf("%s : %d %s", x.body, w.Code, w.Body)
+		}
+	}
+	c.SetPaused(true)
+	if w := post(t, s, "/api/decision", `{"request_id":"essai/r1","answer":"deny"}`, bearer); w.Code != http.StatusConflict {
+		t.Errorf("en pause : %d", w.Code)
+	}
+	c.SetPaused(false)
+	w := post(t, s, "/api/decision", `{"request_id":"essai/r1","answer":"deny","message":"pas maintenant"}`, bearer)
+	if w.Code != http.StatusOK || !strings.Contains(w.Body.String(), `"ok":true`) {
+		t.Fatalf("décision : %d %s", w.Code, w.Body)
+	}
+	if d := src.Decided(); len(d) != 1 || d[0].Answer != core.Deny || d[0].Message != "pas maintenant" {
+		t.Errorf("source : %+v", d)
+	}
+	src.FailDecide(errors.New("outil injoignable"))
+	sink.Request(core.Request{ID: "r2", SessionID: "s1", Kind: core.Permission, Text: "ls"})
+	if w := post(t, s, "/api/decision", `{"request_id":"essai/r2","answer":"allow_once"}`, bearer); w.Code != http.StatusBadGateway || !strings.Contains(w.Body.String(), "injoignable") {
+		t.Errorf("échec de la source : %d %s", w.Code, w.Body)
+	}
+}
+
+func TestPageShowsRequestID(t *testing.T) {
+	s, src, _ := setup(t)
+	sink := src.Sink()
+	sink.Session(core.Session{ID: "s1", State: core.Waiting})
+	sink.Request(core.Request{ID: "r7", SessionID: "s1", Kind: core.Permission, Text: "ls"})
+	if body := get(t, s, "GET", "127.0.0.1:7342", "/").Body.String(); !strings.Contains(body, "<code>essai/r7</code>") {
+		t.Error("identifiant de la demande absent de la page")
+	}
+}

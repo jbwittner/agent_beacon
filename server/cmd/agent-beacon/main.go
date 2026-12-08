@@ -4,6 +4,8 @@
 //	                                        -demo ajoute la source de démonstration
 //	agent-beacon check [-config fichier]    vérifie la configuration et les outils, puis s'arrête
 //	agent-beacon devices                    liste les afficheurs branchés, sans ouvrir leur port
+//	agent-beacon decide [-m msg] <id> <allow|deny>  décide une demande (serveur en marche, jeton local)
+//	agent-beacon hooks [-hook chemin]       affiche le bloc « hooks » de settings.json pour Claude Code
 //	agent-beacon version                    affiche la version
 //
 // Le serveur tient un verrou (une instance par utilisateur), écrit son
@@ -18,6 +20,7 @@ import (
 	"fmt"
 	"io"
 	"log"
+	"net"
 	"os"
 	"os/signal"
 	"path/filepath"
@@ -29,6 +32,7 @@ import (
 	"text/tabwriter"
 	"time"
 
+	"github.com/jbwittner/agent_beacon/server/internal/access"
 	"github.com/jbwittner/agent_beacon/server/internal/config"
 	"github.com/jbwittner/agent_beacon/server/internal/core"
 	"github.com/jbwittner/agent_beacon/server/internal/logfile"
@@ -37,6 +41,7 @@ import (
 	"github.com/jbwittner/agent_beacon/server/internal/presence"
 	"github.com/jbwittner/agent_beacon/server/internal/ressources"
 	"github.com/jbwittner/agent_beacon/server/internal/single"
+	"github.com/jbwittner/agent_beacon/server/internal/sources/claude"
 	"github.com/jbwittner/agent_beacon/server/internal/sources/demo"
 	"github.com/jbwittner/agent_beacon/server/internal/usb"
 	"github.com/jbwittner/agent_beacon/server/internal/web"
@@ -62,10 +67,14 @@ func main() {
 		err = check(args)
 	case "devices":
 		err = devices(args)
+	case "decide":
+		err = decide(args)
+	case "hooks":
+		err = hooks(args)
 	case "version":
 		fmt.Println(version)
 	default:
-		err = fmt.Errorf("commande inconnue %q (serve, check, devices, version)", cmd)
+		err = fmt.Errorf("commande inconnue %q (serve, check, devices, decide, hooks, version)", cmd)
 	}
 	if err != nil {
 		fmt.Fprintln(os.Stderr, "agent-beacon :", err)
@@ -160,18 +169,19 @@ func serve(args []string) error {
 		info.Tools = append(info.Tools, web.Check{OK: r.Found && r.Err == nil, Optional: r.Optional, Text: r.Line()})
 	}
 
-	// Cœur : les vraies sources s'y ajoutent à l'étape 2 (Claude Code, opencode).
+	// Cœur et sources : Claude Code (hooks relayés par beacon-hook sur la
+	// page), opencode à venir.
 	timeout := time.Duration(cfg.Requests.TimeoutS) * time.Second
 	c := core.New(core.Options{Timeout: timeout, Log: logger})
+	claudeSrc := &claude.Source{Log: logger}
+	if err := c.Add(claudeSrc); err != nil {
+		return err
+	}
 	if withDemo {
 		if err := c.Add(&demo.Source{Log: logger}); err != nil {
 			return err
 		}
 	}
-	logger.Printf("cœur : %d source(s), délai des demandes %v", len(c.Snapshot().Sources), timeout)
-	ctx, cancel := context.WithCancel(context.Background())
-	done := make(chan error, 1)
-	go func() { done <- c.Run(ctx) }()
 
 	icon, status := iconProgram(cfg.Config)
 	info.Icon = status
@@ -188,17 +198,44 @@ func serve(args []string) error {
 		return launcher.PID()
 	})
 
-	// Page de suivi : un port pris ne bloque pas le serveur.
-	page := &web.Server{Core: c, Version: version, Port: cfg.Web.Port, Log: logger, Info: info, Usage: usage}
-	if cfg.Web.Port != 0 {
+	// Page de suivi et point d'écoute des hooks : un port pris ne bloque pas
+	// le serveur. Le fichier d'accès (adresse et jeton) n'est écrit qu'une
+	// fois le port à nous, et retiré à l'arrêt.
+	token, err := access.NewToken()
+	if err != nil {
+		return err
+	}
+	page := &web.Server{Core: c, Version: version, Port: cfg.Web.Port, Log: logger, Info: info, Usage: usage, Token: token, Claude: claudeSrc}
+	var ln net.Listener
+	if cfg.Web.Port == 0 {
+		logger.Print("page de suivi : fermée (web.port = 0)")
+		claudeSrc.Closed = "point d'écoute des hooks fermé (web.port = 0)"
+	} else if ln, err = page.Listen(); err != nil {
+		logger.Printf("page de suivi fermée : %v", err)
+		claudeSrc.Closed = fmt.Sprintf("point d'écoute des hooks fermé : %v", err)
+	} else {
+		accessPath := filepath.Join(cache, access.FileName)
+		if err := access.Write(accessPath, access.Access{URL: page.URL(), Token: token}); err != nil {
+			logger.Printf("fichier d'accès %s : %v", accessPath, err)
+			claudeSrc.Closed = fmt.Sprintf("fichier d'accès impossible à écrire : %v", err)
+		} else {
+			logger.Printf("fichier d'accès : %s (jeton local, 0600)", accessPath)
+			defer access.Remove(accessPath, token)
+		}
+	}
+
+	logger.Printf("cœur : %d source(s), délai des demandes %v", len(c.Snapshot().Sources), timeout)
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan error, 1)
+	go func() { done <- c.Run(ctx) }()
+
+	if ln != nil {
 		logger.Printf("page de suivi : %s", page.URL())
 		go func() {
-			if err := page.Run(ctx); err != nil {
+			if err := page.Serve(ctx, ln); err != nil {
 				logger.Printf("page de suivi fermée : %v", err)
 			}
 		}()
-	} else {
-		logger.Print("page de suivi : fermée (web.port = 0)")
 	}
 
 	// Icône de barre des menus : programme à part, relancé s'il plante.

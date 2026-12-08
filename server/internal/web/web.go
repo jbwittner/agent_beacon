@@ -2,12 +2,17 @@
 // l'état du cœur (sources, demandes, sessions, pause) rendu en HTML par le
 // serveur et poussé en direct par SSE, et le même état en JSON
 // (/api/etat, /api/events) pour les clients locaux comme l'icône de barre
-// des menus. Lecture seule : aucune route ne
-// change quoi que ce soit (les actions arrivent avec le jeton local, S14).
+// des menus. Les routes de lecture sont ouvertes à la boucle locale ; les
+// seules routes qui agissent (POST /hook/claude, les hooks de Claude Code ;
+// POST /api/decision, une décision) exigent le jeton local (paquet access),
+// que seuls les programmes de l'utilisateur peuvent lire. Les actions de la
+// page elle-même arrivent en S14.
 //
 // Sécurité : l'en-tête Host doit nommer la boucle locale et le port de la
 // page (un site tiers qui ferait pointer son nom sur 127.0.0.1 ne peut rien
-// lire), seules GET et HEAD sont acceptées, la politique de contenu
+// lire), seules GET et HEAD sont acceptées hors des routes à jeton (qui
+// refusent aussi toute requête portant un en-tête Origin, donc venue d'un
+// navigateur), la politique de contenu
 // n'autorise que les fichiers de la page (pas de script en ligne, pas de
 // cadre, aucun CDN : tout est embarqué, htmx compris, configuré sans eval). Voir docs/interface.md.
 package web
@@ -29,6 +34,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/jbwittner/agent_beacon/server/internal/access"
 	"github.com/jbwittner/agent_beacon/server/internal/core"
 	"github.com/jbwittner/agent_beacon/server/internal/ressources"
 )
@@ -67,6 +73,12 @@ type Server struct {
 	Log     *log.Logger         // nil : rien
 	Now     func() time.Time    // nil : time.Now
 	Usage   *ressources.Monitor // consommation du serveur et de l'icône ; nil : non montrée
+
+	// Token : jeton local des routes qui agissent ; vide : elles sont
+	// fermées. Claude : reçoit les hooks de Claude Code (POST /hook/claude) ;
+	// nil : route absente.
+	Token  string
+	Claude http.Handler
 }
 
 const (
@@ -95,10 +107,19 @@ func (s *Server) URL() string { return "http://" + s.Addr() + "/" }
 
 // Run écoute jusqu'à l'annulation de ctx. Port pris : erreur immédiate.
 func (s *Server) Run(ctx context.Context) error {
-	ln, err := net.Listen("tcp", s.Addr())
+	ln, err := s.Listen()
 	if err != nil {
 		return err
 	}
+	return s.Serve(ctx, ln)
+}
+
+// Listen prend le port ; séparé de Serve pour n'écrire le fichier d'accès
+// (et son jeton) qu'une fois le port à nous.
+func (s *Server) Listen() (net.Listener, error) { return net.Listen("tcp", s.Addr()) }
+
+// Serve sert sur ln jusqu'à l'annulation de ctx.
+func (s *Server) Serve(ctx context.Context, ln net.Listener) error {
 	srv := &http.Server{
 		Handler:           s.Handler(),
 		ReadHeaderTimeout: 5 * time.Second,
@@ -133,10 +154,86 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /api/events", s.serveAPIEvents)
 	static, _ := fs.Sub(files, "static")
 	mux.Handle("GET /static/", http.StripPrefix("/static/", http.FileServerFS(static)))
+	if s.Claude != nil {
+		mux.Handle("POST "+HookPath, s.withToken(s.Claude))
+	}
+	mux.Handle("POST "+DecisionPath, s.withToken(http.HandlerFunc(s.serveDecision)))
 	return s.guard(mux)
 }
 
-// guard : Host local, GET ou HEAD, en-têtes de sécurité.
+// Routes à jeton.
+const (
+	HookPath     = "/hook/claude" // hooks de Claude Code, relayés par beacon-hook
+	DecisionPath = "/api/decision"
+)
+
+// actions : les routes qui acceptent POST, derrière le jeton.
+var actions = map[string]bool{HookPath: true, DecisionPath: true}
+
+// withToken : jeton local exigé, pas d'en-tête Origin (un navigateur en
+// met un à toute requête POST), corps JSON.
+func (s *Server) withToken(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch {
+		case r.Header.Get("Origin") != "":
+			s.logf("page de suivi : %s refusée, en-tête Origin %q", r.URL.Path, r.Header.Get("Origin"))
+			http.Error(w, "origine refusée", http.StatusForbidden)
+		case !access.Valid(r, s.Token):
+			s.logf("page de suivi : %s refusée, jeton absent ou faux", r.URL.Path)
+			http.Error(w, "jeton refusé", http.StatusUnauthorized)
+		case !strings.HasPrefix(r.Header.Get("Content-Type"), "application/json"):
+			http.Error(w, "JSON attendu", http.StatusUnsupportedMediaType)
+		default:
+			next.ServeHTTP(w, r)
+		}
+	})
+}
+
+// decisionRequest : corps de POST /api/decision.
+type decisionRequest struct {
+	RequestID string      `json:"request_id"`
+	Answer    core.Answer `json:"answer"`
+	Message   string      `json:"message"`
+	From      string      `json:"from"` // vide : « commande »
+}
+
+// serveDecision exécute une décision (agent-beacon decide, et plus tard les
+// afficheurs et la page). Réponse : {"ok":true} ou {"error":"…"}.
+func (s *Server) serveDecision(w http.ResponseWriter, r *http.Request) {
+	var d decisionRequest
+	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 64<<10)).Decode(&d); err != nil {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "décision illisible"})
+		return
+	}
+	if d.From == "" {
+		d.From = "commande"
+	}
+	err := s.Core.Decide(r.Context(), core.Decision{RequestID: d.RequestID, Answer: d.Answer, Message: d.Message, From: d.From})
+	if err == nil {
+		writeJSON(w, http.StatusOK, map[string]bool{"ok": true})
+		return
+	}
+	code := http.StatusBadGateway // la source n'a pas pu l'exécuter
+	switch {
+	case errors.Is(err, core.ErrUnknownRequest):
+		code = http.StatusNotFound
+	case errors.Is(err, core.ErrDeciding), errors.Is(err, core.ErrNotDecidable), errors.Is(err, core.ErrPaused):
+		code = http.StatusConflict
+	case errors.Is(err, core.ErrBadAnswer):
+		code = http.StatusBadRequest
+	}
+	writeJSON(w, code, map[string]string{"error": err.Error()})
+}
+
+func writeJSON(w http.ResponseWriter, code int, v any) {
+	data, _ := json.Marshal(v)
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(code)
+	w.Write(append(data, '\n'))
+}
+
+// guard : Host local, GET ou HEAD (POST sur les routes à jeton), en-têtes
+// de sécurité.
 func (s *Server) guard(next http.Handler) http.Handler {
 	port := strconv.Itoa(s.Port)
 	allowed := map[string]bool{"127.0.0.1:" + port: true, "localhost:" + port: true}
@@ -151,7 +248,7 @@ func (s *Server) guard(next http.Handler) http.Handler {
 			http.Error(w, "hôte refusé", http.StatusMisdirectedRequest)
 			return
 		}
-		if r.Method != http.MethodGet && r.Method != http.MethodHead {
+		if r.Method != http.MethodGet && r.Method != http.MethodHead && !(r.Method == http.MethodPost && actions[r.URL.Path]) {
 			h.Set("Allow", "GET, HEAD")
 			http.Error(w, "lecture seule", http.StatusMethodNotAllowed)
 			return

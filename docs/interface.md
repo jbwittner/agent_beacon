@@ -6,7 +6,7 @@ Le serveur sert la **page de suivi** dans le navigateur, sur `http://127.0.0.1:7
 
 ![La page de suivi pendant la démonstration : une source, une permission qui décompte son délai, deux sessions](interface/page-suivi-demo.jpg)
 
-Pour l'instant elle est en **lecture seule** et montre l'**état brut** du cœur : les codes d'état (`running`, `waiting`…), des heures et des secondes. Les textes calculés (libellés français, durées relatives, priorités) arriveront avec les règles d'affichage (S10), les mêmes que sur les écrans ; les actions (autoriser, refuser, pause, sur la page comme dans l'icône) avec le jeton local (S14).
+Pour l'instant elle est en **lecture seule** et montre l'**état brut** du cœur : les codes d'état (`running`, `waiting`…), des heures et des secondes. Les textes calculés (libellés français, durées relatives, priorités) arriveront avec les règles d'affichage (S10), les mêmes que sur les écrans ; les actions (autoriser, refuser, pause, sur la page comme dans l'icône) en S14. Le jeton local existe déjà : il protège les hooks de Claude Code et `agent-beacon decide` (voir [Sécurité](#sécurité)).
 
 ## Ce qu'elle montre
 
@@ -20,7 +20,7 @@ La barre des onglets annonce ce qui attend dans l'autre : à côté de « En cou
 | Onglet | Partie | Contenu |
 | --- | --- | --- |
 | les deux | En-tête | version du serveur, état de la liaison avec le serveur (« en direct », ou « serveur injoignable » : la page se reconnecte seule) |
-| En cours | Demandes en attente | sorte (`permission`, `question`), session, texte exact et description, réponses possibles (`allow_once` · `deny`, ou « montrée seulement »), décision en cours, heure d'apparition, secondes avant le délai |
+| En cours | Demandes en attente | identifiant (`claude-code/r1`, à donner à `./dev.sh decide`), sorte (`permission`, `question`), session, texte exact et description, réponses possibles (`allow_once` · `deny`, ou « montrée seulement »), décision en cours, heure d'apparition, secondes avant le délai |
 | En cours | Sessions | outil et fournisseur, origine, projet, titre, modèle, branche, état, tokens de contexte, début, dernière mise à jour |
 | Statut | Serveur | heure de démarrage, durée de marche, pid ; fichier de configuration lu (ou valeurs par défaut) et **toutes** les valeurs effectives ; fichier du journal ; outils suivis (Claude Code, opencode et leurs apps Desktop : trouvés, absents, ou absents mais facultatifs en gris, avec le chemin et quoi faire) ; icône de barre des menus au démarrage ; ressources ; pause. Ce que le serveur écrit dans son journal au démarrage, sans ouvrir le journal. Une clé de configuration ajoutée y apparaît seule. |
 | Statut | Sources | chaque source : état (`starting`, `ok`, `error`, `stopped`), depuis quand, raison d'une erreur, si elle sait répondre aux permissions |
@@ -69,12 +69,15 @@ sequenceDiagram
 | `GET /static/…` | feuille de style et script de la page |
 | `GET /api/etat` | l'état du cœur en JSON (le `Snapshot` du paquet `core` : pause, sources, sessions, demandes, au premier niveau) et `resources`, la consommation de chaque processus (`ressources.Stat` : pid, CPU moyen en %, RSS actuel, moyen et pic en octets, durée couverte), pour les clients locaux |
 | `GET /api/events` | flux SSE, événement `etat` : le même JSON sur une ligne, à chaque changement (la consommation y est celle du moment de l'envoi, elle ne déclenche pas d'envoi) |
+| `POST /hook/claude` | **jeton local** : un événement de hook de Claude Code relayé par `beacon-hook` ; la réponse est ce que le hook recopie (voir [docs/sources.md](sources.md#claude-code)) |
+| `POST /api/decision` | **jeton local** : une décision `{"request_id","answer","message","from"}` (`agent-beacon decide`) ; `{"ok":true}`, ou `{"error":"…"}` avec 404 (demande inconnue), 409 (décision en cours, question, pause), 400 (réponse invalide), 502 (l'outil ne l'a pas appliquée) |
 
 ## Sécurité
 
 - Le serveur n'écoute que sur `127.0.0.1` : rien n'est joignable depuis le réseau. Les routes `/api/…` sont soumises aux mêmes règles que la page.
 - L'en-tête `Host` doit être `127.0.0.1:<port>` ou `localhost:<port>` ; sinon, réponse 421 et une ligne au journal. Un site tiers qui ferait pointer son nom sur `127.0.0.1` (DNS rebinding) ne peut donc rien lire des sessions.
-- Lecture seule : seules `GET` et `HEAD` sont acceptées (405 sinon). Aucun en-tête CORS : un autre site ouvert dans le navigateur ne peut pas lire les réponses.
+- Lecture seule pour le navigateur : seules `GET` et `HEAD` sont acceptées (405 sinon), sauf sur les deux routes à jeton. Aucun en-tête CORS : un autre site ouvert dans le navigateur ne peut pas lire les réponses.
+- **Jeton local** : `POST /hook/claude` et `POST /api/decision` exigent `Authorization: Bearer <jeton>` (comparé en temps constant ; 401 sinon). Le jeton, 32 octets tirés au hasard à chaque démarrage, n'existe que dans la mémoire du serveur et dans `acces.json` (dossier de cache, droits 0600, refusé à la lecture s'il est plus ouvert), écrit seulement une fois le port pris par le serveur (sinon il partirait chez le programme qui tient le port) et retiré à l'arrêt. Ces routes refusent aussi toute requête qui porte un en-tête `Origin` (403) — un navigateur en met un à chaque POST — et tout corps qui n'est pas du JSON (415). Un site tiers ne peut donc ni lire le jeton ni déclencher une action. Les boutons de la page arriveront en S14, avec leur propre façon de porter le jeton.
 - Politique de contenu stricte (`default-src 'self'`, pas de script en ligne, pas de cadre), que htmx respecte : il est configuré sans `eval` (`allowEval: false`, donc pas de `hx-on` ni d'expressions `js:`), sans balise script dans le HTML reçu, sans style en ligne, et seulement vers le serveur lui-même (`selfRequestsOnly`), `nosniff`, aucun référent, rien en cache.
 - Le texte des demandes (une commande peut contenir un secret) n'est affiché que sur cette page locale, échappé, jamais journalisé.
 

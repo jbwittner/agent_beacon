@@ -1,6 +1,6 @@
 # Le serveur
 
-`agent-beacon` est le programme du poste (Go, sans cgo, sous [`server/`](../server/)). À terme, il reçoit les événements de Claude Code et d'opencode, tient les sessions et les demandes de permission, calcule ce que chaque afficheur doit montrer et le pousse aux écrans par USB série et à l'interface web. Pour l'instant, c'est son **socle** et son **cœur** : il démarre, lit sa configuration, prend son verrou, ouvre son journal, vérifie les outils suivis, lance le cœur (encore sans vraie source : elles arrivent à l'étape 2), la [page de suivi](interface.md) et l'[icône de barre des menus](interface.md#icône-de-barre-des-menus), puis attend l'arrêt.
+`agent-beacon` est le programme du poste (Go, sans cgo, sous [`server/`](../server/)). À terme, il reçoit les événements de Claude Code et d'opencode, tient les sessions et les demandes de permission, calcule ce que chaque afficheur doit montrer et le pousse aux écrans par USB série et à l'interface web. Pour l'instant, c'est son **socle** et son **cœur** : il démarre, lit sa configuration, prend son verrou, ouvre son journal, vérifie les outils suivis, lance le cœur et sa première vraie source, [Claude Code](sources.md#claude-code) (hooks relayés par `beacon-hook` ; opencode suivra), la [page de suivi](interface.md) et l'[icône de barre des menus](interface.md#icône-de-barre-des-menus), puis attend l'arrêt.
 
 Ce document décrit chaque module au fur et à mesure qu'il est écrit.
 
@@ -11,9 +11,11 @@ Ce document décrit chaque module au fur et à mesure qu'il est écrit.
 | `agent-beacon` (ou `agent-beacon serve`) | Lance le serveur ; Ctrl-C ou SIGTERM l'arrête. `-config <fichier>` pour un autre fichier de configuration. `-demo` ajoute la [source de démonstration](interface.md#démonstration). |
 | `agent-beacon check` | Vérifie la configuration (fichier lu, valeurs effectives) et les outils suivis, puis s'arrête. Ne prend pas le verrou : utilisable pendant que le service tourne. Configuration refusée : code de sortie 1. |
 | `agent-beacon devices` | Liste les ports série USB avec le VID/PID et le modèle probable, **sans ouvrir aucun port**. |
+| `agent-beacon decide [-m message] <demande> <allow|deny>` | Décide une demande du serveur en marche (adresse et jeton lus dans `acces.json`), en attendant les boutons de la page : `allow` (une fois) ou `deny`, `-m` joint un message au refus. Erreur (demande inconnue, question, pause…) : code de sortie 1. |
+| `agent-beacon hooks [-hook chemin]` | Affiche le bloc `hooks` de `settings.json` qui branche Claude Code sur le serveur (`beacon-hook` à côté de ce programme par défaut), pour un essai dans un projet ; l'installation arrive en S9 ([docs/sources.md](sources.md#brancher-claude-code-essai)). |
 | `agent-beacon version` | Version du dépôt à la compilation (`git describe`). |
 
-`./dev.sh run`, `check` et `devices` compilent puis lancent ces commandes ; `./dev.sh install` installe le service (plus bas).
+`./dev.sh run`, `check`, `devices` et `decide` compilent puis lancent ces commandes ; `./dev.sh hooks` utilise le programme du service s'il est installé ; `./dev.sh install` installe le service (plus bas).
 
 ## Démarrage
 
@@ -23,10 +25,12 @@ flowchart TD
     B --> C["Ouverture du journal plafonné"]
     C --> D["Lignes de démarrage :<br/>version, configuration, journal"]
     D --> E["Vérification des outils<br/>une ligne par outil, jamais bloquante"]
-    E --> F["Lancement du cœur et de ses sources"]
-    F --> G["Page de suivi sur 127.0.0.1<br/>port pris : journalisé, non bloquant"]
-    G --> I["Icône beacon-menubar (macOS)<br/>absente : journalisé, non bloquant"]
-    I --> H["Attente de Ctrl-C / SIGTERM<br/>puis arrêt des sources, de la page et de l'icône"]
+    E --> G["Port de la page sur 127.0.0.1<br/>pris : journalisé, non bloquant,<br/>source Claude Code en erreur"]
+    G --> J["acces.json : adresse et jeton<br/>(seulement si le port est à nous)"]
+    J --> F["Lancement du cœur et de ses sources"]
+    F --> K["Page de suivi et point d'écoute des hooks"]
+    K --> I["Icône beacon-menubar (macOS)<br/>absente : journalisé, non bloquant"]
+    I --> H["Attente de Ctrl-C / SIGTERM<br/>puis arrêt des sources, de la page et de l'icône,<br/>acces.json retiré"]
 ```
 
 ## Fichiers
@@ -35,8 +39,8 @@ Tous les dossiers portent le nom `agent-beacon` (module `paths`).
 
 | Quoi | macOS | Ailleurs |
 | --- | --- | --- |
-| Configuration (`config.json`), programmes du service (`agent-beacon`, `beacon-menubar`) | `~/Library/Application Support/agent-beacon/` | `~/.config/agent-beacon/` |
-| Verrou (`agent-beacon.lock`), état persistant des sources | `~/Library/Caches/agent-beacon/` | `~/.cache/agent-beacon/` |
+| Configuration (`config.json`), programmes du service (`agent-beacon`, `beacon-menubar`, `beacon-hook`) | `~/Library/Application Support/agent-beacon/` | `~/.config/agent-beacon/` |
+| Verrou (`agent-beacon.lock`), fichier d'accès (`acces.json` : adresse et jeton local, 0600, [interface](interface.md#sécurité)), état persistant des sources | `~/Library/Caches/agent-beacon/` | `~/.cache/agent-beacon/` |
 | Journal (`agent-beacon.log`, `.1`…) | `~/Library/Logs/agent-beacon/` | `~/.cache/agent-beacon/logs/` |
 
 L'ancien beacon-host (tag `v1.4.0`) utilisait les mêmes dossiers. Ce qu'il a laissé dans le cache (`claude-state.json`, `copilot-state.json`, `history.jsonl`, `beacon-host.lock`) est gardé pour l'import des quotas (étape 7) ; son journal `beacon-host.log` reste dans le dossier des logs.
@@ -46,6 +50,8 @@ L'ancien beacon-host (tag `v1.4.0`) utilisait les mêmes dossiers. Ce qu'il a la
 | Paquet | Rôle |
 | --- | --- |
 | `cmd/agent-beacon` | Point d'entrée : sous-commandes, ordre du démarrage, arrêt sur signal. |
+| `cmd/beacon-hook` | Hook `command` de Claude Code : relaie l'événement au serveur, recopie sa réponse, silencieux sans serveur ([docs/sources.md](sources.md#beacon-hook)). |
+| `internal/access` | Jeton local et fichier d'accès `acces.json` (écriture atomique 0600, lecture refusée si trop ouvert, vérification du jeton en temps constant). |
 | `internal/paths` | Dossiers de configuration, de cache et de logs. |
 | `internal/config` | Lecture et validation de `config.json` ([docs/configuration.md](configuration.md)). |
 | `internal/single` | Verrou : un seul serveur par utilisateur. |
@@ -55,7 +61,8 @@ L'ancien beacon-host (tag `v1.4.0`) utilisait les mêmes dossiers. Ce qu'il a la
 | `internal/core` | Cœur : modèle commun (session, demande, décision), interface des sources, cycle des demandes. |
 | `internal/sources/fake` | Source factice, pilotée par les tests du cœur. |
 | `internal/sources/demo` | Source de démonstration (`-demo`) : scénario inventé joué en boucle. |
-| `internal/web` | Page de suivi en lecture seule et état en JSON (`/api/…`) ([docs/interface.md](interface.md)). |
+| `internal/sources/claude` | Source Claude Code : hooks reçus sur `POST /hook/claude`, sessions, permissions bloquantes, questions ([docs/sources.md](sources.md#claude-code)). |
+| `internal/web` | Page de suivi en lecture seule, état en JSON (`/api/…`), routes à jeton (`/hook/claude`, `/api/decision`) ([docs/interface.md](interface.md)). |
 | `internal/menubar` | Lancement et surveillance de l'icône de barre des menus (`beacon-menubar`, compilée à part dans [`menubar/`](../menubar/)). |
 | `internal/ressources` | Consommation du serveur et de l'icône (processeur, mémoire), moyenne sur 5 min, montrée par la page de suivi. |
 
