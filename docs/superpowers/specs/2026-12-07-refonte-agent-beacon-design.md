@@ -20,7 +20,7 @@ La v1 sert d'abord à son auteur, sur son Mac, avec ses deux écrans. Elle est c
 - Un cœur serveur **agnostique** : aucune règle ni aucun afficheur ne fait de cas particulier selon l'outil ; ajouter un outil = écrire une source.
 - Un protocole serveur ↔ afficheurs **documenté**, indépendant de la liaison (USB en v1).
 - Une interface de pilotage : page web locale + icône dans la barre des menus.
-- Consommation de l'ordre de celle de beacon-host aujourd'hui (0,1 % CPU moyen, ~20 Mo de mémoire), logs plafonnés.
+- Consommation de l'ordre de celle de beacon-host aujourd'hui (0,1 % CPU moyen, ~20 Mo de mémoire ; l'icône de barre des menus ajoute ~17 Mo), logs plafonnés.
 
 ## Fonctionnalités
 
@@ -346,7 +346,7 @@ L'ancien `firmware/` et `host/` partent quand le nouveau ensemble fait au moins 
 | Pilotes de l'écran rond à porter de l'exemple Arduino Waveshare vers ESP-IDF | Essai d'allumage tôt (écran, tactile, extenseur, buzzer) |
 | CrowPanel : problème d'ordre des lignes de données signalé sur une V1.1 | Vérifier la révision de la carte à l'allumage |
 | API opencode partiellement expérimentale, transcript Claude non documenté | Lecture tolérante, tests sur des captures réelles, à revalider aux mises à jour |
-| Barre des menus en Go : cgo nécessaire sur macOS | Accepté ; le serveur doit rester utilisable sans l'icône |
+| Barre des menus en Go : cgo nécessaire sur macOS | Accepté ; l'icône vit dans un binaire à part, `beacon-menubar`, lancé par le serveur ; le serveur reste sans cgo et utilisable sans l'icône ([essai](../../essais/barre-menus.md)) |
 | Écriture dans `~/.claude/settings.json` | Sauvegarde avant écriture, n'ajoute/retire que les entrées du serveur |
 
 ## Laissé au constructeur

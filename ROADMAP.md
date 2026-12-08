@@ -47,7 +47,7 @@ Une session = quelques heures de travail (Claude code, l'auteur relit et teste),
 | S14 | 3 | Interface : actions et sécurité (jeton local, `Host`, `Origin`) | on répond à une permission depuis la page ; tests : un site tiers ne peut rien déclencher |
 | S15 | 3 | Interface : santé (sources, afficheur, version), journal | une source arrêtée se voit avec sa raison ; `docs/interface.md` avec captures |
 | S16 | 3 | Interface : configuration (formulaires, validation, écriture atomique, à chaud) | changer un réglage depuis la page s'applique sans redémarrer ; `docs/configuration.md` |
-| S17 | 3 | Barre des menus intégrée (compteur, état, alerte, Ouvrir / Pause / Quitter) | l'icône suit les demandes en attente ; Pause bloque les décisions |
+| S17 | 3 | Barre des menus : binaire `beacon-menubar` (cgo) lancé et relancé par le serveur, client de l'API locale à jeton (compteur, état, alerte, Ouvrir / Pause / Quitter) ; serveur sans cgo | l'icône suit les demandes en attente ; Pause bloque les décisions |
 | S18 | 3 | Marge : finitions de l'interface selon les retours | l'auteur valide l'aspect de la page |
 | S19 | 4 | Liaison côté serveur : USB (VID/PID de la config, ports exclus, rien écrit avant un `hello` reconnu), `hello`, instantanés, `decision` / `dismiss`, libérer le port, version de firmware | tests `net.Pipe` / pty : poignée de main, débranchement, carte figée, libération, port exclu jamais ouvert ; le rond tenu par beacon-host n'est pas touché |
 | S20 | 4 | `displays/common/` (C++ testé sur Mac) et outils de dev (scénario, simulateur derrière un pty) | le simulateur branché par pty reçoit les instantanés et renvoie décisions et acquittements |
@@ -73,7 +73,7 @@ Code jetable ; chaque essai laisse une note de constats dans `docs/essais/`.
 - [x] **Hooks HTTP de Claude Code** (→ plan B, [note](docs/essais/hooks-claude.md)) : blocage fiable de `PermissionRequest` (CLI et Desktop), délai maximal, format allow / deny / sans décision, comportement serveur arrêté (erreurs visibles ? latence ?), événements `PermissionDenied` / `PostToolUseFailure` / `StopFailure`, arrivée de `ExitPlanMode` / `AskUserQuestion`, jeton en en-tête. Sinon : plan B binaire Go en hook commande.
 - [ ] **CrowPanel 10.1"** : allumage ESP-IDF ≥ 5.4.2 + LVGL 9 (écran, tactile, révision de la carte, ordre des lignes de données), USB série vers le Mac (USB natif du P4 ou pont USB-série : relever VID/PID, la détection de l'étape 4 en dépend).
 - [ ] **Écran rond en ESP-IDF** : portage des pilotes de l'exemple Arduino Waveshare (ST7701, CST820, extenseur TCA9554, buzzer EXIO8), LVGL 9.
-- [ ] **Barre des menus en Go** : icône (cgo) lancée depuis un LaunchAgent, menu, mise à jour du compteur.
+- [x] **Barre des menus en Go** (→ `fyne.io/systray` dans un binaire `beacon-menubar` à part, [note](docs/essais/barre-menus.md)) : icône (cgo) lancée depuis un LaunchAgent, menu, mise à jour du compteur.
 - [ ] **Outil de compilation des firmwares** : `idf.py` direct ou PlatformIO s'il suit ESP-IDF 5.4.2 sur le P4 ; tranché pendant l'essai CrowPanel, choix enveloppé par `dev.sh`.
 
 ## 1 · Socle
@@ -107,7 +107,7 @@ Code jetable ; chaque essai laisse une note de constats dans `docs/essais/`.
 - [ ] **Lecture en direct** : sessions, demandes, notifications, santé (sources, afficheur, version), journal (F36, F37, F40).
 - [ ] **Actions et sécurité** : autoriser / refuser (+ message), acquitter, pause, hooks, libérer le port ; `Host` / `Origin` vérifiés, jeton local sur chaque action (F38, F41, F8).
 - [ ] **Configuration** depuis la page : formulaires validés côté serveur, écriture atomique, application à chaud (F39).
-- [ ] **Icône de barre des menus** : demandes en attente, état de l'afficheur, alerte quota ; Ouvrir, Pause, Quitter (F42).
+- [ ] **Icône de barre des menus** (binaire `beacon-menubar` enfant du serveur, voir l'[essai](docs/essais/barre-menus.md)) : demandes en attente, état de l'afficheur, alerte quota ; Ouvrir, Pause, Quitter (F42).
 - [ ] Doc : `docs/interface.md` avec captures.
 
 **Terminé quand** : on répond à une permission Claude Code ou opencode depuis la page, et un site tiers ouvert dans le navigateur ne peut déclencher aucune action.
