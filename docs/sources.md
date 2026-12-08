@@ -42,7 +42,7 @@ sequenceDiagram
 - Déclaré pour chaque événement dans `settings.json` (`agent-beacon hooks` affiche le bloc, voir plus bas). Il lit l'événement sur l'entrée standard, lit l'adresse et le jeton du serveur dans `acces.json` (dossier de cache, droits 0600 ; écrit par le serveur une fois son port pris, retiré à l'arrêt), poste l'événement à `POST /hook/claude` et recopie la réponse sur sa sortie standard.
 - **Ne décide jamais rien** : serveur arrêté, fichier d'accès absent ou trop ouvert, erreur, réponse vide ou qui n'est pas du JSON → rien sur la sortie, code 0, et Claude Code continue comme sans lui. Rien n'est écrit sur la sortie d'erreur.
 - Attente : PermissionRequest aussi longtemps qu'il le faut (garde-fou de 15 min ; le serveur rend la main à son délai, Claude tue le hook au sien), les autres événements 3 s.
-- Il recopie `CLAUDE_CODE_ENTRYPOINT` de son environnement dans l'en-tête `X-Beacon-Entrypoint`, d'où une première origine de la session (`cli` → Terminal, `claude-desktop` → Desktop, `sdk-cli` → Autonome). Cette variable est héritée : un `claude` lancé depuis une session Desktop se dit Desktop. Le transcript donne ensuite l'origine exacte (plus bas).
+- Il recopie `CLAUDE_CODE_ENTRYPOINT` de son environnement dans l'en-tête `X-Beacon-Entrypoint`, d'où une première origine de la session (`cli` → Terminal, `claude-desktop` → Desktop, `sdk-cli` → Autonome). Cette variable est héritée : un `claude` lancé depuis une session Desktop se dit Desktop. Le transcript prend ensuite le relais (plus bas), sans lever ce cas : Claude y écrit lui-même l'origine héritée.
 
 ### Événements
 
@@ -69,7 +69,7 @@ Claude Code écrit le fil de chaque session dans un fichier JSONL (`transcript_p
 | Modèle | `message.model` de la dernière réponse (`assistant`) ; sinon celui de `SessionStart` |
 | Contexte | `input_tokens + cache_read_input_tokens + cache_creation_input_tokens` de la dernière réponse |
 | Branche | `gitBranch` le plus récent (`HEAD` hors branche) |
-| Origine | `entrypoint` : `cli` → Terminal, `claude-desktop` → Desktop, `sdk-cli`… → Autonome ; passe avant `sessions/<pid>.json` et l'en-tête de `beacon-hook` (hérité, donc faux pour un `claude` lancé depuis une autre session) |
+| Origine | `entrypoint` : `cli` → Terminal, `claude-desktop` → Desktop, `sdk-cli`… → Autonome ; passe avant `sessions/<pid>.json` et l'en-tête de `beacon-hook`. **Limite** : un `claude` lancé depuis une autre session hérite de son `CLAUDE_CODE_ENTRYPOINT`, et Claude écrit cette origine héritée partout (transcript, `sessions/<pid>.json`, qui dit même `kind: interactive` pour un `claude -p`) ; constaté le 8 décembre avec un `claude -p` lancé depuis Claude Desktop, vu « Desktop », non autonome, et qui a donc eu son « Terminé ». Lancé depuis un vrai terminal, il est bien « Autonome » |
 | Début | le plus tardif du premier horodatage du transcript et du lancement du processus (`startedAt`) : une session reprise (`--resume`) compte depuis la reprise, une session vidée (`/clear`) depuis son nouveau transcript. La page en tire la durée |
 
 Les réponses des sous-agents (`isSidechain`) et les messages produits par Claude Code lui-même (modèle `<synthetic>`) ne comptent ni pour le modèle ni pour le contexte. Un chemin de transcript n'est retenu que s'il est absolu, propre et finit en `.jsonl` ; il n'est que lu, pour ces quelques champs.
