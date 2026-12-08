@@ -12,6 +12,7 @@
 
 | Critère | Résultat |
 | --- | --- |
+| Carte | **V1.3** (sérigraphie « ESP32 P4-Advance HMI Display 10.1 V1.3 », SKU DHE04310D, modèle AP075) ; les exemples Elecrow s'arrêtent à la V1.2 |
 | Puce | ESP32-P4 **révision v1.3**, quartz 40 MHz, flash 16 Mo, PSRAM hex 32 Mo |
 | Écran | EK79007 en MIPI-DSI 2 lignes à 900 Mbit/s, horloge DPI 51 MHz, RGB565, rétroéclairage MLI sur GPIO31 |
 | Couleurs | justes avec `swap_bytes = false` ; inversées avec le réglage des exemples Elecrow |
@@ -51,7 +52,7 @@ cd essais/crowpanel-p4 && idf.py set-target esp32p4 && idf.py -p /dev/cu.wchusbs
 
 ### Couleurs : octets inversés avec le réglage Elecrow
 
-Les exemples Elecrow V1.2 passent `swap_bytes = true` à `esp_lvgl_port`. Sur cette carte, chaque pixel RGB565 arrive alors avec ses deux octets inversés : le rouge `0xF800` s'affiche `0x00F8` (bleu), le vert `0x07E0` devient `0xE007` (magenta), le bleu `0x001F` devient `0x1F00` (vert), le fond sombre `0x10141C` devient lavande, et le texte est strié par les bits de poids faible. Avec `swap_bytes = false`, tout est juste. L'inversion d'octets sert aux écrans SPI ; un écran DSI en mode vidéo lit le tampon tel quel. C'est vraisemblablement le « problème d'ordre des lignes de données » signalé par un testeur sur une carte V1.1.
+Les exemples Elecrow V1.2 passent `swap_bytes = true` à `esp_lvgl_port`. Sur cette carte, chaque pixel RGB565 arrive alors avec ses deux octets inversés : le rouge `0xF800` s'affiche `0x00F8` (bleu), le vert `0x07E0` devient `0xE007` (magenta), le bleu `0x001F` devient `0x1F00` (vert), le fond sombre `0x10141C` devient lavande, et le texte est strié par les bits de poids faible. Avec `swap_bytes = false`, tout est juste. L'inversion d'octets sert aux écrans SPI ; un écran DSI en mode vidéo lit le tampon tel quel. La carte essayée est une **V1.3**, plus récente que les exemples (V1.0 à V1.2) : `swap_bytes = false` vaut au moins pour elle. C'est vraisemblablement le même « problème d'ordre des lignes de données » que celui signalé par un testeur sur une V1.1 ; à vérifier sur une autre révision si l'on en a une (l'afficheur pourra régler l'inversion selon la révision si besoin).
 
 ![Octets inversés : rouge en bleu, vert en magenta, bleu en vert](crowpanel-p4/octets-inverses.jpg)
 
@@ -105,7 +106,9 @@ Relevé avant d'être écrasé (aucune sauvegarde faite) : démo `esp_brookesia_
 ## Reste à faire
 
 - [x] Compiler et flasher l'essai en **ESP-IDF 6.1.1** avec `idf.py` : fait, version retenue pour les deux firmwares (le rond suivra en S4).
-- [ ] Relever la révision imprimée sur la carte (V1.0 / V1.1 / V1.2), pour dire à quelles cartes s'applique `swap_bytes = false`.
+- [x] Relever la révision imprimée sur la carte : **V1.3**.
+
+![Sérigraphie de la carte : V1.3](crowpanel-p4/carte-v1.3.jpg)
 - [ ] Son (S23) : le P4 a un codec audio en I2S (haut-parleur), pas un buzzer ; non essayé.
 
 ## Recalage
