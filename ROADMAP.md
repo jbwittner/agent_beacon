@@ -39,7 +39,7 @@ Une session = quelques heures de travail (Claude code, l'auteur relit et teste),
 | S6 | 1 | Cœur : modèle commun, interface de source, source factice, cycle des demandes (routage, première décision gagne, délai, pause) | les tests font vivre sessions et demandes de bout en bout ; aucune autorisation implicite possible |
 | S7 | 1 | File de notifications et règles d'affichage (niveaux, textes, durées, compteur d'agents), reprises du `view_model` actuel | tests en tableau sur chaque seuil et chaque règle |
 | S8 | 1 | Protocole : `protocol/README.md`, exemples, types Go, construction de l'instantané | les exemples servent de tests ; `docs/architecture.md` écrit |
-| S9 | 2 | Claude Code : point d'écoute des hooks, `PermissionRequest` bloquant, événements, classement permission / question, filtrage `mcp__ccd_*` ; commande de dev pour décider à la main (`dev.sh`, avec le jeton) | une vraie session Claude (CLI et Desktop) apparaît, une permission est autorisée/refusée par la commande de dev |
+| S9 | 2 | Claude Code : binaire `beacon-hook` (hook `command`, silencieux sans serveur) et point d'écoute local, `PermissionRequest` bloquant, événements, classement permission / question, filtrage `mcp__ccd_*` ; commande de dev pour décider à la main (`dev.sh`, avec le jeton) | une vraie session Claude (CLI et Desktop) apparaît, une permission est autorisée/refusée par la commande de dev |
 | S10 | 2 | Claude Code : demande répondue ailleurs, transcript (dont durée et origine, sessions autonomes `claude -p` sans « terminé »), amorçage `sessions/<pid>.json`, installation des hooks | une demande répondue dans le terminal disparaît ; titre, modèle, branche, contexte, durée corrects ; installer deux fois = aucun doublon ; `rtk` intact |
 | S11 | 2 | opencode : découverte du service, flux SSE, reconnexion, état initial | sessions opencode (CLI et Desktop) suivies, y compris après redémarrage du service |
 | S12 | 2 | opencode : réponses ; essai de bout en bout sur les quatre outils | autoriser et refuser marchent sur Claude CLI, Claude Desktop, opencode CLI, opencode Desktop ; `docs/sources.md` |
@@ -70,7 +70,7 @@ S26 se fait juste avant la bascule (après S27) : une fois flashé avec le nouve
 
 Code jetable ; chaque essai laisse une note de constats dans `docs/essais/`.
 
-- [ ] **Hooks HTTP de Claude Code** : blocage fiable de `PermissionRequest` (CLI et Desktop), délai maximal, format allow / deny / sans décision, comportement serveur arrêté (erreurs visibles ? latence ?), événements `PermissionDenied` / `PostToolUseFailure` / `StopFailure`, arrivée de `ExitPlanMode` / `AskUserQuestion`, jeton en en-tête. Sinon : plan B binaire Go en hook commande.
+- [x] **Hooks HTTP de Claude Code** (→ plan B, [note](docs/essais/hooks-claude.md)) : blocage fiable de `PermissionRequest` (CLI et Desktop), délai maximal, format allow / deny / sans décision, comportement serveur arrêté (erreurs visibles ? latence ?), événements `PermissionDenied` / `PostToolUseFailure` / `StopFailure`, arrivée de `ExitPlanMode` / `AskUserQuestion`, jeton en en-tête. Sinon : plan B binaire Go en hook commande.
 - [ ] **CrowPanel 10.1"** : allumage ESP-IDF ≥ 5.4.2 + LVGL 9 (écran, tactile, révision de la carte, ordre des lignes de données), USB série vers le Mac (USB natif du P4 ou pont USB-série : relever VID/PID, la détection de l'étape 4 en dépend).
 - [ ] **Écran rond en ESP-IDF** : portage des pilotes de l'exemple Arduino Waveshare (ST7701, CST820, extenseur TCA9554, buzzer EXIO8), LVGL 9.
 - [ ] **Barre des menus en Go** : icône (cgo) lancée depuis un LaunchAgent, menu, mise à jour du compteur.
@@ -92,7 +92,7 @@ Code jetable ; chaque essai laisse une note de constats dans `docs/essais/`.
 
 ## 2 · Sources agents
 
-- [ ] **Claude Code — réception des hooks** : point d'écoute local à jeton, `PermissionRequest` bloquant, événements d'état, classement permission d'outil / question, filtrage `mcp__ccd_*`, demande répondue ailleurs retirée ; commande de dev pour décider à la main en attendant l'interface (F1, F3, F5, F7, F10).
+- [ ] **Claude Code — réception des hooks** : binaire `beacon-hook` en hook `command` (jeton lu dans un fichier, toute erreur = rien écrit), point d'écoute local à jeton, `PermissionRequest` bloquant, événements d'état (`StopFailure` = échec de session), classement permission d'outil / question (`AskUserQuestion`, `ExitPlanMode`), filtrage `mcp__ccd_*`, demande répondue ailleurs retirée (connexion coupée ; questions et plans à l'activité suivante) ; commande de dev pour décider à la main en attendant l'interface (F1, F3, F5, F7, F10).
 - [ ] **Claude Code — enrichissement** : lecture tolérante et incrémentale du transcript (titre, modèle, branche, origine CLI / Desktop / autonome, contexte, durée ; sessions autonomes `claude -p` sans notification « terminé »), amorçage depuis `~/.claude/sessions/<pid>.json` (F1, F4, F6).
 - [ ] **Claude Code — installation des hooks** : commande install / retrait / état, sauvegarde, entrées des autres intactes, silencieux serveur arrêté (F8).
 - [ ] **opencode — découverte et flux** : `service.json`, SSE `/api/event`, reconnexion, état relu à chaque connexion, sous-agents, fournisseur du modèle (F2–F6).

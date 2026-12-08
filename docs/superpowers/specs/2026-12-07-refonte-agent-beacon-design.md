@@ -168,7 +168,7 @@ Sur le flashage : par le serveur, par l'utilisateur via une page GitHub Pages (r
 ```mermaid
 flowchart LR
     subgraph Sources
-        CC["Source Claude Code<br/>hooks HTTP + transcript<br/>CLI · Desktop · autonome"]
+        CC["Source Claude Code<br/>hooks (binaire beacon-hook) + transcript<br/>CLI · Desktop · autonome"]
         OC["Source opencode<br/>SSE + REST du service local<br/>CLI · Desktop"]
         QC["Quotas Claude"]
         QG["Quotas Copilot"]
@@ -234,17 +234,16 @@ Chaque source (agents ou quotas) : démarre et s'arrête avec le serveur, publie
 
 ### Source Claude Code
 
-- **Hooks HTTP** (`"type": "http"`) dans `~/.claude/settings.json`, vers le serveur en boucle locale. Les hooks existants de l'utilisateur sont conservés.
+- **Hooks `command` vers un petit binaire Go, `beacon-hook`** (choisi par l'essai du 8 décembre, `docs/essais/hooks-claude.md` : les hooks HTTP ne sont pas silencieux serveur arrêté et ne reçoivent pas `SessionStart`), déclarés dans `~/.claude/settings.json`. Le binaire transmet l'événement au serveur en boucle locale avec le jeton (lu dans un fichier), recopie la réponse et sort sans rien dire si le serveur ne répond pas. Les hooks existants de l'utilisateur sont conservés.
   - `PermissionRequest` **synchrone** : le serveur garde la requête ouverte jusqu'à une décision ou le délai (5 min par défaut, réglable). Décision → réponse JSON `hookSpecificOutput.decision` (`allow` / `deny` + `message`). Délai ou serveur sans décision → réponse sans décision : le dialogue normal de Claude reste seul juge.
   - `SessionStart`, `UserPromptSubmit`, `PreToolUse`, `PostToolUse`, `PostToolUseFailure`, `Notification`, `Stop`, `StopFailure`, `PermissionDenied`, `SessionEnd` : asynchrones, pour les états.
   - Le délai du hook côté Claude est supérieur au délai du serveur, pour que ce soit toujours le serveur qui rende la main.
-- **Fermeture d'une demande répondue ailleurs** (dialogue Desktop ou terminal) : `PostToolUse` sur le même outil ou `PermissionDenied` retire la demande.
+- **Fermeture d'une demande répondue ailleurs** (dialogue Desktop ou terminal) : Claude tue le hook en attente, le serveur voit la connexion coupée et retire la demande. Les questions et plans, dont le hook n'est pas coupé, sont retirés à la première activité suivante de leur session (`PostToolUse`, `PreToolUse`, `Stop`, `UserPromptSubmit`, `SessionEnd`). `PermissionDenied` ne vient que des refus du mode auto.
 - **Filtrage** des outils internes de Claude Desktop (`mcp__ccd_*`).
 - **Enrichissement** par lecture tolérante du transcript (`transcript_path`) : titre (`custom-title`), modèle, branche, `entrypoint` (`claude-desktop` → Desktop, `cli` → Terminal, `sdk-cli` → Autonome), contexte (`input_tokens + cache_read_input_tokens + cache_creation_input_tokens` de la dernière réponse). Types inconnus ignorés, champ manquant → « ? ».
 - **Sessions ouvertes avant le démarrage du serveur** : amorcées depuis `~/.claude/sessions/<pid>.json` (pid vivant), comme aujourd'hui, puis mises à jour par les hooks.
 - **Ce qui est autorisable depuis l'extérieur** : uniquement les permissions d'outils (shell, écriture de fichier, accès web, outils MCP). L'approbation d'un plan (`ExitPlanMode`), les questions (`AskUserQuestion`) et les demandes de saisie MCP sont des **questions** : montrées, jamais décidées par le serveur (réponse sans décision au hook).
 - **Installation des hooks** : une commande du serveur et un bouton de l'interface ajoutent ou retirent les entrées du serveur dans `settings.json` (sauvegarde avant écriture, entrées des autres laissées intactes), et l'interface montre si elles sont en place. Les hooks restent installés quand le serveur est arrêté : ils doivent alors être **silencieux** (aucune erreur affichée dans Claude, aucun ralentissement notable) ; la désinstallation du serveur les retire.
-- **Plan B** si l'essai des hooks HTTP échoue (blocage peu fiable, erreurs visibles quand le serveur est arrêté) : un petit binaire Go en hook commande, qui transmet l'événement au serveur et sort sans rien dire s'il ne répond pas.
 
 ### Source opencode
 
@@ -343,7 +342,7 @@ L'ancien `firmware/` et `host/` partent quand le nouveau ensemble fait au moins 
 
 | Risque | Ce qu'on fait |
 | --- | --- |
-| Hooks HTTP de Claude Code non essayés (seuls les hooks commande l'ont été), `PermissionDenied` / `StopFailure` / `PostToolUseFailure` non essayés | Essai tôt, avant de bâtir la source dessus |
+| Hooks de Claude Code : essayés le 8 décembre (`docs/essais/hooks-claude.md`), hooks HTTP écartés au profit du binaire `beacon-hook` | Réessayer aux mises à jour de Claude Code |
 | Pilotes de l'écran rond à porter de l'exemple Arduino Waveshare vers ESP-IDF | Essai d'allumage tôt (écran, tactile, extenseur, buzzer) |
 | CrowPanel : problème d'ordre des lignes de données signalé sur une V1.1 | Vérifier la révision de la carte à l'allumage |
 | API opencode partiellement expérimentale, transcript Claude non documenté | Lecture tolérante, tests sur des captures réelles, à revalider aux mises à jour |
