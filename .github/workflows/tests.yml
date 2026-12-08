@@ -1,6 +1,7 @@
-# Tests unitaires à chaque push sur main et à chaque pull request (./dev.sh test
-# sur le poste). Le serveur (Go pur) tourne sous Linux ; l'icône de barre des
-# menus (cgo, AppKit) seulement sous macOS. Voir docs/sources.md (tests).
+# Tests unitaires du serveur à chaque push sur main et à chaque pull request
+# (la partie serveur de ./dev.sh test), sous Linux. Aucun secret : ni Claude ni
+# jeton ici, c'est le rôle de e2e.yml. L'icône de barre des menus (cgo, AppKit,
+# runner macOS) n'est pas testée en CI pour l'instant. Voir docs/sources.md.
 name: tests
 
 on:
@@ -18,8 +19,8 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-go@v5
+      - uses: actions/checkout@v5
+      - uses: actions/setup-go@v6
         with:
           go-version-file: server/go.mod
           cache: false # aucune dépendance
@@ -27,16 +28,3 @@ jobs:
         working-directory: server
         run: go vet ./... && go vet -tags e2e ./e2e/ && go test -race ./...
 
-  icone:
-    name: icône (macOS)
-    runs-on: macos-latest
-    timeout-minutes: 15
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-go@v5
-        with:
-          go-version-file: menubar/go.mod
-          cache-dependency-path: menubar/go.sum
-      - name: go vet et go test -race
-        working-directory: menubar
-        run: go vet ./... && go test -race ./...

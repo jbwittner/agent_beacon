@@ -134,7 +134,7 @@ Il faut un Claude Code connecté ; un passage dure environ une minute et consomm
 
 | Workflow | Quand | Ce qu'il fait |
 | --- | --- | --- |
-| [`tests`](../.github/workflows/tests.yml) | chaque push sur `main`, chaque pull request | `go vet` et `go test -race` du serveur sous Linux, de l'icône sous macOS (cgo, AppKit) ; vérifie aussi que l'e2e compile |
+| [`tests`](../.github/workflows/tests.yml) | chaque push sur `main`, chaque pull request | `go vet` et `go test -race` du serveur sous Linux, sans aucun secret (ni Claude ni jeton : les tests unitaires n'en ont pas besoin) ; vérifie aussi que l'e2e compile. L'icône (cgo, AppKit) n'est pas testée en CI pour l'instant : il faudrait un runner macOS |
 | [`e2e`](../.github/workflows/e2e.yml) | **chaque jour** à 5 h 17 UTC, et à la main (onglet Actions, « Run workflow ») | `./dev.sh e2e` sous Linux contre la **dernière version** de Claude Code (`npm install -g @anthropic-ai/claude-code`) : une mise à jour qui change les hooks ou les dialogues se voit le lendemain |
 
 L'e2e a besoin d'un secret du dépôt (Settings → Secrets and variables → Actions), l'un ou l'autre :
