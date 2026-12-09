@@ -880,3 +880,39 @@ func TestLinkLinesUnsetLogged(t *testing.T) {
 		t.Errorf("%d lignes de journal : %s", n, r.log)
 	}
 }
+
+// Une demande bien présente dans le cœur, mais retirée de l'instantané par la
+// réduction à max_bytes, n'est pas sur l'écran : une décision sur elle est
+// refusée.
+func TestLinkDecisionDroppedBySize(t *testing.T) {
+	r := newRig(t, "")
+	r.session("s1")
+	for i := range 30 {
+		if err := r.src.Sink().Request(core.Request{ID: fmt.Sprintf("r%02d", i), SessionID: "s1", Kind: core.Permission, Text: strings.Repeat("x", 400)}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	r.m.Ports([]usb.Port{round(pathA)})
+	d := r.op.next(pathA)
+	d.send(strings.Replace(hello("rond-1", true), `}`, `,"max_bytes":4096}`, 1))
+	snap := d.snapshot()
+	if snap.RequestsMore == 0 {
+		t.Fatalf("aucune demande retirée : %d envoyées", len(snap.Requests))
+	}
+	sent := map[string]bool{}
+	for _, q := range snap.Requests {
+		sent[q.ID] = true
+	}
+	dropped := ""
+	for i := range 30 {
+		if id := fmt.Sprintf("essai/r%02d", i); !sent[id] {
+			dropped = id
+			break
+		}
+	}
+	d.send(fmt.Sprintf(`{"type":"decision","request_id":%q,"answer":"allow_once"}`, dropped))
+	if res := d.result(); res.OK || res.ID != dropped || res.Text != TextCannotReply {
+		t.Errorf("result : %+v", res)
+	}
+	r.noDecision()
+}

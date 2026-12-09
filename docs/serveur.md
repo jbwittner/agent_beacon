@@ -58,7 +58,7 @@ L'ancien beacon-host (tag `v1.4.0`) utilisait les mêmes dossiers. Ce qu'il a la
 | `cmd/beacon-hook` | Hook `command` de Claude Code : relaie l'événement au serveur, recopie sa réponse, silencieux sans serveur ([docs/sources.md](sources.md#beacon-hook)). |
 | `e2e` | Tests de bout en bout avec le vrai Claude Code piloté dans un terminal virtuel, et avec le vrai service opencode du poste (étiquette `e2e`, `./dev.sh e2e claude` et `./dev.sh e2e opencode`, [docs/sources.md](sources.md#tests-de-bout-en-bout-devsh-e2e)). |
 | `internal/access` | Jeton local et fichier d'accès `acces.json` (écriture atomique 0600, lecture refusée si trop ouvert, vérification du jeton en temps constant). |
-| `internal/paths` | Dossiers de configuration, de cache et de logs.  `AGENT_BEACON_HOME` (chemin absolu) les regroupe dans `<home>/config`, `cache` et `logs` : serveur de test à côté du service. |
+| `internal/paths` | Dossiers de configuration, de cache et de logs. `AGENT_BEACON_HOME` (chemin absolu) les regroupe dans `<home>/config`, `cache` et `logs` : serveur de test à côté du service. |
 | `internal/config` | Lecture et validation de `config.json` ; description de chaque clé (aide, bornes, à chaud ou non), lecture du formulaire de la page, écriture d'un coup avec les seules clés qui diffèrent du défaut ([docs/configuration.md](configuration.md)). |
 | `internal/single` | Verrou : un seul serveur par utilisateur. |
 | `internal/logfile` | Journal plafonné avec rotation (plafond changeable en marche) ; dernières lignes gardées en mémoire pour l'onglet Journal. |
