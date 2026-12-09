@@ -1,45 +1,73 @@
 // screen.h — mise en page du CrowPanel 10.1" (1024×600), la même sur la
-// carte et dans le simulateur : elle ne connaît que LVGL et la liaison de
-// displays/common, ni pilote, ni SDL, ni port.
+// carte et dans le simulateur : elle ne connaît que LVGL et displays/common,
+// ni pilote, ni SDL, ni port.
 //
-// Page provisoire (S21) : état de la liaison et liste brute des sessions,
-// le temps de choisir la vraie mise en page ; « Déconnecté » et le refus du
-// serveur en plein écran par-dessus.
+// En haut, les onglets : « Tout » (l'accueil) puis un par outil de la
+// rubrique tools, chacun avec ses agents qui travaillent (•) et qui
+// attendent (cloche, orange). Dessous, la page choisie : PageAll ou
+// PageTool. On change de page en touchant un onglet ou en glissant ;
+// l'écran revient à « Tout » après une minute sans être touché.
+// « Déconnecté » et le refus du serveur s'affichent en plein écran.
 #pragma once
 
 #include <lvgl.h>
 
 #include <cstdint>
+#include <string>
 
 #include "link.h"
+#include "page_all.h"
+#include "page_tool.h"
+#include "pager.h"
 
 namespace beacon::crowpanel {
 
 constexpr int kWidth = 1024;
 constexpr int kHeight = 600;
 
+// Onglets : position fixe (les scénarios de captures les touchent) ;
+// onglet i à x = kTabLeft + i × (kTabWidth + kTabGap), y = kTabTop.
+constexpr int kTabLeft = 18;
+constexpr int kTabTop = 12;
+constexpr int kTabWidth = 220;
+constexpr int kTabHeight = 52;
+constexpr int kTabGap = 10;
+
+constexpr uint64_t kHomeAfterMs = 60000;  // retour à « Tout » sans toucher
+
 class Screen {
  public:
-  // Construit la page sur l'écran actif de l'affichage par défaut.
+  // Construit l'écran sur l'écran actif de l'affichage par défaut.
   Screen();
   Screen(const Screen&) = delete;
   Screen& operator=(const Screen&) = delete;
 
-  // show : redessine ce qui a changé depuis le dernier appel (revision() de
-  // la liaison) ; à appeler à chaque tour de boucle.
-  void show(const Link& link);
+  // show : à chaque tour de boucle ; redessine ce qui a changé (instantané,
+  // état de la liaison, page) et fait revenir à l'accueil après inactivité.
+  void show(const Link& link, uint64_t now_ms);
 
  private:
+  static void on_tab(lv_event_t* e);
+  static void on_gesture(lv_event_t* e);
   void draw(const Link& link);
+  void draw_tabs(const Snapshot& s);
+  void draw_page(const Snapshot& s);
 
+  Pager pager_{kHomeAfterMs};
+  uint64_t now_ = 0;
   bool drawn_ = false;
   uint32_t revision_ = 0;
-  lv_obj_t* status_ = nullptr;
-  lv_obj_t* list_ = nullptr;
-  lv_obj_t* footer_ = nullptr;
+  std::string digest_;  // contenu dessiné : on ne redessine que s'il change
+  std::string page_;    // page dessinée
+  bool dirty_ = false;  // page changée par un geste
+
+  lv_obj_t* tabs_ = nullptr;
+  lv_obj_t* content_ = nullptr;
   lv_obj_t* overlay_ = nullptr;
   lv_obj_t* overlay_title_ = nullptr;
   lv_obj_t* overlay_text_ = nullptr;
+  PageAll all_;
+  PageTool tool_;
 };
 
 }  // namespace beacon::crowpanel

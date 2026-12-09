@@ -9,6 +9,7 @@
 //       piloter à la place du serveur. Fermer la fenêtre ou Ctrl-C arrête.
 //
 //   ./dev.sh captures crowpanel-p4 [-o dossier] [scénario]
+//       (@touch : un doigt virtuel appuie 100 ms à la position donnée)
 //       (programme -captures DOSSIER SCÉNARIO) sans fenêtre ni pty, avec une
 //       horloge virtuelle : rejoue le scénario aussi vite que possible, un PNG
 //       DOSSIER/<nom>.png par @shot, puis s'arrête. Comme le joueur du
@@ -212,7 +213,7 @@ int run_window(const Options& opt) {
     while ((n = port.read(buf, sizeof buf)) > 0) link.feed(buf, size_t(n), now);
     link.tick(now);
     report.update(link);
-    screen.show(link);
+    screen.show(link, now);
     uint32_t wait = lv_timer_handler();
     SDL_Delay(wait < 5 ? wait : 5);
   }
@@ -228,6 +229,18 @@ uint32_t virtual_tick() { return g_virtual_ms; }
 uint16_t g_frame[kWidth * kHeight];  // RGB565, ce que recevrait la dalle
 
 void flush_cb(lv_display_t* disp, const lv_area_t*, uint8_t*) { lv_display_flush_ready(disp); }
+
+// Doigt virtuel des captures : @touch appuie à (x, y) pendant 100 ms.
+struct Finger {
+  int32_t x = 0, y = 0;
+  bool down = false;
+} g_finger;
+
+void finger_cb(lv_indev_t*, lv_indev_data_t* data) {
+  data->point.x = g_finger.x;
+  data->point.y = g_finger.y;
+  data->state = g_finger.down ? LV_INDEV_STATE_PRESSED : LV_INDEV_STATE_RELEASED;
+}
 
 bool write_png(const std::string& path, std::string& error) {
   std::vector<unsigned char> rgb(size_t(kWidth) * kHeight * 3);
@@ -274,6 +287,9 @@ int run_captures(const Options& opt) {
   lv_display_set_color_format(disp, LV_COLOR_FORMAT_RGB565);
   lv_display_set_buffers(disp, g_frame, nullptr, sizeof g_frame, LV_DISPLAY_RENDER_MODE_DIRECT);
   lv_display_set_flush_cb(disp, flush_cb);
+  lv_indev_t* finger = lv_indev_create();
+  lv_indev_set_type(finger, LV_INDEV_TYPE_POINTER);
+  lv_indev_set_read_cb(finger, finger_cb);
 
   Link link(opt.hello, [](std::string_view line) {
     std::printf("> %.*s", int(line.size()), line.data());
@@ -290,7 +306,7 @@ int run_captures(const Options& opt) {
   auto settle = [&] {
     link.tick(now);
     report.update(link);
-    screen.show(link);
+    screen.show(link, now);
     lv_timer_handler();
   };
   auto advance = [&](uint64_t ms) {
@@ -339,7 +355,11 @@ int run_captures(const Options& opt) {
         break;
       }
       case beacon::host::Step::Kind::Touch:
-        break;  // pas encore de pointeur dans ce simulateur
+        g_finger = {step.x, step.y, true};
+        advance(kStepMs);
+        g_finger.down = false;
+        advance(kStepMs);
+        break;
       case beacon::host::Step::Kind::Quit:
         return 0;
     }

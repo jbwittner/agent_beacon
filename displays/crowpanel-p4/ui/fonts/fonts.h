@@ -6,5 +6,7 @@
 
 #include <lvgl.h>
 
-LV_FONT_DECLARE(beacon_font_20)
-LV_FONT_DECLARE(beacon_font_28)
+LV_FONT_DECLARE(beacon_font_16)  // sous-lignes, légendes
+LV_FONT_DECLARE(beacon_font_20)  // textes courants, titres de session, onglets
+LV_FONT_DECLARE(beacon_font_24)  // pourcentages de la page Tout
+LV_FONT_DECLARE(beacon_font_28)  // pourcentages des pages d'outil, titres plein écran
