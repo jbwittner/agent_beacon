@@ -307,5 +307,8 @@ type Quota struct {
 	// zéro : inconnu.
 	MeasuredAt time.Time `json:"measured_at"`
 	NextAt     time.Time `json:"next_at"`
-	Test       bool      `json:"test"` // données de test, pas une vraie mesure
+	// StaleAfterS : au-delà de cet âge (secondes) la mesure est « périmée » ;
+	// tiré de quotas.stale_min ; 0 : display.StaleAfter.
+	StaleAfterS int  `json:"stale_after_s"`
+	Test        bool `json:"test"` // données de test, pas une vraie mesure
 }

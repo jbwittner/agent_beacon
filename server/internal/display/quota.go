@@ -26,8 +26,9 @@ const (
 const (
 	WarningPercent  = 80
 	CriticalPercent = 95
-	// StaleAfter : au-delà, une mesure est montrée grisée avec son âge plutôt
-	// que retirée (deux mesures prévues de 10 min ont manqué).
+	// StaleAfter : seuil « périmé » par défaut (quota sans StaleAfterS) : au-delà,
+	// une mesure est montrée grisée avec son âge plutôt que retirée (deux
+	// mesures prévues de 10 min ont manqué).
 	StaleAfter = 20 * time.Minute
 )
 
@@ -161,9 +162,14 @@ func Window(w core.QuotaWindow, stale bool, now time.Time) WindowView {
 	return v
 }
 
-// IsStale : la mesure date de plus de StaleAfter.
+// IsStale : la mesure date de plus que le seuil du quota (StaleAfterS), ou
+// de StaleAfter si le quota n'en porte pas.
 func IsStale(q core.Quota, now time.Time) bool {
-	return !q.MeasuredAt.IsZero() && now.Sub(q.MeasuredAt) > StaleAfter
+	limit := StaleAfter
+	if q.StaleAfterS > 0 {
+		limit = time.Duration(q.StaleAfterS) * time.Second
+	}
+	return !q.MeasuredAt.IsZero() && now.Sub(q.MeasuredAt) > limit
 }
 
 // StatusTexts : le message qui remplace les valeurs d'un fournisseur dont

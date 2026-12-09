@@ -303,3 +303,20 @@ func TestBuild(t *testing.T) {
 		t.Errorf("agents : %v", a.Agents)
 	}
 }
+
+func TestIsStaleUsesQuotaThreshold(t *testing.T) {
+	for _, c := range []struct {
+		name string
+		q    core.Quota
+		want bool
+	}{
+		{"30 min, seuil par défaut 20 min", core.Quota{MeasuredAt: now.Add(-30 * time.Minute)}, true},
+		{"30 min, seuil du quota 1 h", core.Quota{MeasuredAt: now.Add(-30 * time.Minute), StaleAfterS: 3600}, false},
+		{"61 min, seuil du quota 1 h", core.Quota{MeasuredAt: now.Add(-61 * time.Minute), StaleAfterS: 3600}, true},
+		{"19 min, seuil par défaut (0)", core.Quota{MeasuredAt: now.Add(-19 * time.Minute), StaleAfterS: 0}, false},
+	} {
+		if got := IsStale(c.q, now); got != c.want {
+			t.Errorf("%s : IsStale = %v, veut %v", c.name, got, c.want)
+		}
+	}
+}
