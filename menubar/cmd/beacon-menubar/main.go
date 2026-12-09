@@ -69,10 +69,12 @@ func ready(ctx context.Context, url string, parent int, accessPath string) {
 		sessions: systray.AddMenuItem("", ""),
 		sources:  systray.AddMenuItem("", ""),
 		paused:   systray.AddMenuItem("En pause : aucune décision acceptée", ""),
-		// Les entrées de quota sont créées ici, une fois : systray ne sait
-		// qu'en cacher ou en montrer.
-		quotasTitle: systray.AddMenuItem("Quotas", ""),
 	}
+	// Une barre sépare les quotas de l'état du serveur au-dessus. Les entrées
+	// de quota sont créées ici, une fois : systray ne sait qu'en cacher ou en
+	// montrer.
+	systray.AddSeparator()
+	it.quotasTitle = systray.AddMenuItem("Quotas", "")
 	for i := range it.quotas {
 		it.quotas[i] = systray.AddMenuItem("", "")
 		it.quotas[i].Disable()
