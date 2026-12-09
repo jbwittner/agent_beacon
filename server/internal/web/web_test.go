@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"html"
 	"io"
 	"net"
 	"net/http"
@@ -1073,7 +1074,7 @@ func TestHooksButton(t *testing.T) {
 		return "fait", nil
 	}
 	body := get(t, s, "GET", "127.0.0.1:7342", "/statut").Body.String()
-	if !strings.Contains(body, `hx-vals='{"install":"true"}'`) || !strings.Contains(body, ">Installer</button>") {
+	if !strings.Contains(html.UnescapeString(body), `hx-vals="{"install":"true"}"`) || !strings.Contains(body, ">Installer</button>") {
 		t.Errorf("bouton Installer absent")
 	}
 	if w := action(t, s, ActionHooks, url.Values{"install": {"true"}}, nil); w.Code != http.StatusOK || !strings.Contains(w.Body.String(), "fait") {

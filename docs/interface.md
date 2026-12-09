@@ -204,6 +204,7 @@ Le retour dit ce qui a été enregistré, ce qui attend le redémarrage, et ce q
   Un site tiers ouvert dans le navigateur ne peut donc déclencher aucune action, réglages compris ; chaque cas est un test de `internal/web` (autre origine, origine nulle, sans origine, autre port local, `Sec-Fetch-Site` inter-sites, sans jeton, faux jeton, jeton d'`acces.json`, JSON, texte brut, Host d'un autre nom, préflight). Le jeton de la page n'ouvre pas les routes à jeton local, ni l'inverse.
 - Politique de contenu stricte (`default-src 'self'`, pas de script en ligne, pas de cadre), que htmx respecte : il est configuré sans `eval` (`allowEval: false`, donc pas de `hx-on` ni d'expressions `js:`), sans balise script dans le HTML reçu, sans style en ligne, et seulement vers le serveur lui-même (`selfRequestsOnly`), `nosniff`, aucun référent, rien en cache.
 - Le texte des demandes (une commande peut contenir un secret) n'est affiché que sur cette page locale, échappé, jamais journalisé.
+- Les valeurs envoyées par les boutons (`hx-vals` : identifiant d'une notification, chemin d'un port, écran, pause, hooks) sont un objet JSON construit par le serveur (`json.Marshal`, fonction `vals` des gabarits), jamais assemblé dans le gabarit : un identifiant contenant `"` ne peut pas ajouter de clé.
 
 ## Icône de barre des menus
 

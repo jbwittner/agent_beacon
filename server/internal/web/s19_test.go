@@ -562,3 +562,49 @@ func TestDisplaySuspendedBanner(t *testing.T) {
 		wantNotIn(t, p, get(t, s, "GET", "127.0.0.1:7342", p).Body.String(), "afficheurs-suspendu")
 	}
 }
+
+// hxValsAt : l'objet hx-vals du bouton qui suit marker dans la page décodée.
+func hxValsAt(t *testing.T, decoded, marker string) map[string]string {
+	t.Helper()
+	i := strings.Index(decoded, marker)
+	if i < 0 {
+		t.Fatalf("%s absent", marker)
+	}
+	rest := decoded[i:]
+	j := strings.Index(rest, `hx-vals=`)
+	if j < 0 {
+		t.Fatalf("hx-vals absent après %s", marker)
+	}
+	rest = rest[j+len(`hx-vals=`):]
+	quote := rest[:1]
+	end := strings.Index(rest[1:], quote+" ")
+	var vals map[string]string
+	if err := json.Unmarshal([]byte(rest[1:1+end]), &vals); err != nil {
+		t.Fatalf("hx-vals %q : %v", rest[1:1+end], err)
+	}
+	return vals
+}
+
+// Les autres hx-vals de la page (Acquitter, Pause, hooks) sont aussi encodés
+// par le serveur : un identifiant avec " ne peut pas ajouter de clé.
+func TestPageValsEscaped(t *testing.T) {
+	s, src, _ := withActions(t)
+	s.Info.Started = t0 // le bloc Serveur, où vit la ligne des hooks
+	s.Hooks = func() Check { return Check{Optional: true, Text: "dans settings.json"} }
+	s.HooksAction = func(bool) (string, error) { return "fait", nil }
+	sink := src.Sink()
+	sink.Session(core.Session{ID: "s1", Project: "beacon", State: core.Waiting})
+	weird := `r1","x":"1`
+	sink.Request(core.Request{ID: weird, SessionID: "s1", Kind: core.Permission, Text: "ls"})
+	page := html.UnescapeString(get(t, s, "GET", "127.0.0.1:7342", "/").Body.String())
+	if v := hxValsAt(t, page, `hx-post="/action/dismiss"`); len(v) != 1 || v["id"] != "essai/"+weird {
+		t.Errorf("Acquitter : %v", v)
+	}
+	if v := hxValsAt(t, page, `hx-post="/action/pause"`); len(v) != 1 || v["paused"] != "true" {
+		t.Errorf("Pause : %v", v)
+	}
+	statut := html.UnescapeString(get(t, s, "GET", "127.0.0.1:7342", "/statut").Body.String())
+	if v := hxValsAt(t, statut, `hx-post="/action/hooks"`); len(v) != 1 || v["install"] != "true" {
+		t.Errorf("hooks : %v", v)
+	}
+}

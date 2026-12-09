@@ -48,7 +48,7 @@ import (
 //go:embed page.html static
 var files embed.FS
 
-var page = template.Must(template.New("page.html").ParseFS(files, "page.html"))
+var page = template.Must(template.New("page.html").Funcs(template.FuncMap{"vals": vals}).ParseFS(files, "page.html"))
 
 // Info : ce que le serveur sait de lui-même au démarrage, montré dans le bloc
 // « Serveur » de la page. Champs vides : non montrés.

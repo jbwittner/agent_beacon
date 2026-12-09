@@ -542,11 +542,27 @@ func checkName(name string) error {
 // concaténation dans le gabarit : un chemin de port ou un identifiant
 // bizarre ne peut pas ajouter de clé. html/template échappe ensuite
 // l'attribut.
-func hxVals(op, key, value string) string {
-	o, _ := json.Marshal(op)
-	k, _ := json.Marshal(key)
-	v, _ := json.Marshal(value)
-	return "{\"op\":" + string(o) + "," + string(k) + ":" + string(v) + "}"
+func hxVals(op, key, value string) string { return vals("op", op, key, value) }
+
+// vals : la valeur d'un attribut hx-vals, l'objet JSON des paires clé,
+// valeur dans cet ordre, encodé par json.Marshal (fonction « vals » des
+// gabarits : Acquitter, Pause, hooks). Un nombre impair d'arguments perd
+// le dernier.
+func vals(kv ...string) string {
+	var b strings.Builder
+	b.WriteByte('{')
+	for i := 0; i+1 < len(kv); i += 2 {
+		if i > 0 {
+			b.WriteByte(',')
+		}
+		k, _ := json.Marshal(kv[i])
+		v, _ := json.Marshal(kv[i+1])
+		b.Write(k)
+		b.WriteByte(':')
+		b.Write(v)
+	}
+	b.WriteByte('}')
+	return b.String()
 }
 
 // Vals : hx-vals d'une action sur ce port.
