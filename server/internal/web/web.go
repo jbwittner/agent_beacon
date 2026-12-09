@@ -588,10 +588,13 @@ type apiState struct {
 	// seuil d'alerte (règles d'affichage) ; absent sinon. L'icône se colore
 	// d'après lui, sans recalculer les seuils.
 	QuotaAlert *display.Alert `json:"quota_alert,omitempty"`
+	// QuotaLines : une ligne par fenêtre de quota de chaque fournisseur, textes
+	// et niveaux des règles d'affichage ; le menu de l'icône les montre tels quels.
+	QuotaLines []display.QuotaLine `json:"quota_lines"`
 }
 
 func (s *Server) apiState(snap core.Snapshot) apiState {
-	st := apiState{Snapshot: snap}
+	st := apiState{Snapshot: snap, QuotaLines: display.QuotaLines(snap.Quotas, s.now())}
 	if a, ok := display.QuotaAlert(snap.Quotas, s.now()); ok {
 		st.QuotaAlert = &a
 	}

@@ -23,6 +23,9 @@ type Snapshot struct {
 	// QuotaAlert : le quota le plus proche de sa limite, calculé par le
 	// serveur (niveaux des règles d'affichage) ; nil : aucun à l'alerte.
 	QuotaAlert *QuotaAlert `json:"quota_alert"`
+	// QuotaLines : une ligne par fenêtre de quota de chaque fournisseur, texte
+	// et niveau calculés par le serveur ; l'icône les montre telles quelles.
+	QuotaLines []QuotaLine `json:"quota_lines"`
 }
 
 // QuotaAlert : alerte de quota donnée par le serveur.
@@ -30,6 +33,13 @@ type QuotaAlert struct {
 	Level string `json:"level"` // « warning » ou « critical »
 	Text  string `json:"text"`  // « Claude · 7 jours : 96 % »
 	Test  bool   `json:"test"`  // données de test
+}
+
+// QuotaLine : une ligne de quota donnée par le serveur.
+type QuotaLine struct {
+	Provider string `json:"provider"`
+	Text     string `json:"text"` // « ⚠ Copilot · Crédits du mois : 83 % (4 980 / 6 000) »
+	Level    string `json:"level"`
 }
 
 // Source : nom et santé d'une source.

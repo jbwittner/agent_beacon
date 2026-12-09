@@ -5,9 +5,9 @@
 //	beacon-menubar -url http://127.0.0.1:7342/ [-parent pid] [-acces fichier]
 //
 // Elle suit l'état du serveur (/api/events) : nombre de demandes en attente à
-// côté de l'icône, sessions, sources, pause, alerte de quota (l'icône prend
-// la couleur du niveau donné par le serveur : orange en alerte, rouge
-// critique). Menu : Pause / Reprendre (action à jeton, lu dans -acces),
+// côté de l'icône, sessions, sources, pause, quotas (une ligne par fenêtre de chaque
+// fournisseur, écrite par le serveur ; l'icône prend la couleur du niveau
+// d'alerte donné par le serveur : orange en alerte, rouge critique). Menu : Pause / Reprendre (action à jeton, lu dans -acces),
 // ouvrir la page de suivi, quitter. « Quitter Agent Beacon » arrête le
 // serveur (SIGTERM au processus parent, s'il est bien celui donné par
 // -parent), puis l'icône ; lancée à la main, elle ne quitte qu'elle-même.
@@ -54,7 +54,8 @@ func main() {
 
 // items : les entrées du menu mises à jour par le flux.
 type items struct {
-	requests, sessions, sources, paused, alert, pause *systray.MenuItem
+	requests, sessions, sources, paused, quotasTitle, pause *systray.MenuItem
+	quotas                                                  [menu.MaxQuotaLines]*systray.MenuItem
 }
 
 // ready : construit l'icône et le menu, puis suit le serveur.
@@ -68,15 +69,22 @@ func ready(ctx context.Context, url string, parent int, accessPath string) {
 		sessions: systray.AddMenuItem("", ""),
 		sources:  systray.AddMenuItem("", ""),
 		paused:   systray.AddMenuItem("En pause : aucune décision acceptée", ""),
-		alert:    systray.AddMenuItem("", "quota le plus proche de sa limite"),
+		// Les entrées de quota sont créées ici, une fois : systray ne sait
+		// qu'en cacher ou en montrer.
+		quotasTitle: systray.AddMenuItem("Quotas", ""),
 	}
-	for _, m := range []*systray.MenuItem{it.requests, it.sessions, it.sources, it.paused, it.alert} {
+	for i := range it.quotas {
+		it.quotas[i] = systray.AddMenuItem("", "")
+		it.quotas[i].Disable()
+		it.quotas[i].Hide()
+	}
+	for _, m := range []*systray.MenuItem{it.requests, it.sessions, it.sources, it.paused, it.quotasTitle} {
 		m.Disable()
 	}
 	it.sessions.Hide()
 	it.sources.Hide()
 	it.paused.Hide()
-	it.alert.Hide()
+	it.quotasTitle.Hide()
 	systray.AddSeparator()
 	it.pause = systray.AddMenuItem(menu.PauseOn, "plus aucune décision acceptée, la surveillance continue")
 	it.pause.Disable()
@@ -169,7 +177,18 @@ func show(l menu.Labels, it items, canPause bool) {
 	it.sessions.SetTitle(l.Sessions)
 	it.sessions.Show()
 	toggle(it.sources, l.Sources)
-	toggle(it.alert, l.Alert)
+	if len(l.Quotas) > 0 {
+		it.quotasTitle.Show()
+	} else {
+		it.quotasTitle.Hide()
+	}
+	for i, m := range it.quotas {
+		if i < len(l.Quotas) {
+			toggle(m, l.Quotas[i])
+		} else {
+			m.Hide()
+		}
+	}
 	if l.Paused {
 		it.paused.Show()
 	} else {

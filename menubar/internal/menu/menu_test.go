@@ -2,6 +2,8 @@ package menu
 
 import (
 	"errors"
+	"fmt"
+	"reflect"
 	"testing"
 
 	"github.com/jbwittner/agent_beacon/menubar/internal/feed"
@@ -48,7 +50,7 @@ func TestLabels(t *testing.T) {
 		}}, Labels{
 			Tooltip: "Agent Beacon : aucune demande en attente · quota Claude · 7 jours : 96 %", Requests: "Aucune demande en attente",
 			Sessions: "Aucune session suivie", Sources: "Aucune source", Pause: PauseOn,
-			Alert: "Quota : Claude · 7 jours : 96 % (données de test)", AlertLevel: "critical",
+			AlertLevel: "critical",
 		}},
 		{"niveau inconnu ignoré", feed.Update{Connected: true, Snap: feed.Snapshot{
 			QuotaAlert: &feed.QuotaAlert{Level: "stale", Text: "x"},
@@ -57,8 +59,46 @@ func TestLabels(t *testing.T) {
 			Sessions: "Aucune session suivie", Sources: "Aucune source", Pause: PauseOn,
 		}},
 	} {
-		if got := For(c.in); got != c.want {
+		if got := For(c.in); !reflect.DeepEqual(got, c.want) {
 			t.Errorf("%s :\n obtenu  %+v\n attendu %+v", c.name, got, c.want)
 		}
+	}
+}
+
+func TestQuotaMenu(t *testing.T) {
+	lines := []feed.QuotaLine{
+		{Provider: "claude", Text: "Claude · Session 5 h : 31 %", Level: "normal"},
+		{Provider: "claude", Text: "Claude · 7 jours : 70 %", Level: "normal"},
+		{Provider: "copilot", Text: "⚠ Copilot · Crédits du mois : 83 % (4 980 / 6 000)", Level: "warning"},
+	}
+	l := For(feed.Update{Connected: true, Snap: feed.Snapshot{
+		QuotaLines: lines,
+		QuotaAlert: &feed.QuotaAlert{Level: "warning", Text: "Copilot · Crédits du mois : 83 %"},
+	}})
+	want := []string{lines[0].Text, lines[1].Text, lines[2].Text}
+	if !reflect.DeepEqual(l.Quotas, want) {
+		t.Errorf("lignes : %q, attendu %q", l.Quotas, want)
+	}
+	if l.AlertLevel != "warning" {
+		t.Errorf("couleur : %q", l.AlertLevel)
+	}
+	if l.Tooltip != "Agent Beacon : aucune demande en attente · quota Copilot · Crédits du mois : 83 %" {
+		t.Errorf("bulle d'aide : %q", l.Tooltip)
+	}
+
+	var many []feed.QuotaLine
+	for i := range 12 {
+		many = append(many, feed.QuotaLine{Text: fmt.Sprint("ligne ", i)})
+	}
+	l = For(feed.Update{Connected: true, Snap: feed.Snapshot{QuotaLines: many}})
+	if len(l.Quotas) != MaxQuotaLines || l.Quotas[MaxQuotaLines-1] != "ligne 7" {
+		t.Errorf("plus de %d lignes : %q", MaxQuotaLines, l.Quotas)
+	}
+
+	if l := For(feed.Update{Err: errors.New("refusé")}); len(l.Quotas) != 0 {
+		t.Errorf("serveur injoignable : %q", l.Quotas)
+	}
+	if l := For(feed.Update{Connected: true}); len(l.Quotas) != 0 {
+		t.Errorf("sans quota : %q", l.Quotas)
 	}
 }

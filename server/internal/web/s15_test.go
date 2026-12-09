@@ -210,8 +210,12 @@ func TestQuotaAlert(t *testing.T) {
 			Level, Text string
 			Test        bool
 		} `json:"quota_alert"`
+		QuotaLines []struct{ Provider, Text, Level string } `json:"quota_lines"`
 	}
 	json.Unmarshal(get(t, s, "GET", "127.0.0.1:7342", "/api/etat").Body.Bytes(), &st)
+	if len(st.QuotaLines) != 1 || st.QuotaLines[0].Text != "⚠ Claude · 7 jours : 96 % (test)" || st.QuotaLines[0].Level != "critical" {
+		t.Fatalf("lignes : %+v", st.QuotaLines)
+	}
 	if st.QuotaAlert.Level != "critical" || st.QuotaAlert.Text != "Claude · 7 jours : 96 %" || !st.QuotaAlert.Test {
 		t.Fatalf("alerte : %+v", st.QuotaAlert)
 	}

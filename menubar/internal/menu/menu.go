@@ -19,14 +19,20 @@ type Labels struct {
 	Sessions string
 	Sources  string
 	Paused   bool // ligne « En pause » visible
-	// Alert : ligne de l'alerte de quota (vide : cachée) ; AlertLevel :
-	// « warning » ou « critical », la couleur de l'icône (vide : gabarit).
-	Alert      string
+	// Quotas : une ligne par fenêtre de quota, telle que le serveur l'a
+	// écrite (au plus MaxQuotaLines) ; vide : la section est cachée.
+	Quotas []string
+	// AlertLevel : « warning » ou « critical », la couleur de l'icône (vide :
+	// gabarit).
 	AlertLevel string
 	// Pause : libellé de l'entrée Pause (« Mettre en pause » ou
 	// « Reprendre ») ; vide : entrée inactive (serveur injoignable).
 	Pause string
 }
+
+// MaxQuotaLines : nombre d'entrées de quota du menu, créées une fois au
+// démarrage (systray n'en retire pas) ; les lignes en trop sont ignorées.
+const MaxQuotaLines = 8
 
 // Libellés de l'entrée Pause.
 const (
@@ -59,12 +65,11 @@ func For(u feed.Update) Labels {
 		l.Title = fmt.Sprint(n)
 	}
 	l.Tooltip = "Agent Beacon : " + strings.ToLower(l.Requests[:1]) + l.Requests[1:]
+	for _, q := range s.QuotaLines[:min(len(s.QuotaLines), MaxQuotaLines)] {
+		l.Quotas = append(l.Quotas, q.Text)
+	}
 	if a := s.QuotaAlert; a != nil && (a.Level == "warning" || a.Level == "critical") {
 		l.AlertLevel = a.Level
-		l.Alert = "Quota : " + a.Text
-		if a.Test {
-			l.Alert += " (données de test)"
-		}
 		l.Tooltip += " · quota " + a.Text
 	}
 	return l
