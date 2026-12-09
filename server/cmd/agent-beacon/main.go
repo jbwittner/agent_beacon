@@ -121,7 +121,6 @@ func describe(c config.Loaded) string {
 	return fmt.Sprintf("configuration : %s", c.Path)
 }
 
-// toolResults : les outils d'agents, et sur macOS leurs apps Desktop.
 // logQuotaStartup journalise une ligne par fournisseur de quotas
 // (identifiants présents, absents, ou désactivé). Pas dans info.Tools : figée
 // au démarrage, elle contredirait l'onglet Statut après un changement à chaud
@@ -132,6 +131,7 @@ func logQuotaStartup(ctx context.Context, m *quotas.Manager, s quotas.Settings, 
 	}
 }
 
+// toolResults : les outils d'agents, et sur macOS leurs apps Desktop.
 func toolResults() []presence.Result {
 	home, _ := os.UserHomeDir()
 	tools := presence.Agents(home, os.Getenv)

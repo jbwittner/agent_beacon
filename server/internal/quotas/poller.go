@@ -108,8 +108,9 @@ type Incident struct {
 
 // Configure change à chaud l'intervalle et le seuil « périmé » (zéro :
 // inchangé). Un intervalle raccourci ramène l'échéance au plus à maintenant
-// + max(intervalle, dernière attente après 429) : il n'écourte jamais une
-// attente après 429 ; un intervalle allongé ne la repousse pas. Le quota
+// + maxWait (intervalle, dernière attente après 429, attente après un
+// trousseau refusé) : il n'écourte jamais ces attentes ; un intervalle
+// allongé ne les repousse pas. Le quota
 // déjà publié est republié si l'échéance ou le seuil change, et seulement
 // pendant Run : arrêté (désactivé), le cœur garde ce que le gestionnaire y
 // a mis.
@@ -120,7 +121,7 @@ func (p *Poller) Configure(interval, staleAfter time.Duration) {
 	changed := false
 	if interval > 0 && interval != p.interval {
 		p.interval = interval
-		if limit := p.now().Add(max(interval, p.backoff)); !p.next.IsZero() && p.next.After(limit) {
+		if limit := p.now().Add(p.maxWait()); !p.next.IsZero() && p.next.After(limit) {
 			p.next = limit
 			p.saveState()
 			changed = true
@@ -415,15 +416,20 @@ func (p *Poller) due() bool {
 	return due
 }
 
-// longestWait : 1,1 × la plus longue attente que Poll peut choisir dans
-// l'état présent (intervalle, attente après 429, trousseau refusé), aléa
-// compris (sous mu).
-func (p *Poller) longestWait() time.Duration {
+// maxWait : la plus longue attente que Poll peut choisir dans l'état
+// présent, sans l'aléa : intervalle, attente après 429, et KeychainRecheck
+// après un trousseau refusé (sous mu).
+func (p *Poller) maxWait() time.Duration {
 	wait := max(p.effectiveInterval(), p.backoff)
 	if p.status == core.QuotaKeychainDenied {
 		wait = max(wait, KeychainRecheck)
 	}
-	return time.Duration(float64(wait) * 1.1)
+	return wait
+}
+
+// longestWait : maxWait, aléa de 10 % compris (sous mu).
+func (p *Poller) longestWait() time.Duration {
+	return time.Duration(float64(p.maxWait()) * 1.1)
 }
 
 func (p *Poller) effectiveInterval() time.Duration {

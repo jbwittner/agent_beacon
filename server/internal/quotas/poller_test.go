@@ -797,3 +797,17 @@ func TestPollerClockBoundKeepsKeychainWait(t *testing.T) {
 		t.Errorf("échéance %v, attendu +30 min", next)
 	}
 }
+
+// Un intervalle raccourci pendant l'attente après un trousseau refusé ne
+// rapproche pas la prochaine demande d'autorisation (même borne que Run).
+func TestPollerConfigureKeepsKeychainWait(t *testing.T) {
+	denied := &Unavailable{Status: core.QuotaKeychainDenied, Err: errors.New("accès au trousseau refusé")}
+	k := newPoller(step{err: denied, noRequest: true})
+	if wait := k.p.Poll(context.Background()); wait != KeychainRecheck {
+		t.Fatalf("attente %s", wait)
+	}
+	k.p.Configure(5*time.Minute, 0)
+	if next := k.p.Details().NextAt; !next.Equal(t0.Add(KeychainRecheck)) {
+		t.Errorf("échéance %v, attendu +30 min", next)
+	}
+}

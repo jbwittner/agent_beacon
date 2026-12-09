@@ -81,7 +81,8 @@ type Meter interface {
 
 // Unavailable : la mesure est bloquée jusqu'à une action de l'utilisateur
 // (Status : core.QuotaTokenExpired, core.QuotaAuthRefused,
-// core.QuotaNoCredentials). Le texte dit quoi faire.
+// core.QuotaNoCredentials, core.QuotaKeychainDenied). Le texte dit quoi
+// faire.
 type Unavailable struct {
 	Status core.QuotaStatus
 	Err    error
