@@ -176,28 +176,39 @@ func IsStale(q core.Quota, now time.Time) bool {
 // les quotas ne sont pas lisibles, propre au fournisseur (Claude Code pour
 // Claude, opencode pour Copilot) ; vides pour QuotaOK.
 func StatusTexts(provider string, status core.QuotaStatus) (title, detail string) {
+	title, detail, _ = statusMessage(provider, status)
+	return title, detail
+}
+
+// statusMessage : StatusTexts, et `known` faux quand le statut n'a pas de
+// message propre à ce fournisseur (« Quotas indisponibles »).
+func statusMessage(provider string, status core.QuotaStatus) (title, detail string, known bool) {
 	claude := provider == "claude"
 	switch status {
 	case core.QuotaOK:
-		return "", ""
+		return "", "", true
 	case core.QuotaTokenExpired:
 		if claude { // le jeton GitHub n'expire pas : motif inattendu sinon
-			return "En veille", "Ouvre Claude Code"
+			return "En veille", "Ouvre Claude Code", true
 		}
 	case core.QuotaAuthRefused:
 		if claude {
-			return "Accès Claude refusé", "Reconnecte Claude Code"
+			return "Accès Claude refusé", "Reconnecte Claude Code", true
 		}
-		return "Accès Copilot refusé", "Reconnecte opencode"
+		return "Accès Copilot refusé", "Reconnecte opencode", true
 	case core.QuotaNoCredentials:
 		if claude {
-			return "Claude Code introuvable", "Connecte-toi à Claude Code"
+			return "Claude Code introuvable", "Connecte-toi à Claude Code", true
 		}
-		return "Copilot introuvable", "Connecte-toi dans opencode"
+		return "Copilot introuvable", "Connecte-toi dans opencode", true
+	case core.QuotaKeychainDenied:
+		if claude { // seul Claude est lu dans le trousseau macOS
+			return "Trousseau refusé", "Autorise agent-beacon sur le Mac", true
+		}
 	case core.QuotaDisabled:
-		return "Désactivé", textSeeServer
+		return "Désactivé", textSeeServer, true
 	}
-	return "Quotas indisponibles", textSeeServer
+	return "Quotas indisponibles", textSeeServer, false
 }
 
 // Quota : la vue des quotas d'un fournisseur. q nil : aucune mesure encore

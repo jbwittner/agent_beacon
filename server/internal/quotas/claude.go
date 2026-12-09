@@ -39,8 +39,12 @@ const (
 
 // Erreurs de Claude, à texte fixe : aucune ne reprend ce qui a été lu.
 var (
-	errClaudeMissing   = errors.New("identifiants Claude Code introuvables (Claude Code est-il connecté ?)")
-	errClaudeDenied    = errors.New("accès aux identifiants Claude Code refusé")
+	errClaudeMissing = errors.New("identifiants Claude Code introuvables (Claude Code est-il connecté ?)")
+	errClaudeDenied  = errors.New("accès aux identifiants Claude Code refusé")
+	// errKeychainDenied : `security -w` a échoué autrement que par l'absence
+	// de l'élément, ou n'a pas répondu à temps : en pratique, la fenêtre
+	// d'autorisation de macOS refusée ou laissée sans réponse.
+	errKeychainDenied  = errors.New("accès au trousseau refusé : autorise agent-beacon dans la fenêtre de macOS, ou désactive quotas.claude.enabled")
 	errClaudeCorrupt   = errors.New("identifiants Claude Code illisibles")
 	errClaudeExpired   = errors.New("jeton Claude Code expiré : ouvre Claude Code pour le renouveler")
 	errClaudeRefused   = errors.New("jeton refusé par Anthropic (401) même après relecture des identifiants : reconnecte Claude Code")
@@ -94,7 +98,9 @@ func (k *Keychain) run(ctx context.Context, timeout time.Duration, args ...strin
 }
 
 // Read lit le secret (`-w`). Ni la sortie de `security` ni ses messages ne
-// remontent dans les erreurs : seulement le code de sortie.
+// remontent dans les erreurs : seulement le code de sortie. Tout échec autre
+// que l'élément absent (44), délai de 30 s compris, est un accès refusé
+// (errKeychainDenied) : macOS a demandé l'autorisation sans l'obtenir.
 func (k *Keychain) Read(ctx context.Context) (ClaudeCreds, []string, error) {
 	out, code, err := k.run(ctx, keychainReadTimeout, "find-generic-password", "-s", k.Service, "-w")
 	defer clear(out)
@@ -102,7 +108,7 @@ func (k *Keychain) Read(ctx context.Context) (ClaudeCreds, []string, error) {
 	case code == securityItemNotFound:
 		return ClaudeCreds{}, nil, fmt.Errorf("%w : « %s » absent du trousseau", errClaudeMissing, k.Service)
 	case err != nil:
-		return ClaudeCreds{}, nil, fmt.Errorf("%w : security a échoué (code %d)", errClaudeDenied, code)
+		return ClaudeCreds{}, nil, fmt.Errorf("%w (security : code %d)", errKeychainDenied, code)
 	}
 	creds, err := parseClaudeCreds(out)
 	return creds, nil, err
@@ -299,6 +305,9 @@ func (m *ClaudeMeter) reload(ctx context.Context, now time.Time, res *Result) er
 	res.Warnings = append(res.Warnings, warnings...)
 	if err != nil {
 		m.creds = nil
+		if errors.Is(err, errKeychainDenied) {
+			return &Unavailable{Status: core.QuotaKeychainDenied, Err: err}
+		}
 		return &Unavailable{Status: core.QuotaNoCredentials, Err: err}
 	}
 	m.creds = &creds

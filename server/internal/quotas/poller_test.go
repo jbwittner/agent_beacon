@@ -764,3 +764,36 @@ func TestPollerStateWriteError(t *testing.T) {
 		t.Errorf("retour à la normale : %q", lines)
 	}
 }
+
+// Horloge reculée d'un jour pendant Run : l'échéance est ramenée à chaque
+// tour au plus à maintenant + 1,1 × l'intervalle ; la mesure reprend au
+// bout d'un intervalle, pas d'un jour. L'attente après un trousseau refusé
+// (30 min) n'est pas écourtée par cette borne.
+func TestPollerClockBackwards(t *testing.T) {
+	k := newPoller(step{used: 0.4})
+	stop := runPoller(t, k.p)
+	defer stop()
+	eventually(t, "première mesure", func() bool { return k.meter.count() == 1 })
+	k.clock.Add(-24 * time.Hour)
+	eventually(t, "échéance ramenée", func() bool {
+		return !k.p.Details().NextAt.After(k.clock.Now().Add(11 * time.Minute))
+	})
+	k.clock.Add(11 * time.Minute)
+	eventually(t, "mesure après l'horloge reculée", func() bool { return k.meter.count() == 2 })
+}
+
+func TestPollerClockBoundKeepsKeychainWait(t *testing.T) {
+	denied := &Unavailable{Status: core.QuotaKeychainDenied, Err: errors.New("accès au trousseau refusé")}
+	k := newPoller(step{err: denied, noRequest: true})
+	stop := runPoller(t, k.p)
+	defer stop()
+	eventually(t, "première mesure", func() bool { return k.meter.count() == 1 })
+	k.clock.Add(12 * time.Minute)
+	time.Sleep(30 * time.Millisecond) // des dizaines de tours de Run
+	if n := k.meter.count(); n != 1 {
+		t.Fatalf("%d lectures avant 30 min", n)
+	}
+	if next := k.p.Details().NextAt; !next.Equal(t0.Add(KeychainRecheck)) {
+		t.Errorf("échéance %v, attendu +30 min", next)
+	}
+}

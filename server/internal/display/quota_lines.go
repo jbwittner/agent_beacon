@@ -18,11 +18,12 @@ type QuotaLine struct {
 
 // Textes des lignes de quota.
 const (
-	textLineWarn    = "⚠ "
-	textLineAbsent  = "—"
-	textLineStale   = " (périmé)"
-	textLineTest    = " (test)"
-	textLineDisable = "désactivé"
+	textLineWarn        = "⚠ "
+	textLineAbsent      = "—"
+	textLineStale       = " (périmé)"
+	textLineTest        = " (test)"
+	textLineDisable     = "désactivé"
+	textLineUnavailable = "quotas indisponibles"
 )
 
 // providerRank : Claude, Copilot, puis les autres (ordre d'arrivée gardé).
@@ -88,22 +89,30 @@ func testSuffix(test bool) string {
 }
 
 // statusLine : le message d'un fournisseur dont les quotas ne sont pas
-// lisibles, en minuscules pour suivre « Nom : ».
+// lisibles, en minuscules pour suivre « Nom : » : le motif selon le statut
+// (le nom du fournisseur est déjà en tête), puis le conseil de StatusTexts.
+// Un statut sans message propre au fournisseur donne « quotas
+// indisponibles » (« Voir Agent Beacon sur le PC » n'a pas de sens dans le
+// menu).
 func statusLine(provider string, status core.QuotaStatus) string {
-	if status == core.QuotaDisabled {
+	var reason string
+	switch status {
+	case core.QuotaDisabled:
 		return textLineDisable
+	case core.QuotaTokenExpired:
+		reason = "jeton expiré"
+	case core.QuotaAuthRefused:
+		reason = "accès refusé"
+	case core.QuotaNoCredentials:
+		reason = "identifiants introuvables"
+	case core.QuotaKeychainDenied:
+		reason = "accès au trousseau refusé"
 	}
-	if status == core.QuotaTokenExpired && provider == "claude" {
-		return "jeton expiré, ouvre Claude Code"
+	_, detail, known := statusMessage(provider, status)
+	if reason == "" || !known || detail == "" {
+		return textLineUnavailable
 	}
-	title, detail := StatusTexts(provider, status)
-	if title == "Quotas indisponibles" {
-		detail = "" // « Voir Agent Beacon sur le PC » n'a pas de sens dans le menu
-	}
-	if detail == "" {
-		return lowerFirst(title)
-	}
-	return lowerFirst(title) + ", " + lowerFirst(detail)
+	return reason + ", " + lowerFirst(detail)
 }
 
 func lowerFirst(s string) string {

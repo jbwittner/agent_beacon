@@ -686,14 +686,14 @@ func TestKeychain(t *testing.T) {
 		}
 	})
 
-	for name, code := range map[string]int{"accès refusé": 51, "annulé": 128, "security introuvable": -1} {
+	for name, code := range map[string]int{"accès refusé": 51, "annulé": 128, "délai ou security introuvable": -1} {
 		t.Run(name, func(t *testing.T) {
 			k := &Keychain{Service: KeychainService, Run: func(context.Context, ...string) ([]byte, int, error) {
 				// Même si une sortie existe, elle ne doit jamais remonter.
 				return []byte(fakeToken), code, errors.New("security: " + fakeToken)
 			}}
 			_, _, err := k.Read(context.Background())
-			if !errors.Is(err, errClaudeDenied) || strings.Contains(err.Error(), "FAUX") || !strings.Contains(err.Error(), fmt.Sprint(code)) {
+			if !errors.Is(err, errKeychainDenied) || strings.Contains(err.Error(), "FAUX") || !strings.Contains(err.Error(), fmt.Sprint(code)) {
 				t.Errorf("refus sans la sortie attendu : %v", err)
 			}
 		})
@@ -917,5 +917,63 @@ func TestCredentialsNeverLeak(t *testing.T) {
 		if strings.Contains(text, "FAUX-SECRET") {
 			t.Errorf("le jeton apparaît : %s", text)
 		}
+	}
+}
+
+// Trousseau refusé ou sans réponse : macOS ne retient pas le refus et
+// redemanderait à chaque lecture ; la lecture suivante attend donc au moins
+// l'intervalle (30 min au moins), une seule lecture par attente. L'élément
+// absent (44) ne fait aucune demande : réessai à la minute.
+func TestKeychainDeniedWaits(t *testing.T) {
+	for _, tc := range []struct {
+		name     string
+		interval time.Duration
+		code     int
+		err      error
+		want     time.Duration
+		status   core.QuotaStatus
+	}{
+		{"refusé (51)", 0, 51, errors.New("exit status 51"), KeychainRecheck, core.QuotaKeychainDenied},
+		{"sans réponse (délai)", 0, -1, context.DeadlineExceeded, KeychainRecheck, core.QuotaKeychainDenied},
+		{"intervalle plus long", 40 * time.Minute, 51, errors.New("exit status 51"), 40 * time.Minute, core.QuotaKeychainDenied},
+		{"élément absent (44)", 0, 44, errors.New("exit status 44"), Recheck, core.QuotaNoCredentials},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			reads := 0
+			k := &Keychain{Service: KeychainService, Run: func(context.Context, ...string) ([]byte, int, error) {
+				reads++
+				return nil, tc.code, tc.err
+			}}
+			srv := newScripted(t, httpReply{status: 200, body: claudeOK})
+			clk := &syncClock{now: t0}
+			pub := &recorder{}
+			p := &Poller{Provider: Claude, Meter: newTestClaude(k, srv, &clock{t0}), Publish: pub.publish, Now: clk.Now,
+				Jitter: func(d time.Duration) time.Duration { return d }}
+			if tc.interval > 0 {
+				p.Configure(tc.interval, 0)
+			}
+			for i := range 3 {
+				if wait := p.Poll(context.Background()); wait != tc.want {
+					t.Fatalf("mesure %d : attente %s, attendu %s", i, wait, tc.want)
+				}
+				if reads != i+1 {
+					t.Fatalf("mesure %d : %d lectures du trousseau", i, reads)
+				}
+				clk.Add(tc.want)
+			}
+			if srv.count() != 0 {
+				t.Errorf("%d requêtes sans jeton", srv.count())
+			}
+			if q := pub.last(t); q.Status != tc.status {
+				t.Errorf("statut %q, attendu %q", q.Status, tc.status)
+			}
+			inc := p.Details().Incident
+			if tc.status == core.QuotaKeychainDenied && (inc == nil || !strings.Contains(inc.Text, "autorise agent-beacon dans la fenêtre de macOS, ou désactive quotas.claude.enabled")) {
+				t.Errorf("incident %+v", inc)
+			}
+			if d := p.Details(); d.Status != tc.status {
+				t.Errorf("Details.Status %q, attendu %q", d.Status, tc.status)
+			}
+		})
 	}
 }

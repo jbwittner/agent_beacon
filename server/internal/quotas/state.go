@@ -58,7 +58,7 @@ func (p *Poller) loadState() {
 		}
 	}
 	now := p.now()
-	if limit := now.Add(time.Duration(float64(max(p.effectiveInterval(), p.backoff)) * 1.1)); p.next.After(limit) {
+	if limit := now.Add(p.longestWait()); p.next.After(limit) {
 		p.next = limit
 	}
 	if p.measure != nil && now.Sub(p.measure.MeasuredAt) >= MaxStateAge {

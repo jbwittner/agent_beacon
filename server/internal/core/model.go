@@ -268,12 +268,13 @@ type QuotaStatus string
 // Statuts des quotas ; tout autre que QuotaOK remplace les valeurs par un
 // message qui dit quoi faire.
 const (
-	QuotaOK            QuotaStatus = "ok"
-	QuotaTokenExpired  QuotaStatus = "token_expired"  // jeton expiré : ouvrir l'outil le renouvelle
-	QuotaAuthRefused   QuotaStatus = "auth_refused"   // accès refusé : se reconnecter
-	QuotaNoCredentials QuotaStatus = "no_credentials" // aucun identifiant : se connecter
-	QuotaUnavailable   QuotaStatus = "unavailable"    // autre erreur
-	QuotaDisabled      QuotaStatus = "disabled"       // fournisseur désactivé dans la config
+	QuotaOK             QuotaStatus = "ok"
+	QuotaTokenExpired   QuotaStatus = "token_expired"   // jeton expiré : ouvrir l'outil le renouvelle
+	QuotaAuthRefused    QuotaStatus = "auth_refused"    // accès refusé : se reconnecter
+	QuotaNoCredentials  QuotaStatus = "no_credentials"  // aucun identifiant : se connecter
+	QuotaKeychainDenied QuotaStatus = "keychain_denied" // trousseau macOS refusé ou sans réponse : autoriser agent-beacon
+	QuotaUnavailable    QuotaStatus = "unavailable"     // autre erreur
+	QuotaDisabled       QuotaStatus = "disabled"        // fournisseur désactivé dans la config
 )
 
 // Fenêtres de quota connues.

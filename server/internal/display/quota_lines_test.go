@@ -53,7 +53,20 @@ func TestQuotaLines(t *testing.T) {
 			{"claude", "Claude : jeton expiré, ouvre Claude Code", Absent},
 		}},
 		{"accès refusé", []core.Quota{{Provider: "copilot", Status: core.QuotaAuthRefused}}, []QuotaLine{
-			{"copilot", "Copilot : accès Copilot refusé, reconnecte opencode", Absent},
+			{"copilot", "Copilot : accès refusé, reconnecte opencode", Absent},
+		}},
+		{"accès Claude refusé", []core.Quota{{Provider: "claude", Status: core.QuotaAuthRefused}}, []QuotaLine{
+			{"claude", "Claude : accès refusé, reconnecte Claude Code", Absent},
+		}},
+		{"identifiants introuvables", []core.Quota{{Provider: "claude", Status: core.QuotaNoCredentials}, {Provider: "copilot", Status: core.QuotaNoCredentials}}, []QuotaLine{
+			{"claude", "Claude : identifiants introuvables, connecte-toi à Claude Code", Absent},
+			{"copilot", "Copilot : identifiants introuvables, connecte-toi dans opencode", Absent},
+		}},
+		{"trousseau refusé", []core.Quota{{Provider: "claude", Status: core.QuotaKeychainDenied}}, []QuotaLine{
+			{"claude", "Claude : accès au trousseau refusé, autorise agent-beacon sur le Mac", Absent},
+		}},
+		{"statut sans objet pour le fournisseur", []core.Quota{{Provider: "copilot", Status: core.QuotaTokenExpired}}, []QuotaLine{
+			{"copilot", "Copilot : quotas indisponibles", Absent},
 		}},
 		{"indisponible", []core.Quota{{Provider: "claude", Status: core.QuotaUnavailable}}, []QuotaLine{
 			{"claude", "Claude : quotas indisponibles", Absent},

@@ -24,6 +24,10 @@ const (
 	// fournisseur (identifiants absents ou expirés, réseau injoignable) :
 	// réessayer vite ne risque pas de 429.
 	Recheck = time.Minute
+	// KeychainRecheck : attente minimale après un accès au trousseau macOS
+	// refusé ou resté sans réponse (au moins l'intervalle) : macOS ne retient
+	// pas le refus et redemanderait l'autorisation à chaque lecture.
+	KeychainRecheck = 30 * time.Minute
 	// MaxBackoff borne l'attente doublée après des 429 sans Retry-After
 	// (jamais moins que l'intervalle).
 	MaxBackoff = 30 * time.Minute
@@ -83,10 +87,11 @@ type Details struct {
 	Provider string
 	Origin   string // Meter.Describe()
 	Interval time.Duration
-	Enabled  bool          // rempli par le gestionnaire
-	Stopped  string        // raison quand arrêté ; vide sinon
-	NextAt   time.Time     // zéro : tout de suite
-	Backoff  time.Duration // attente après 429 en cours ; 0 sinon
+	Enabled  bool             // rempli par le gestionnaire
+	Stopped  string           // raison quand arrêté ; vide sinon
+	NextAt   time.Time        // zéro : tout de suite
+	Status   core.QuotaStatus // dernier statut publié ; vide avant la première mesure
+	Backoff  time.Duration    // attente après 429 en cours ; 0 sinon
 	Incident *Incident
 }
 
@@ -150,7 +155,7 @@ func (p *Poller) Run(ctx context.Context) {
 		if ctx.Err() != nil {
 			return
 		}
-		if !p.now().Before(p.nextAt()) {
+		if p.due() {
 			p.Poll(ctx)
 		}
 		select {
@@ -174,6 +179,8 @@ func (p *Poller) Run(ctx context.Context) {
 //   - aucune requête (identifiants absents ou expirés), requête restée sur
 //     le PC (erreur dial), identifiants perdus constatés après un 401 :
 //     Recheck ;
+//   - accès au trousseau macOS refusé ou sans réponse : max(intervalle,
+//     KeychainRecheck), une seule demande d'autorisation par attente ;
 //   - mesure coupée (ctx annulé) : rien ne change, rend 0.
 func (p *Poller) Poll(ctx context.Context) time.Duration {
 	res, err := p.Meter.Measure(ctx)
@@ -198,6 +205,8 @@ func (p *Poller) Poll(ctx context.Context) time.Duration {
 			p.backoff = max(min(max(2*p.backoff, 2*interval), MaxBackoff), interval)
 			wait = p.jitter(p.backoff)
 		}
+	case keychainDenied(err):
+		wait = max(interval, KeychainRecheck)
 	case !res.Requested || unreached(err) || waitsForCredentials(err):
 		wait = Recheck
 	default:
@@ -231,7 +240,7 @@ func (p *Poller) Poll(ctx context.Context) time.Duration {
 func (p *Poller) Details() Details {
 	p.mu.Lock()
 	defer p.mu.Unlock()
-	d := Details{Provider: p.Provider, Interval: p.effectiveInterval(), NextAt: p.next}
+	d := Details{Provider: p.Provider, Interval: p.effectiveInterval(), NextAt: p.next, Status: p.status}
 	if p.incident != nil && p.incident.RateLimited {
 		d.Backoff = p.backoff // 0 après une réussite
 	}
@@ -292,6 +301,14 @@ func unreached(err error) bool {
 func waitsForCredentials(err error) bool {
 	var unavailable *Unavailable
 	return errors.As(err, &unavailable) && unavailable.Status != core.QuotaAuthRefused
+}
+
+// keychainDenied : la fenêtre d'autorisation du trousseau macOS a été
+// refusée ou laissée sans réponse ; la relire tout de suite la ferait
+// réapparaître.
+func keychainDenied(err error) bool {
+	var unavailable *Unavailable
+	return errors.As(err, &unavailable) && unavailable.Status == core.QuotaKeychainDenied
 }
 
 // logOutcome : une ligne à chaque 429 (avec la prochaine tentative), une au
@@ -373,10 +390,40 @@ func (p *Poller) addRun(n int) {
 	p.runs += n
 }
 
-func (p *Poller) nextAt() time.Time {
+// due dit si la mesure est due. L'échéance est d'abord ramenée au plus à
+// maintenant + longestWait (comme au démarrage) : une horloge reculée en
+// marche ne suspend pas la mesure pendant le temps reculé. L'échéance ramenée
+// est enregistrée et republiée.
+func (p *Poller) due() bool {
+	p.pubMu.Lock()
+	defer p.pubMu.Unlock()
 	p.mu.Lock()
-	defer p.mu.Unlock()
-	return p.next
+	now := p.now()
+	clamped := false
+	if limit := now.Add(p.longestWait()); p.next.After(limit) {
+		p.next = limit
+		p.saveState()
+		clamped = true
+	}
+	due := !now.Before(p.next)
+	republish := clamped && p.published
+	q := p.quota()
+	p.mu.Unlock()
+	if republish {
+		p.publish(q)
+	}
+	return due
+}
+
+// longestWait : 1,1 × la plus longue attente que Poll peut choisir dans
+// l'état présent (intervalle, attente après 429, trousseau refusé), aléa
+// compris (sous mu).
+func (p *Poller) longestWait() time.Duration {
+	wait := max(p.effectiveInterval(), p.backoff)
+	if p.status == core.QuotaKeychainDenied {
+		wait = max(wait, KeychainRecheck)
+	}
+	return time.Duration(float64(wait) * 1.1)
 }
 
 func (p *Poller) effectiveInterval() time.Duration {

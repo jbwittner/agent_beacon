@@ -131,6 +131,8 @@ func TestStatusTexts(t *testing.T) {
 		{"copilot", core.QuotaAuthRefused, "Accès Copilot refusé", "Reconnecte opencode"},
 		{"claude", core.QuotaNoCredentials, "Claude Code introuvable", "Connecte-toi à Claude Code"},
 		{"copilot", core.QuotaNoCredentials, "Copilot introuvable", "Connecte-toi dans opencode"},
+		{"claude", core.QuotaKeychainDenied, "Trousseau refusé", "Autorise agent-beacon sur le Mac"},
+		{"copilot", core.QuotaKeychainDenied, "Quotas indisponibles", "Voir Agent Beacon sur le PC"},
 		{"claude", core.QuotaDisabled, "Désactivé", "Voir Agent Beacon sur le PC"},
 		{"claude", core.QuotaUnavailable, "Quotas indisponibles", "Voir Agent Beacon sur le PC"},
 		{"claude", "inconnu", "Quotas indisponibles", "Voir Agent Beacon sur le PC"},
