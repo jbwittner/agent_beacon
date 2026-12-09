@@ -2,6 +2,7 @@ package web
 
 import (
 	"encoding/json"
+	"html"
 	"net/http"
 	"net/url"
 	"os"
@@ -110,6 +111,14 @@ func displaySetup(t *testing.T) (*Server, *displays.Store, *recLinks, string) {
 	return s, store, links, path
 }
 
+// displaysPage : l'onglet Afficheurs, entités HTML décodées (les attributs hx-vals,
+// encodés par le serveur puis échappés, se lisent tels que le navigateur les
+// envoie).
+func displaysPage(t *testing.T, s *Server) string {
+	t.Helper()
+	return html.UnescapeString(get(t, s, "GET", "127.0.0.1:7342", "/afficheurs").Body.String())
+}
+
 // card : le morceau HTML de la fiche id.
 func card(t *testing.T, body, id string) string {
 	t.Helper()
@@ -153,7 +162,7 @@ func wantNotIn(t *testing.T, what, body string, nots ...string) {
 func TestDisplayCards(t *testing.T) {
 	s, store, _, _ := displaySetup(t)
 	_, version := store.Snapshot()
-	body := get(t, s, "GET", "127.0.0.1:7342", "/afficheurs").Body.String()
+	body := displaysPage(t, s) // entités décodées : hx-vals lisible
 	wantIn(t, "onglet", body, `id="afficheurs-version" value="`+version+`"`, `class="branche"`)
 
 	// Relié : état, port, taille du dernier instantané et retraits, rubriques
@@ -164,7 +173,7 @@ func TestDisplayCards(t *testing.T) {
 		"Dernier instantané : 3 412 octets sur 8 192 au plus", "2 éléments retirés",
 		`name="rubrique" value="quotas" checked`, `name="rubrique" value="sessions">`, `name="proposee" value="sessions"`,
 		`"op":"liberer","ecran":"rond-1"`, `"op":"oublier","ecran":"rond-1"`,
-		"Aperçu de l'instantané", "8 192 octets au plus", "&#34;type&#34;: &#34;snapshot&#34;")
+		"Aperçu de l'instantané", "8 192 octets au plus", `"type": "snapshot"`)
 	wantNotIn(t, "fiche reliée", rond, "Nouvel écran", `"op":"reprendre"`)
 
 	// Non relié : dernière vue, rubriques hors fiche grisées.
@@ -203,7 +212,7 @@ func TestDisplayCards(t *testing.T) {
 func TestDisplayCardReleased(t *testing.T) {
 	s, _, links, _ := displaySetup(t)
 	links.status[0].State = link.StateReleased
-	body := get(t, s, "GET", "127.0.0.1:7342", "/afficheurs").Body.String()
+	body := displaysPage(t, s) // entités décodées : hx-vals lisible
 	rond := card(t, body, "rond-1")
 	wantIn(t, "fiche libérée", rond, "libéré", `"op":"reprendre","ecran":"rond-1"`)
 	wantNotIn(t, "fiche libérée", rond, `"op":"liberer"`)
@@ -213,7 +222,7 @@ func TestDisplayCardReleased(t *testing.T) {
 func TestDisplayCardsReadOnly(t *testing.T) {
 	s, _, _, _ := displaySetup(t)
 	s.PageToken = ""
-	body := get(t, s, "GET", "127.0.0.1:7342", "/afficheurs").Body.String()
+	body := displaysPage(t, s) // entités décodées : hx-vals lisible
 	wantNotIn(t, "lecture seule", body, "/action/afficheur", `"op":`)
 	wantIn(t, "lecture seule", body, "Rond du bureau")
 }
@@ -362,7 +371,7 @@ func TestDisplayActions(t *testing.T) {
 		{"op": {"essayer"}, "version": {old}, "usb": {"10C4:EA60"}},
 	} {
 		code, body := do(form)
-		if code != http.StatusConflict || !strings.Contains(body, "recharger la page") || strings.Contains(body, "hx-swap-oob") {
+		if code != http.StatusConflict || !strings.Contains(body, "(édition à la main ou nouvel écran) : recharge la page") || strings.Contains(body, "hx-swap-oob") {
 			t.Errorf("%s périmé : %d %s", form.Get("op"), code, body)
 		}
 	}
@@ -492,5 +501,64 @@ func TestSnapshotByScreenSections(t *testing.T) {
 	w = get(t, s, "GET", "127.0.0.1:7342", "/api/instantane?ecran=rond-1")
 	if strings.Contains(w.Body.String(), `"sessions":[]`) {
 		t.Errorf("rond-1 (sessions cochée) : %s", w.Body)
+	}
+}
+
+// hx-vals est encodé par le serveur : un chemin de port avec " ou < ne peut
+// pas ajouter de clé ni de balise.
+func TestDisplayValsEscaped(t *testing.T) {
+	s, _, links, path := displaySetup(t)
+	weird := `/dev/cu.x"y<z`
+	links.status = append(links.status, link.Status{Port: weird, State: link.StateNoHello})
+	ports := []usb.Port{{Path: weird, VID: 0x303A, PID: 0x1001}}
+	s.USB = &usb.Watcher{List: func() ([]usb.Port, error) { return ports, nil }}
+	s.USB.Refresh()
+	data, _ := os.ReadFile(path)
+	data = []byte(strings.Replace(string(data), `"/dev/cu.ailleurs"`, `"/dev/cu.a\"b<c"`, 1))
+	if err := os.WriteFile(path, data, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	s.Displays.(*displays.Store).Reload()
+	raw := get(t, s, "GET", "127.0.0.1:7342", "/afficheurs").Body.String()
+	wantNotIn(t, "page brute", raw, `x"y<z`, `y<z`, `a"b<c`, `b<c`, `"port":"`)
+	decoded := html.UnescapeString(raw)
+	lt := `\u00` + `3c` // < tel que json.Marshal l'échappe
+	wantIn(t, "page décodée", decoded,
+		`hx-vals="{"op":"exclure","port":"/dev/cu.x\"y`+lt+`z"}"`,
+		`hx-vals="{"op":"reessayer","port":"/dev/cu.x\"y`+lt+`z"}"`,
+		`hx-vals="{"op":"autoriser","port":"/dev/cu.a\"b`+lt+`c"}"`)
+	// Ce que le navigateur envoie se relit bien en un seul port.
+	start := strings.Index(decoded, `{"op":"exclure","port":"/dev/cu.x`)
+	end := strings.Index(decoded[start:], `}"`)
+	var vals map[string]string
+	if err := json.Unmarshal([]byte(decoded[start:start+end+1]), &vals); err != nil || len(vals) != 2 || vals["port"] != weird {
+		t.Errorf("hx-vals relu : %v %v", vals, err)
+	}
+}
+
+// Un hello malveillant (modèle, firmware) est échappé partout, bulle de
+// confirmation comprise.
+func TestDisplayHelloEscaped(t *testing.T) {
+	s, store, _, _ := displaySetup(t)
+	if _, _, err := store.Hello(protocol.Hello{ID: "evil-1234", Model: `<script>alert(1)</script>`, Firmware: `"'><b>x`, Sections: []protocol.Section{protocol.SectionQuotas}}, t0); err != nil {
+		t.Fatal(err)
+	}
+	raw := get(t, s, "GET", "127.0.0.1:7342", "/afficheurs").Body.String()
+	wantNotIn(t, "page", raw, "<script>alert", `"'><b>`, "<b>x")
+	wantIn(t, "page", raw,
+		`&lt;script&gt;alert(1)&lt;/script&gt;`,
+		`firmware &#34;&#39;&gt;&lt;b&gt;x`,
+		`hx-confirm="Oublier la fiche de &lt;script&gt;alert(1)&lt;/script&gt; 1234 ?`,
+		`value="&lt;script&gt;alert(1)&lt;/script&gt; 1234"`)
+}
+
+// Le bandeau « mise à jour suspendue » n'est que dans la page complète de
+// l'onglet Afficheurs, caché (page.js le montre).
+func TestDisplaySuspendedBanner(t *testing.T) {
+	s, _, _, _ := displaySetup(t)
+	body := get(t, s, "GET", "127.0.0.1:7342", "/afficheurs").Body.String()
+	wantIn(t, "onglet Afficheurs", body, `<p id="afficheurs-suspendu" class="suspendu" hidden>`)
+	for _, p := range []string{"/", "/statut", "/etat"} {
+		wantNotIn(t, p, get(t, s, "GET", "127.0.0.1:7342", p).Body.String(), "afficheurs-suspendu")
 	}
 }

@@ -26,12 +26,13 @@ import (
 // les ports USB vus avec leur sort ; puis l'aperçu d'une fiche fictive.
 //
 // Le morceau est dans le flux SSE (états, tailles, aperçus changent) : la
-// page (page.js) ne le remplace pas pendant qu'une fiche est en cours de
-// modification. La version d'afficheurs.json que la page détient est dans un
-// seul champ caché (#afficheurs-version), joint à chaque action
-// (hx-include) et remplacé après chaque action réussie (hx-swap-oob, comme
-// l'onglet Réglages) ; une action sur une version périmée (fichier modifié à
-// la main depuis l'affichage) répond 409 sans rien écrire.
+// page (page.js) ne le remplace pas tant qu'une fiche est modifiée (valeurs
+// différentes de celles rendues), et le dit par un bandeau. La version
+// d'afficheurs.json que la page détient est dans un seul champ caché
+// (#afficheurs-version), joint à chaque action (hx-include) et remplacé
+// après chaque action réussie (hx-swap-oob, comme l'onglet Réglages) ; une action sur une version périmée (fichier modifié à
+// la main, ou fiche d'un nouvel écran créée, depuis l'affichage) répond 409
+// sans rien écrire.
 
 // ActionDisplay : les actions de l'onglet Afficheurs. Champ op : fiche (ecran,
 // nom, rubrique…, proposee…), oublier (ecran), liberer / reprendre (ecran),
@@ -142,7 +143,7 @@ func (s *Server) displaysView(v *view, snap core.Snapshot, now time.Time) {
 	}
 	for _, path := range file.Excluded {
 		if !plugged[path] {
-			v.Excluded = append(v.Excluded, path)
+			v.Excluded = append(v.Excluded, excludedPort(path))
 		}
 	}
 
@@ -411,7 +412,7 @@ func (s *Server) actionDisplay(w http.ResponseWriter, r *http.Request) {
 		var bad errBadForm
 		switch {
 		case errors.Is(err, displays.ErrChanged):
-			code, out.Text = http.StatusConflict, "Rien enregistré : "+err.Error()+" : recharger la page."
+			code, out.Text = http.StatusConflict, "Rien enregistré : "+err.Error()+" (édition à la main ou nouvel écran) : recharge la page."
 		case errors.Is(err, displays.ErrBroken):
 			code, out.Text = http.StatusConflict, "Rien fait : "+err.Error()+" (relu toutes les 10 s)."
 		case errors.Is(err, displays.ErrUnknown):
@@ -534,3 +535,30 @@ func checkName(name string) error {
 	}
 	return nil
 }
+
+// hxVals : la valeur d'un attribut hx-vals ({"op":…,"<key>":…}), encodée
+// par le serveur (json.Marshal : guillemets et < échappés) et non par
+// concaténation dans le gabarit : un chemin de port ou un identifiant
+// bizarre ne peut pas ajouter de clé. html/template échappe ensuite
+// l'attribut.
+func hxVals(op, key, value string) string {
+	o, _ := json.Marshal(op)
+	k, _ := json.Marshal(key)
+	v, _ := json.Marshal(value)
+	return "{\"op\":" + string(o) + "," + string(k) + ":" + string(v) + "}"
+}
+
+// Vals : hx-vals d'une action sur ce port.
+func (p portView) Vals(op string) string { return hxVals(op, "port", p.Path) }
+
+// USBVals : hx-vals de « Essayer ce port » (son VID:PID).
+func (p portView) USBVals() string { return hxVals("essayer", "usb", p.ID) }
+
+// Vals : hx-vals d'une action sur cet écran.
+func (c cardView) Vals(op string) string { return hxVals(op, "ecran", c.ID) }
+
+// excludedPort : un port exclu pas branché.
+type excludedPort string
+
+// Vals : hx-vals d'une action sur ce port.
+func (p excludedPort) Vals(op string) string { return hxVals(op, "port", string(p)) }

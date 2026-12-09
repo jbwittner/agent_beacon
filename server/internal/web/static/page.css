@@ -341,3 +341,5 @@ details.apercu { margin-top: 10px; }
 details.apercu summary { cursor: pointer; color: var(--doux); font-size: 12px; }
 section > p.retour.erreur { padding: 8px 12px; border: 1px solid var(--rouge); border-radius: 6px; color: var(--rouge); font-size: 13px; }
 td.boutons { white-space: nowrap; }
+/* Bandeau « mise à jour suspendue » (page.js), sans display : hidden le cache. */
+.suspendu { margin: 12px 24px 0; padding: 8px 12px; border: 1px solid var(--orange); border-radius: 6px; background: var(--carte); color: var(--orange); font-size: 13px; }

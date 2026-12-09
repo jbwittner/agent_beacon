@@ -19,6 +19,9 @@
 </header>
 <div id="onglets" sse-swap="onglets">{{template "onglets" .}}</div>
 <div id="retour" class="retours" aria-live="polite"></div>
+{{- if eq .Tab "afficheurs"}}
+<p id="afficheurs-suspendu" class="suspendu" hidden>Mise à jour de l'onglet suspendue : fiche non enregistrée (Enregistrer, ou remettre les valeurs d'avant).</p>
+{{- end}}
 </div>
 {{- if eq .Tab "quotas-detail"}}
 <main id="quotas-detail" sse-swap="quotas-detail">{{template "quotas-detail" .}}</main>
@@ -326,7 +329,7 @@
      (afficheurs.json), puis les ports USB vus avec leur sort, puis
      l'instantané d'une fiche fictive « tout coché, 16 Kio »
      (protocol/README.md). Dans le flux : page.js ne remplace pas ce morceau
-     pendant qu'une fiche est en cours de modification. La version
+     tant qu'une fiche est modifiée (bandeau #afficheurs-suspendu). La version
      d'afficheurs.json que la page détient est dans #afficheurs-version, jointe
      à chaque action (hx-include) et remplacée après chaque action réussie. */}}
 {{define "afficheurs"}}
@@ -363,9 +366,9 @@
     {{- end}}
     {{- if $.LinkEdit}}{{if or .Linked .Released (and $.CardsEdit (not .NoCard))}}
     <p class="boutons">
-      {{- if .Linked}}<button type="button" class="petit" hx-post="/action/afficheur" hx-vals='{"op":"liberer","ecran":"{{.ID}}"}' hx-include="#afficheurs-version" hx-target="#retour" title="ferme la liaison ; le port n'est pas rouvert avant « Reprendre » ou un rebranchement (pour flasher sans arrêter le serveur)">Libérer</button>{{end}}
-      {{- if .Released}}<button type="button" class="petit" hx-post="/action/afficheur" hx-vals='{"op":"reprendre","ecran":"{{.ID}}"}' hx-include="#afficheurs-version" hx-target="#retour" title="rouvre le port">Reprendre</button>{{end}}
-      {{- if and $.CardsEdit (not .NoCard)}} <button type="button" class="petit refuser" hx-post="/action/afficheur" hx-vals='{"op":"oublier","ecran":"{{.ID}}"}' hx-include="#afficheurs-version" hx-target="#retour" hx-confirm="Oublier la fiche de {{.Name}} ? Elle sera recréée au prochain hello de l'écran, avec les valeurs par défaut.">Oublier</button>{{end}}
+      {{- if .Linked}}<button type="button" class="petit" hx-post="/action/afficheur" hx-vals="{{.Vals "liberer"}}" hx-include="#afficheurs-version" hx-target="#retour" title="ferme la liaison ; le port n'est pas rouvert avant « Reprendre » ou un rebranchement (pour flasher sans arrêter le serveur)">Libérer</button>{{end}}
+      {{- if .Released}}<button type="button" class="petit" hx-post="/action/afficheur" hx-vals="{{.Vals "reprendre"}}" hx-include="#afficheurs-version" hx-target="#retour" title="rouvre le port">Reprendre</button>{{end}}
+      {{- if and $.CardsEdit (not .NoCard)}} <button type="button" class="petit refuser" hx-post="/action/afficheur" hx-vals="{{.Vals "oublier"}}" hx-include="#afficheurs-version" hx-target="#retour" hx-confirm="Oublier la fiche de {{.Name}} ? Elle sera recréée au prochain hello de l'écran, avec les valeurs par défaut.">Oublier</button>{{end}}
     </p>
     {{- end}}{{end}}
     <details class="apercu" id="apercu-{{.FieldID}}">
@@ -399,10 +402,10 @@
         <td data-tri="{{.Since.Unix}}">{{template "date" .Since}}</td>
         {{- if or $.CardsEdit $.LinkEdit}}
         <td class="boutons">
-          {{- if .Retry}}<button type="button" class="petit" hx-post="/action/afficheur" hx-vals='{"op":"reessayer","port":"{{.Path}}"}' hx-include="#afficheurs-version" hx-target="#retour" title="nouvel essai sans attendre un rebranchement">Réessayer</button> {{end}}
-          {{- if .Exclude}}<button type="button" class="petit refuser" hx-post="/action/afficheur" hx-vals='{"op":"exclure","port":"{{.Path}}"}' hx-include="#afficheurs-version" hx-target="#retour" title="ajouté à ports_exclus : jamais ouvert (une autre carte ESP32, par exemple)">Ne jamais ouvrir</button>{{end}}
-          {{- if .Allow}}<button type="button" class="petit autoriser" hx-post="/action/afficheur" hx-vals='{"op":"autoriser","port":"{{.Path}}"}' hx-include="#afficheurs-version" hx-target="#retour" title="retiré de ports_exclus">Autoriser</button>{{end}}
-          {{- if .Try}}<button type="button" class="petit" hx-post="/action/afficheur" hx-vals='{"op":"essayer","usb":"{{.ID}}"}' hx-include="#afficheurs-version" hx-target="#retour" hx-confirm="Ajouter {{.ID}} à usb_en_plus ? Ses ports seront ouverts (DTR et RTS bas, rien écrit avant un hello valide).">Essayer ce port</button>{{end}}
+          {{- if .Retry}}<button type="button" class="petit" hx-post="/action/afficheur" hx-vals="{{.Vals "reessayer"}}" hx-include="#afficheurs-version" hx-target="#retour" title="nouvel essai sans attendre un rebranchement">Réessayer</button> {{end}}
+          {{- if .Exclude}}<button type="button" class="petit refuser" hx-post="/action/afficheur" hx-vals="{{.Vals "exclure"}}" hx-include="#afficheurs-version" hx-target="#retour" title="ajouté à ports_exclus : jamais ouvert (une autre carte ESP32, par exemple)">Ne jamais ouvrir</button>{{end}}
+          {{- if .Allow}}<button type="button" class="petit autoriser" hx-post="/action/afficheur" hx-vals="{{.Vals "autoriser"}}" hx-include="#afficheurs-version" hx-target="#retour" title="retiré de ports_exclus">Autoriser</button>{{end}}
+          {{- if .Try}}<button type="button" class="petit" hx-post="/action/afficheur" hx-vals="{{.USBVals}}" hx-include="#afficheurs-version" hx-target="#retour" hx-confirm="Ajouter {{.ID}} à usb_en_plus ? Ses ports seront ouverts (DTR et RTS bas, rien écrit avant un hello valide).">Essayer ce port</button>{{end}}
         </td>
         {{- end}}
       </tr>
@@ -411,7 +414,7 @@
   </table>
   {{- end}}
   {{- with .Excluded}}
-  <p>Exclus, pas branchés : {{range $i, $p := .}}{{if $i}} · {{end}}<code>{{$p}}</code>{{if $.CardsEdit}} <button type="button" class="petit autoriser" hx-post="/action/afficheur" hx-vals='{"op":"autoriser","port":"{{$p}}"}' hx-include="#afficheurs-version" hx-target="#retour">Autoriser</button>{{end}}{{end}}</p>
+  <p>Exclus, pas branchés : {{range $i, $p := .}}{{if $i}} · {{end}}<code>{{$p}}</code>{{if $.CardsEdit}} <button type="button" class="petit autoriser" hx-post="/action/afficheur" hx-vals="{{$p.Vals "autoriser"}}" hx-include="#afficheurs-version" hx-target="#retour">Autoriser</button>{{end}}{{end}}</p>
   {{- end}}
   <p class="desc">Ports relus toutes les 10 s dans le registre USB. Seuls les <code>/dev/cu.*</code> d'un modèle connu ({{range $i, $k := .KnownUSB}}{{if $i}}, {{end}}<code>{{$k}}</code>{{end}}){{with .ExtraUSB}} ou de <code>usb_en_plus</code> ({{range $i, $k := .}}{{if $i}}, {{end}}<code>{{$k}}</code>{{end}}){{end}} sont ouverts, DTR et RTS bas, et rien n'y est écrit avant un <code>hello</code> valide ; un port exclu ne l'est jamais. Sans hello en 15 s, le port n'est pas rouvert avant un rebranchement ou « Réessayer ».</p>
   {{- else}}

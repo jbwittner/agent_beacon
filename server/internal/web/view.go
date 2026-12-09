@@ -61,7 +61,7 @@ type view struct {
 	CardsEdit    bool
 	LinkEdit     bool
 	Fictive      *displayView
-	Excluded     []string
+	Excluded     []excludedPort
 	ExtraUSB     []string
 	KnownUSB     []string // VID:PID des modèles connus
 	// Linked : noms des écrans reliés (pastille de l'onglet) ; DisplaysLine :

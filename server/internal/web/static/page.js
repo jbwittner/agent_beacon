@@ -165,31 +165,61 @@ document.body.addEventListener("htmx:sseMessage", appliquer);
 appliquer();
 
 // Onglet Afficheurs (S19) : le morceau arrive par le flux (états, tailles,
-// aperçus) mais n'est pas remplacé pendant qu'une fiche est en cours de
-// modification (case ou nom changés et pas encore enregistrés, ou curseur
-// dans un nom) : la saisie et la version d'afficheurs.json qu'elle suppose
-// restent. Il est remplacé au rendu suivant (15 s au plus) une fois la fiche
-// enregistrée ou refusée pour version périmée. Les aperçus ouverts restent
-// ouverts d'un rendu à l'autre.
-function ficheEnCours() {
-  const el = document.activeElement;
-  return !!document.querySelector("form.fiche[data-modifiee]") ||
-    !!(el && el.matches && el.matches("form.fiche input[type=text]"));
+// aperçus) mais n'est pas remplacé tant qu'une fiche est modifiée : un nom
+// ou une case qui diffère de ce que le serveur a rendu (defaultValue,
+// defaultChecked ; revenir à la valeur rendue lève la suspension). La saisie
+// et la version d'afficheurs.json qu'elle suppose restent ensemble ; un
+// bandeau (#afficheurs-suspendu) dit que la mise à jour est suspendue.
+// Une action sur une carte (Enregistrer, Libérer, Reprendre, Oublier) qui
+// aboutit, ou répond 404 (fiche disparue) ou 409 (fichier changé), rend ses
+// valeurs « de référence » : la carte est remplacée au rendu suivant (15 s
+// au plus). Tout est relu dans la page : une fiche disparue ne bloque plus
+// rien. Les aperçus ouverts restent ouverts d'un rendu à l'autre.
+const suspendu = document.getElementById("afficheurs-suspendu");
+
+function ficheModifiee(f) {
+  for (const el of f.elements) {
+    if (el.type === "checkbox" && !el.disabled && el.checked !== el.defaultChecked) return true;
+    if (el.type === "text" && el.value !== el.defaultValue) return true;
+  }
+  return false;
 }
+
+function ficheEnCours() {
+  return Array.from(document.querySelectorAll("form.fiche")).some(ficheModifiee);
+}
+
+function majSuspendu() {
+  if (suspendu) suspendu.hidden = !ficheEnCours();
+}
+
+// accepter : les valeurs de la fiche deviennent celles de référence.
+function accepter(f) {
+  for (const el of f.elements) {
+    if (el.type === "checkbox") el.defaultChecked = el.checked;
+    else if (el.type === "text") el.defaultValue = el.value;
+  }
+}
+
 document.body.addEventListener("htmx:sseBeforeMessage", (ev) => {
   if (ev.target.id === "afficheurs" && ficheEnCours()) ev.preventDefault();
+  majSuspendu();
 });
 for (const type of ["input", "change"]) {
   document.body.addEventListener(type, (ev) => {
-    const f = ev.target.closest && ev.target.closest("form.fiche");
-    if (f) f.dataset.modifiee = "1";
+    if (ev.target.closest && ev.target.closest("form.fiche")) majSuspendu();
   });
 }
 document.body.addEventListener("htmx:afterRequest", (ev) => {
-  const f = ev.detail.elt && ev.detail.elt.closest && ev.detail.elt.closest("form.fiche");
+  const carte = ev.detail.elt && ev.detail.elt.closest && ev.detail.elt.closest("article.fiche");
   const code = ev.detail.xhr ? ev.detail.xhr.status : 0;
-  if (f && (ev.detail.successful || code === 409)) delete f.dataset.modifiee;
+  if (carte && (ev.detail.successful || code === 404 || code === 409)) {
+    const f = carte.querySelector("form.fiche");
+    if (f) accepter(f);
+  }
+  majSuspendu();
 });
+document.body.addEventListener("htmx:afterSwap", majSuspendu);
 const apercus = new Set();
 document.addEventListener("toggle", (ev) => {
   const d = ev.target;
