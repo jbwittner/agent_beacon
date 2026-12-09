@@ -1,0 +1,292 @@
+package displays
+
+import (
+	"errors"
+	"os"
+	"path/filepath"
+	"sync"
+	"testing"
+	"time"
+
+	"github.com/jbwittner/agent_beacon/server/internal/protocol"
+)
+
+var t0 = time.Date(2026, 12, 9, 15, 40, 0, 0, time.UTC)
+
+func hello(id string) protocol.Hello {
+	return protocol.Hello{
+		ID: id, Model: "round-s3", Firmware: "2.0.0", CanReply: true, Sounds: true,
+		Sections: []protocol.Section{protocol.SectionQuotas, protocol.SectionAgents, protocol.SectionNotifications},
+		MaxBytes: 8192,
+	}
+}
+
+func newStore(t *testing.T) (*Store, string) {
+	t.Helper()
+	p := filepath.Join(t.TempDir(), FileName)
+	return Open(p), p
+}
+
+func TestHelloCreatesCard(t *testing.T) {
+	s, p := newStore(t)
+	c, created, err := s.Hello(hello("rond-3c84a1f0"), t0)
+	if err != nil || !created {
+		t.Fatalf("created=%v err=%v", created, err)
+	}
+	if c.Name != "round-s3 a1f0" {
+		t.Errorf("nom = %q", c.Name)
+	}
+	for _, sec := range []protocol.Section{protocol.SectionQuotas, protocol.SectionAgents, protocol.SectionNotifications, protocol.SectionSessionDetails} {
+		if !c.Sections[sec] {
+			t.Errorf("%s non cochée", sec)
+		}
+	}
+	if c.Sections[protocol.SectionRequests] || c.Sections[protocol.SectionSessions] {
+		t.Error("rubrique non annoncée cochée")
+	}
+	if _, err := os.Stat(p); err != nil {
+		t.Fatal(err)
+	}
+	// Réouverture : la fiche est relue.
+	f, _ := Open(p).Snapshot()
+	if got := f.Cards["rond-3c84a1f0"]; got.Name != c.Name || !got.Seen.Equal(t0) {
+		t.Errorf("relue : %+v", got)
+	}
+}
+
+func TestHelloUpdatesKeepsNameAndSections(t *testing.T) {
+	s, _ := newStore(t)
+	s.Hello(hello("rond-3c84a1f0"), t0)
+	_, v := s.Snapshot()
+	if err := s.Update(v, "rond-3c84a1f0", func(c *Card) {
+		c.Name = "Bureau"
+		c.Sections[protocol.SectionAgents] = false
+	}); err != nil {
+		t.Fatal(err)
+	}
+	h := hello("rond-3c84a1f0")
+	h.Model, h.Firmware = "round-s3b", "2.1.0"
+	later := t0.Add(time.Hour)
+	c, created, err := s.Hello(h, later)
+	if err != nil || created {
+		t.Fatalf("created=%v err=%v", created, err)
+	}
+	if c.Name != "Bureau" || c.Sections[protocol.SectionAgents] {
+		t.Errorf("nom/rubriques perdus : %+v", c)
+	}
+	if c.Model != "round-s3b" || c.Firmware != "2.1.0" || !c.Seen.Equal(later) {
+		t.Errorf("modèle/firmware/vu : %+v", c)
+	}
+}
+
+func TestUpdateForgetExcludedExtra(t *testing.T) {
+	s, _ := newStore(t)
+	s.Hello(hello("a"), t0)
+	_, v := s.Snapshot()
+	if err := s.SetExcluded(v, "/dev/cu.usbmodem2101", true); err != nil {
+		t.Fatal(err)
+	}
+	_, v = s.Snapshot()
+	if err := s.AddExtraUSB(v, "10c4:ea60"); err != nil {
+		t.Fatal(err)
+	}
+	_, v = s.Snapshot()
+	if err := s.AddExtraUSB(v, "10C4:EA60"); err != nil { // doublon : sans effet
+		t.Fatal(err)
+	}
+	f, v := s.Snapshot()
+	if len(f.Excluded) != 1 || len(f.ExtraUSB) != 1 || f.ExtraUSB[0] != "10C4:EA60" {
+		t.Fatalf("%+v", f)
+	}
+	if err := s.AddExtraUSB(v, "zz"); err == nil {
+		t.Error("VID:PID invalide accepté")
+	}
+	if err := s.SetExcluded(v, "/dev/cu.usbmodem2101", false); err != nil {
+		t.Fatal(err)
+	}
+	_, v = s.Snapshot()
+	if err := s.Forget(v, "a"); err != nil {
+		t.Fatal(err)
+	}
+	f, v = s.Snapshot()
+	if len(f.Cards) != 0 || len(f.Excluded) != 0 {
+		t.Errorf("%+v", f)
+	}
+	if err := s.Forget(v, "a"); !errors.Is(err, ErrUnknown) {
+		t.Errorf("err = %v", err)
+	}
+	if err := s.Update(v, "a", func(*Card) {}); !errors.Is(err, ErrUnknown) {
+		t.Errorf("err = %v", err)
+	}
+}
+
+func TestStaleVersion(t *testing.T) {
+	s, p := newStore(t)
+	s.Hello(hello("a"), t0)
+	_, old := s.Snapshot()
+	// Édition à la main valide entre-temps.
+	if err := os.WriteFile(p, []byte(`{"ecrans":{},"ports_exclus":["/dev/cu.x"],"usb_en_plus":[]}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	before, _ := os.ReadFile(p)
+	if err := s.SetExcluded(old, "/dev/cu.y", true); !errors.Is(err, ErrChanged) {
+		t.Fatalf("err = %v", err)
+	}
+	after, _ := os.ReadFile(p)
+	if string(before) != string(after) {
+		t.Error("écrit malgré ErrChanged")
+	}
+	f, _ := s.Snapshot()
+	if len(f.Excluded) != 1 || f.Excluded[0] != "/dev/cu.x" {
+		t.Errorf("édition non adoptée : %+v", f)
+	}
+}
+
+func TestBrokenFile(t *testing.T) {
+	_, p := newStore(t)
+	bad := []byte(`{"ecrans": [`)
+	os.WriteFile(p, bad, 0o600)
+	s := Open(p)
+	if err := s.Broken(); !errors.Is(err, ErrBroken) {
+		t.Fatalf("Broken = %v", err)
+	}
+	_, v := s.Snapshot()
+	if err := s.SetExcluded(v, "/dev/cu.x", true); !errors.Is(err, ErrBroken) {
+		t.Errorf("err = %v", err)
+	}
+	if _, _, err := s.Hello(hello("a"), t0); !errors.Is(err, ErrBroken) {
+		t.Errorf("hello : %v", err)
+	}
+	got, _ := os.ReadFile(p)
+	if string(got) != string(bad) {
+		t.Error("fichier modifié")
+	}
+	if s.Reload() {
+		t.Error("Reload a signalé un changement sans changement")
+	}
+	// Corrigé à la main : adopté.
+	os.WriteFile(p, []byte(`{"ecrans":{},"ports_exclus":["/dev/cu.x"],"usb_en_plus":[]}`), 0o600)
+	if !s.Reload() || s.Broken() != nil {
+		t.Fatalf("non adopté : %v", s.Broken())
+	}
+	if f, _ := s.Snapshot(); len(f.Excluded) != 1 {
+		t.Errorf("%+v", f)
+	}
+}
+
+func TestInvalidContents(t *testing.T) {
+	for name, content := range map[string]string{
+		"clé inconnue":  `{"port_exclus":["/dev/cu.x"]}`,
+		"vid:pid":       `{"usb_en_plus":["nope"]}`,
+		"rubrique":      `{"ecrans":{"a":{"rubriques":{"zzz":true}}}}`,
+		"port vide":     `{"ports_exclus":[""]}`,
+		"texte en trop": `{} {}`,
+	} {
+		p := filepath.Join(t.TempDir(), FileName)
+		os.WriteFile(p, []byte(content), 0o600)
+		if err := Open(p).Broken(); err == nil {
+			t.Errorf("%s : accepté", name)
+		}
+	}
+}
+
+func TestReloadAdoptsValidEditThenBrokenThenFixed(t *testing.T) {
+	s, p := newStore(t)
+	if s.Reload() {
+		t.Error("changement sans fichier")
+	}
+	os.WriteFile(p, []byte(`{"ports_exclus":["/dev/cu.a"]}`), 0o600)
+	if !s.Reload() {
+		t.Fatal("édition non vue")
+	}
+	if f, _ := s.Snapshot(); len(f.Excluded) != 1 {
+		t.Fatalf("%+v", f)
+	}
+	os.WriteFile(p, []byte(`{oops`), 0o600)
+	if !s.Reload() || s.Broken() == nil {
+		t.Fatal("fichier cassé non signalé")
+	}
+	os.WriteFile(p, []byte(`{"ports_exclus":["/dev/cu.a"]}`), 0o600) // même contenu qu'avant la casse
+	if !s.Reload() || s.Broken() != nil {
+		t.Fatal("correction non vue")
+	}
+}
+
+func TestSettings(t *testing.T) {
+	s, _ := newStore(t)
+	h := hello("a")
+	s.Hello(h, t0)
+	_, v := s.Snapshot()
+	s.Update(v, "a", func(c *Card) {
+		c.Sections[protocol.SectionAgents] = false
+		c.Sections[protocol.SectionRequests] = true // cochée mais non annoncée
+	})
+	st := s.Settings("a", h)
+	if !st.Sections[protocol.SectionQuotas] || st.Sections[protocol.SectionAgents] || st.Sections[protocol.SectionRequests] {
+		t.Errorf("%v", st.Sections)
+	}
+	if !st.Sections[protocol.SectionSessionDetails] {
+		t.Error("session_details coché et proposé : absent")
+	}
+	if st.MaxBytes != 8192 || !st.CanReply || !st.Sounds {
+		t.Errorf("%+v", st)
+	}
+	// Id inconnu : défauts d'une nouvelle fiche.
+	st = s.Settings("zzz", h)
+	if !st.Sections[protocol.SectionAgents] || len(st.Sections) != 4 {
+		t.Errorf("%v", st.Sections)
+	}
+	h.CanReply, h.Sounds, h.MaxBytes = false, false, 0
+	if st := s.Settings("a", h); st.CanReply || st.Sounds || st.MaxBytes != h.Limit() {
+		t.Errorf("%+v", st)
+	}
+}
+
+func TestModeAndSymlinkKept(t *testing.T) {
+	dir := t.TempDir()
+	real := filepath.Join(dir, "reel.json")
+	os.WriteFile(real, []byte(`{}`), 0o640)
+	link := filepath.Join(dir, FileName)
+	if err := os.Symlink(real, link); err != nil {
+		t.Fatal(err)
+	}
+	s := Open(link)
+	if _, _, err := s.Hello(hello("a"), t0); err != nil {
+		t.Fatal(err)
+	}
+	if st, _ := os.Lstat(link); st.Mode()&os.ModeSymlink == 0 {
+		t.Error("lien remplacé")
+	}
+	if st, _ := os.Stat(real); st.Mode().Perm() != 0o640 {
+		t.Errorf("mode = %v", st.Mode().Perm())
+	}
+	// Nouveau fichier : 0600.
+	p := filepath.Join(t.TempDir(), FileName)
+	Open(p).Hello(hello("a"), t0)
+	if st, _ := os.Stat(p); st.Mode().Perm() != 0o600 {
+		t.Errorf("mode neuf = %v", st.Mode().Perm())
+	}
+}
+
+func TestConcurrent(t *testing.T) {
+	s, _ := newStore(t)
+	var wg sync.WaitGroup
+	for i := range 8 {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			id := string(rune('a' + i))
+			for range 10 {
+				s.Hello(hello(id), t0)
+				s.Settings(id, hello(id))
+				s.Snapshot()
+				s.Reload()
+				s.Broken()
+			}
+		}()
+	}
+	wg.Wait()
+	if f, _ := s.Snapshot(); len(f.Cards) != 8 {
+		t.Errorf("%d fiches", len(f.Cards))
+	}
+}

@@ -1,0 +1,351 @@
+// Package displays : les fiches des afficheurs, dans afficheurs.json (à côté
+// de config.json). Une fiche par identifiant d'écran, créée à son premier
+// hello et réglée depuis la page ; le fichier porte aussi les ports jamais
+// ouverts et les VID:PID à essayer en plus des deux connus.
+//
+// Le fichier est géré par le serveur mais peut être édité à la main : une
+// édition valide est adoptée (Reload), une édition invalide met le magasin
+// en état « cassé » (Broken) sans jamais réécrire le fichier de l'utilisateur.
+package displays
+
+import (
+	"bytes"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"os"
+	"regexp"
+	"slices"
+	"strings"
+	"sync"
+	"time"
+
+	"github.com/jbwittner/agent_beacon/server/internal/config"
+	"github.com/jbwittner/agent_beacon/server/internal/protocol"
+)
+
+// FileName : nom du fichier dans le dossier de configuration.
+const FileName = "afficheurs.json"
+
+var (
+	// ErrBroken : le fichier est invalide ; aucune écriture n'est faite.
+	ErrBroken = errors.New("afficheurs.json est à corriger")
+	// ErrChanged : le fichier a changé depuis la version que la page affichait.
+	ErrChanged = errors.New("afficheurs.json a changé depuis l'affichage de la page")
+	// ErrUnknown : aucune fiche pour cet identifiant.
+	ErrUnknown = errors.New("écran inconnu")
+)
+
+// Card : la fiche d'un écran.
+type Card struct {
+	Name     string                    `json:"nom"`
+	Model    string                    `json:"modele"`
+	Firmware string                    `json:"firmware"`
+	Sections map[protocol.Section]bool `json:"rubriques"`
+	Seen     time.Time                 `json:"vu"`
+}
+
+// File : le contenu d'afficheurs.json.
+type File struct {
+	Cards    map[string]Card `json:"ecrans"`
+	Excluded []string        `json:"ports_exclus"`
+	ExtraUSB []string        `json:"usb_en_plus"`
+}
+
+var vidpid = regexp.MustCompile(`^[0-9A-Fa-f]{4}:[0-9A-Fa-f]{4}$`)
+
+// Store : le fichier, lu et écrit sous verrou. Sûr pour plusieurs
+// goroutines (liaisons, page).
+type Store struct {
+	path string
+
+	mu      sync.Mutex
+	file    File   // dernier contenu valide lu
+	version string // empreinte du fichier tel que lu en dernier
+	loaded  bool
+	broken  error // nil ou ErrBroken enveloppée
+}
+
+// Open lit path : absent = vide ; invalide = Broken().
+func Open(path string) *Store {
+	s := &Store{path: path}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.refresh()
+	return s
+}
+
+// parse décode et valide un contenu ; les clés inconnues sont refusées (une
+// faute de frappe dans ports_exclus ne doit pas lever une exclusion).
+func parse(data []byte) (File, error) {
+	var f File
+	if len(bytes.TrimSpace(data)) == 0 {
+		return normalize(f), nil
+	}
+	dec := json.NewDecoder(bytes.NewReader(data))
+	dec.DisallowUnknownFields()
+	if err := dec.Decode(&f); err != nil {
+		return File{}, err
+	}
+	if dec.More() {
+		return File{}, errors.New("contenu après l'objet JSON")
+	}
+	for id, c := range f.Cards {
+		if id == "" || len(id) > protocol.MaxID {
+			return File{}, fmt.Errorf("identifiant d'écran invalide : %q", id)
+		}
+		for sec := range c.Sections {
+			if !slices.Contains(protocol.Catalog, sec) {
+				return File{}, fmt.Errorf("rubrique inconnue pour %s : %q", id, sec)
+			}
+		}
+	}
+	for _, p := range f.Excluded {
+		if p == "" {
+			return File{}, errors.New("ports_exclus : chemin vide")
+		}
+	}
+	for _, v := range f.ExtraUSB {
+		if !vidpid.MatchString(v) {
+			return File{}, fmt.Errorf("usb_en_plus : %q n'est pas un VID:PID (ex. 10C4:EA60)", v)
+		}
+	}
+	return normalize(f), nil
+}
+
+func normalize(f File) File {
+	if f.Cards == nil {
+		f.Cards = map[string]Card{}
+	}
+	if f.Excluded == nil {
+		f.Excluded = []string{}
+	}
+	if f.ExtraUSB == nil {
+		f.ExtraUSB = []string{}
+	}
+	for id, c := range f.Cards {
+		if c.Sections == nil {
+			c.Sections = map[protocol.Section]bool{}
+			f.Cards[id] = c
+		}
+	}
+	return f
+}
+
+func (f File) clone() File {
+	out := File{
+		Cards:    make(map[string]Card, len(f.Cards)),
+		Excluded: slices.Clone(f.Excluded),
+		ExtraUSB: slices.Clone(f.ExtraUSB),
+	}
+	for id, c := range f.Cards {
+		c.Sections = cloneSections(c.Sections)
+		out.Cards[id] = c
+	}
+	return normalize(out)
+}
+
+func cloneSections(m map[protocol.Section]bool) map[protocol.Section]bool {
+	out := make(map[protocol.Section]bool, len(m))
+	for k, v := range m {
+		out[k] = v
+	}
+	return out
+}
+
+// refresh relit le fichier (verrou tenu). Rend vrai si l'empreinte a changé.
+// Un fichier illisible ou invalide met l'état en « cassé » ; le dernier
+// contenu valide reste en mémoire.
+func (s *Store) refresh() bool {
+	data, err := os.ReadFile(s.path)
+	if os.IsNotExist(err) {
+		data, err = nil, nil
+	}
+	if err != nil {
+		s.loaded = false
+		changed := s.broken == nil
+		s.broken = fmt.Errorf("%w : %v", ErrBroken, err)
+		return changed
+	}
+	v := config.Version(data)
+	if s.loaded && v == s.version {
+		return false
+	}
+	s.loaded = true
+	f, perr := parse(data)
+	s.version = v
+	if perr != nil {
+		s.broken = fmt.Errorf("%w : %v", ErrBroken, perr)
+		return true
+	}
+	s.file, s.broken = f, nil
+	return true
+}
+
+// Reload relit le fichier si son empreinte a changé et adopte un contenu
+// valide ; un contenu invalide met le magasin en état cassé. Rend vrai si
+// quelque chose a changé.
+func (s *Store) Reload() (changed bool) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.refresh()
+}
+
+// Broken : nil, ou ErrBroken enveloppée avec la raison.
+func (s *Store) Broken() error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.broken
+}
+
+// Snapshot : une copie du contenu et sa version (empreinte, « absent » si le
+// fichier n'existe pas). Cassé : le dernier contenu valide.
+func (s *Store) Snapshot() (File, string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.file.clone(), s.version
+}
+
+// mutate : relit sous verrou, refuse si cassé ou si version (non vide) n'est
+// plus la bonne, applique fn sur une copie et écrit d'un coup.
+func (s *Store) mutate(version string, fn func(*File) error) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.refresh()
+	if s.broken != nil {
+		return s.broken
+	}
+	if version != "" && version != s.version {
+		return ErrChanged
+	}
+	f := s.file.clone()
+	if err := fn(&f); err != nil {
+		return err
+	}
+	data, err := json.MarshalIndent(f, "", "  ")
+	if err != nil {
+		return err
+	}
+	data = append(data, '\n')
+	if err := config.Save(s.path, data); err != nil {
+		return err
+	}
+	s.file, s.version = f, config.Version(data)
+	return nil
+}
+
+// Hello : enregistre le hello d'un écran. Fiche inconnue : créée (nom = modèle
+// et 4 derniers caractères de l'id, toutes les rubriques proposées cochées) ;
+// connue : modèle, firmware et dernière vue mis à jour, nom et rubriques
+// gardés. Rend la fiche et vrai si elle est nouvelle.
+func (s *Store) Hello(h protocol.Hello, now time.Time) (Card, bool, error) {
+	var card Card
+	var created bool
+	err := s.mutate("", func(f *File) error {
+		c, ok := f.Cards[h.ID]
+		if !ok {
+			created = true
+			tail := h.ID
+			if len(tail) > 4 {
+				tail = tail[len(tail)-4:]
+			}
+			c = Card{Name: strings.TrimSpace(h.Model + " " + tail), Sections: defaults(h)}
+		}
+		c.Model, c.Firmware, c.Seen = h.Model, h.Firmware, now
+		f.Cards[h.ID] = c
+		card = c
+		card.Sections = cloneSections(c.Sections)
+		return nil
+	})
+	return card, created, err
+}
+
+func defaults(h protocol.Hello) map[protocol.Section]bool {
+	m := map[protocol.Section]bool{}
+	for _, sec := range protocol.Offered(h) {
+		m[sec] = true
+	}
+	return m
+}
+
+// Update : modifie la fiche id (nom, rubriques) d'après la version affichée.
+func (s *Store) Update(version, id string, edit func(*Card)) error {
+	return s.mutate(version, func(f *File) error {
+		c, ok := f.Cards[id]
+		if !ok {
+			return ErrUnknown
+		}
+		edit(&c)
+		if c.Sections == nil {
+			c.Sections = map[protocol.Section]bool{}
+		}
+		f.Cards[id] = c
+		return nil
+	})
+}
+
+// Forget : supprime la fiche id (recréée au prochain hello).
+func (s *Store) Forget(version, id string) error {
+	return s.mutate(version, func(f *File) error {
+		if _, ok := f.Cards[id]; !ok {
+			return ErrUnknown
+		}
+		delete(f.Cards, id)
+		return nil
+	})
+}
+
+// SetExcluded : ajoute ou retire port des ports jamais ouverts.
+func (s *Store) SetExcluded(version, port string, excluded bool) error {
+	if port == "" {
+		return errors.New("chemin de port vide")
+	}
+	return s.mutate(version, func(f *File) error {
+		if excluded {
+			if !slices.Contains(f.Excluded, port) {
+				f.Excluded = append(f.Excluded, port)
+			}
+		} else {
+			f.Excluded = slices.DeleteFunc(f.Excluded, func(p string) bool { return p == port })
+		}
+		return nil
+	})
+}
+
+// AddExtraUSB : ajoute un VID:PID (« 10C4:EA60 », casse indifférente) à
+// essayer en plus des deux connus.
+func (s *Store) AddExtraUSB(version, id string) error {
+	if !vidpid.MatchString(id) {
+		return fmt.Errorf("%q n'est pas un VID:PID (ex. 10C4:EA60)", id)
+	}
+	id = strings.ToUpper(id)
+	return s.mutate(version, func(f *File) error {
+		if !slices.Contains(f.ExtraUSB, id) {
+			f.ExtraUSB = append(f.ExtraUSB, id)
+		}
+		return nil
+	})
+}
+
+// Settings : ce que la liaison de l'écran h envoie : rubriques de sa fiche
+// (ou les défauts d'une nouvelle) annoncées par lui, taille maximale, réponses
+// et sons d'après son hello.
+func (s *Store) Settings(id string, h protocol.Hello) protocol.Settings {
+	s.mu.Lock()
+	card, ok := s.file.Cards[id]
+	var ticked map[protocol.Section]bool
+	if ok {
+		ticked = cloneSections(card.Sections)
+	}
+	s.mu.Unlock()
+	if !ok {
+		ticked = defaults(h)
+	}
+	out := protocol.Settings{Sections: map[protocol.Section]bool{}, MaxBytes: h.Limit(), CanReply: h.CanReply, Sounds: h.Sounds}
+	for _, sec := range protocol.Offered(h) {
+		if ticked[sec] {
+			out.Sections[sec] = true
+		}
+	}
+	return out
+}
