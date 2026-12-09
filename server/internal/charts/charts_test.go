@@ -181,3 +181,59 @@ func TestSVGZeroLocUsesLocal(t *testing.T) {
 		t.Fatal("sortie vide")
 	}
 }
+
+// Chaque courbe a au plus MaxPoints points, même avec une mesure exactement sur To.
+func TestSVGMaxPointsAtTo(t *testing.T) {
+	for name, c := range cases() {
+		for _, d := range pathData(SVG(c)) {
+			if n := strings.Count(d, "M") + strings.Count(d, "L"); n > MaxPoints {
+				t.Errorf("%s : %d points, plus de %d", name, n, MaxPoints)
+			}
+		}
+	}
+}
+
+func pathData(svg string) []string {
+	var out []string
+	for rest := svg; ; {
+		i := strings.Index(rest, `<path class="serie`)
+		if i < 0 {
+			return out
+		}
+		rest = rest[i:]
+		j := strings.Index(rest, ` d="`)
+		k := strings.Index(rest[j+4:], `"`)
+		out = append(out, rest[j+4:j+4+k])
+		rest = rest[j+4+k:]
+	}
+}
+
+// Le dernier intervalle contient une valeur haute puis une basse : légende et courbe finissent sur la basse.
+func TestSVGLastValueIsLatest(t *testing.T) {
+	from := now.Add(-30 * 24 * time.Hour)
+	pts := regular(from, now.Add(-time.Minute), time.Minute*10, func(i int) float64 { return 50 })
+	pts = append(pts, Point{At: now.Add(-2 * time.Minute), Value: 98}, Point{At: now, Value: 0})
+	s := SVG(Chart{Title: "t", From: from, To: now, Loc: cet, Series: []Series{{Key: "month", Caption: "m", Points: pts}}})
+	if !strings.Contains(s, "m · 0 %") {
+		t.Error("légende : 0 % attendu")
+	}
+	d := pathData(s)
+	if len(d) != 1 || !strings.HasSuffix(d[0], " 170") {
+		t.Errorf("la courbe doit finir à y=170 (0 pour cent) : %v", d)
+	}
+}
+
+// To avant From : pas de boucle infinie.
+func TestSVGInvertedRange(t *testing.T) {
+	done := make(chan struct{})
+	go func() {
+		SVG(Chart{Title: "t", From: now, To: now.Add(-time.Hour), Loc: cet})
+		SVG(Chart{Title: "t", From: now, To: now, Loc: cet})
+		close(done)
+	}()
+	select {
+	case <-done:
+	case <-time.After(5 * time.Second):
+		t.Fatal("SVG ne rend pas la main")
+	}
+}

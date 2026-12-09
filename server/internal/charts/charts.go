@@ -90,12 +90,12 @@ func SVG(c Chart) string {
 	// Points de chaque courbe, dans la période, trous repérés puis sous-échantillonnage.
 	curves := make([][]sample, len(c.Series))
 	peak := 100.0
-	any := false
+	hasData := false
 	for i, s := range c.Series {
 		curves[i] = downsample(s.Points, c.From, c.To, span)
 		for _, p := range curves[i] {
 			peak = math.Max(peak, p.v)
-			any = true
+			hasData = true
 		}
 	}
 	axisMax := math.Ceil(peak/10) * 10
@@ -143,7 +143,7 @@ func SVG(c Chart) string {
 		w(`<line class="`, th.class, `" x1="`, num(left), `" y1="`, num(y(th.v)), `" x2="`, num(right), `" y2="`, num(y(th.v)), `"/>`, "\n")
 	}
 
-	if !any {
+	if !hasData {
 		w(`<text class="aucune-mesure" x="`, num((left+right)/2), `" y="`, num((top+bottom)/2), `" text-anchor="middle">`, noData, "</text>\n")
 	}
 
@@ -203,14 +203,15 @@ func downsample(points []Point, from, to time.Time, span time.Duration) []sample
 	if len(all) <= MaxPoints {
 		return all
 	}
-	width := span / MaxPoints
-	if width <= 0 {
-		width = 1
+	// MaxPoints-1 intervalles + la dernière mesure réelle gardée à part : jamais plus de MaxPoints.
+	bw := span / (MaxPoints - 1)
+	if bw <= 0 {
+		bw = 1
 	}
 	var out []sample
 	bucket := -1
 	for _, s := range all {
-		bk := int(s.at.Sub(from) / width)
+		bk := min(int(s.at.Sub(from)/bw), MaxPoints-2)
 		switch {
 		case bk != bucket || s.gap:
 			out, bucket = append(out, s), bk
@@ -218,6 +219,10 @@ func downsample(points []Point, from, to time.Time, span time.Duration) []sample
 			s.gap = out[len(out)-1].gap
 			out[len(out)-1] = s
 		}
+	}
+	// La courbe finit sur la dernière mesure réelle (pas sur le maximum de son intervalle).
+	if last := all[len(all)-1]; !out[len(out)-1].at.Equal(last.at) {
+		out = append(out, last)
 	}
 	return out
 }
@@ -235,6 +240,9 @@ func segments(all []sample) [][]sample {
 
 // ticks : minuits dans [From, To], un sur N en remontant depuis le dernier.
 func ticks(c Chart, loc *time.Location) []time.Time {
+	if !c.To.After(c.From) {
+		return nil
+	}
 	perDay := (right - left) / (c.To.Sub(c.From).Hours() / 24)
 	n := 1
 	for float64(n)*perDay < minLabelGap {
