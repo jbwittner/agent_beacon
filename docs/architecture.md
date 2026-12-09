@@ -44,7 +44,7 @@ flowchart LR
 | **Sources** (`internal/sources/…`) | Traduisent un outil en notions communes : sessions, demandes, santé ; exécutent une décision qu'on leur confie | Décider, garder une file, connaître un afficheur |
 | **Cœur** (`internal/core`) | Tient sessions et demandes, la file de notifications, la pause ; route une décision vers sa source (la première gagne), retire une demande à son délai | Connaître un outil ou un écran ; autoriser sans `Decision` explicite |
 | **Règles d'affichage** (`internal/display`) | Conclusions : niveaux de quota, textes français, durées, « +N », compteur d'agents, libellés | Lire autre chose que ce qu'on lui passe (paquet pur, heure comprise) |
-| **Protocole** (`internal/protocol`) | Messages serveur ↔ afficheurs, lecture tolérante, instantané coupé aux capacités d'un écran ([spécification](../protocol/README.md)) | Ouvrir un port (la liaison USB arrive en S19) |
+| **Protocole** (`internal/protocol`) | Messages serveur ↔ afficheurs, lecture tolérante, instantané limité aux rubriques de la fiche d'un écran et à la taille qu'il accepte ([spécification](../protocol/README.md)) | Ouvrir un port (la liaison USB arrive en S19) |
 | **Page de suivi** (`internal/web`) | Mêmes conclusions en HTML (htmx, SSE), JSON pour les clients locaux, routes à jeton | Recopier une règle d'affichage dans le navigateur |
 | **Afficheurs** (`displays/…`, à venir) | Mise en page, sons, gestes (`decision`, `dismiss`) | Calculer un niveau, trier, garder un historique |
 
@@ -108,7 +108,7 @@ Rien d'autre ne change : le cœur, les règles d'affichage, le protocole et les 
 
 ### Ajouter un afficheur
 
-1. Lire [`protocol/README.md`](../protocol/README.md) : `hello` avec ses capacités, puis dessiner chaque `snapshot` tel quel ; renvoyer `decision` (si l'écran a des boutons), `dismiss`, `ping`.
+1. Lire [`protocol/README.md`](../protocol/README.md) : `hello` avec son identifiant unique, les rubriques qu'il sait afficher et la taille maximale qu'il accepte, puis dessiner chaque `snapshot` tel quel ; renvoyer `decision` (si l'écran a des boutons), `dismiss`, `ping`.
 2. Rejouer les exemples de `protocol/examples/` dans ses tests ; les textes et niveaux sont déjà calculés.
-3. Ajouter son modèle et ses capacités de référence dans `protocol.Profiles` (et son exemple de `hello`) pour que l'onglet Afficheurs de la page montre ce qu'il recevra.
+3. Rien à ajouter côté serveur : sa fiche est créée à son premier `hello` (rubriques cochées par défaut : tout ce qu'il annonce). Une rubrique nouvelle, elle, est du code serveur (`protocol.Catalog`).
 4. Sa page `docs/afficheurs/<écran>.md` : matériel, compilation, flashage, chaque état avec captures du simulateur.

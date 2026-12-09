@@ -322,8 +322,9 @@
 <p class="maj">Mis à jour à {{.Updated}}</p>
 {{end}}
 
-{{/* Onglet « Afficheurs » : l'instantané du protocole que recevrait chaque
-     écran connu s'il se branchait maintenant (protocol/README.md). */}}
+{{/* Onglet « Afficheurs » : les ports USB, puis l'instantané du protocole
+     qu'un écran recevrait avec une fiche fictive « tout coché, 16 Kio »
+     (protocol/README.md). */}}
 {{define "afficheurs"}}
 <section>
   <h2>Branchés</h2>
@@ -346,12 +347,12 @@
 </section>
 {{- range .Displays}}
 <section>
-  <h2>{{.Name}} <span class="nb">{{.Model}}</span></h2>
-  <p class="desc">Capacités : {{.Caps}}. {{.Summary}}</p>
+  <h2>{{.Name}}</h2>
+  <p class="desc">Réglages : {{.Settings}}. {{.Summary}}</p>
   <pre class="instantane">{{.JSON}}</pre>
 </section>
 {{- end}}
-<p class="maj">Instantané que recevrait chaque écran s'il était relié maintenant (liaison USB à l'étape 4) ; <code>GET /api/instantane?modele=…</code> le donne en JSON. Mis à jour à {{.Updated}}</p>
+<p class="maj">Instantané que recevrait un écran relié maintenant avec toutes les rubriques cochées (fiches des écrans et liaison USB à venir) ; <code>GET /api/instantane</code> le donne en JSON. Mis à jour à {{.Updated}}</p>
 {{end}}
 
 {{/* Onglet « Journal » : les dernières lignes du journal du serveur, la

@@ -1,14 +1,11 @@
 {
   "type": "hello",
   "protocol": 1,
+  "id": "rond-3c84a1f0",
   "model": "round-s3",
   "firmware": "2.0.0",
-  "capabilities": {
-    "can_reply": false,
-    "max_sessions": 0,
-    "max_requests": 0,
-    "max_notifications": 4,
-    "sounds": true,
-    "charset": "latin-1"
-  }
+  "can_reply": false,
+  "sounds": true,
+  "sections": ["quotas", "agents", "notifications"],
+  "max_bytes": 16384
 }

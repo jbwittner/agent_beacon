@@ -2,8 +2,8 @@ package protocol
 
 import (
 	"cmp"
+	"maps"
 	"slices"
-	"strings"
 	"time"
 
 	"github.com/jbwittner/agent_beacon/server/internal/core"
@@ -11,10 +11,11 @@ import (
 )
 
 // Snapshot : tout ce qu'un afficheur doit montrer, conclusions comprises
-// (niveaux, textes en français, durées), coupé à ses capacités. Envoyé à
-// chaque changement et toutes les Heartbeat secondes. L'afficheur ne garde
-// rien d'un instantané à l'autre : un message perdu est réparé par le
-// suivant.
+// (niveaux, textes en français, durées), limité aux rubriques de sa fiche et
+// à la taille qu'il accepte. Envoyé à chaque changement et toutes les
+// Heartbeat secondes. L'afficheur ne garde rien d'un instantané à l'autre :
+// un message perdu est réparé par le suivant. Une rubrique non envoyée garde
+// ses listes vides et ses compteurs à 0.
 type Snapshot struct {
 	Type   string `json:"type"`
 	Seq    uint64 `json:"seq"`    // numéro de l'instantané sur la liaison, de 1 en 1
@@ -25,15 +26,16 @@ type Snapshot struct {
 	Message string `json:"message"`
 	// Sound : sorte de la notification la plus urgente apparue depuis
 	// l'instantané précédent, à faire sonner une fois ; vide : rien. Toujours
-	// vide si l'afficheur n'a pas annoncé de sons, et au premier instantané
-	// d'une liaison (rien ne sonne à la connexion).
+	// vide si l'afficheur n'a pas annoncé de sons ou ne reçoit pas les
+	// notifications, et au premier instantané d'une liaison (rien ne sonne à
+	// la connexion).
 	Sound string `json:"sound"`
 
-	Quotas []Quota `json:"quotas"` // Claude, Copilot, puis les autres
-	Agents []Agent `json:"agents"` // même ordre
+	Quotas []Quota `json:"quotas"` // rubrique quotas : Claude, Copilot, puis les autres
+	Agents []Agent `json:"agents"` // rubrique agents : même ordre
 
 	Sessions     []Session `json:"sessions"`
-	SessionsMore int       `json:"sessions_more"` // sessions non envoyées (capacité, taille)
+	SessionsMore int       `json:"sessions_more"` // sessions retirées pour tenir dans la taille maximale
 	Requests     []Request `json:"requests"`
 	RequestsMore int       `json:"requests_more"`
 	// Notifications : la file, acquittées exclues, la plus urgente d'abord ;
@@ -79,7 +81,8 @@ type Agent struct {
 	Badge    string `json:"badge"` // « 3 », « 99+ », vide à zéro
 }
 
-// Session : une carte de session.
+// Session : une carte de session. Project, Title, Name, Model, Branch et
+// Context restent vides sans la rubrique session_details.
 type Session struct {
 	ID         string     `json:"id"`
 	Tool       string     `json:"tool"`     // « claude-code », « opencode » : le logo
@@ -98,15 +101,17 @@ type Session struct {
 	DurationS  int        `json:"duration_s"` // -1 : inconnue
 }
 
-// Request : une demande en attente.
+// Request : une demande en attente. Session et Project restent vides sans
+// la rubrique session_details.
 type Request struct {
 	ID          string    `json:"id"`
 	SessionID   string    `json:"session_id"`
 	Kind        core.Kind `json:"kind"`    // permission, question
 	Title       string    `json:"title"`   // « Autorisation demandée »
 	Session     string    `json:"session"` // nom de la session
-	Label       string    `json:"label"`   // « Claude · Terminal »
-	Text        string    `json:"text"`    // commande exacte ou question
+	Project     string    `json:"project"`
+	Label       string    `json:"label"` // « Claude · Terminal »
+	Text        string    `json:"text"`  // commande exacte ou question
 	Description string    `json:"description"`
 	// Answers : réponses que cet afficheur peut envoyer ; vide : montrée
 	// seulement (question, source qui ne sait pas répondre, afficheur sans
@@ -117,7 +122,8 @@ type Request struct {
 	RemainingS int           `json:"remaining_s"` // avant que le serveur rende la main
 }
 
-// Notice : une notification de la file.
+// Notice : une notification de la file. Session et Project restent vides
+// sans la rubrique session_details.
 type Notice struct {
 	ID        string          `json:"id"` // à renvoyer dans Dismiss
 	Seq       uint64          `json:"seq"`
@@ -143,45 +149,97 @@ type Input struct {
 	Now     time.Time
 }
 
-// Stream : la suite des instantanés d'une liaison, qui en tient le numéro
-// et les notifications déjà vues (pour New et Sound). Une liaison neuve
-// (nouveau Hello) prend un Stream neuf.
-type Stream struct {
-	Caps    Capabilities
-	seq     uint64
-	seen    uint64 // plus grand numéro de notification déjà envoyé
-	started bool
+// Settings : ce qu'une liaison envoie. Sections : les rubriques envoyées
+// (cochées dans la fiche et annoncées par l'écran, voir Offered) ; MaxBytes :
+// taille maximale d'un instantané encodé, saut de ligne compris (ramenée
+// comme dans Hello.Limit) ; CanReply : les demandes portent leurs réponses ;
+// Sounds : l'instantané dit quoi faire sonner.
+type Settings struct {
+	Sections map[Section]bool
+	MaxBytes int
+	CanReply bool
+	Sounds   bool
 }
 
-// NewStream : une liaison avec ces capacités (ramenées aux limites hautes).
-func NewStream(caps Capabilities) *Stream { return &Stream{Caps: caps.clamp()} }
+// AllSettings : une fiche fictive, tout le catalogue coché, 16 Kio, réponses
+// et sons (aperçu de la page).
+func AllSettings() Settings {
+	s := Settings{Sections: map[Section]bool{}, MaxBytes: DefaultMaxBytes, CanReply: true, Sounds: true}
+	for _, sec := range Catalog {
+		s.Sections[sec] = true
+	}
+	return s
+}
 
-// Next : l'instantané suivant de la liaison, qui tient dans MaxLine.
+// Stream : la suite des instantanés d'une liaison, qui en tient le numéro,
+// les notifications déjà vues (pour New et Sound) et le dernier envoyé. Une
+// liaison neuve (nouveau Hello) prend un Stream neuf.
+type Stream struct {
+	settings Settings
+	seq      uint64
+	seen     uint64 // plus grand numéro de notification déjà envoyé
+	started  bool
+	last     Snapshot
+}
+
+// NewStream : une liaison avec ces réglages (copiés, taille ramenée).
+func NewStream(s Settings) *Stream {
+	s.Sections = maps.Clone(s.Sections)
+	s.MaxBytes = limit(s.MaxBytes)
+	return &Stream{settings: s}
+}
+
+// Next : l'instantané suivant de la liaison ; une fois encodé, il ne
+// dépasse jamais la taille maximale des réglages.
 func (st *Stream) Next(in Input) Snapshot {
 	st.seq++
-	snap := build(in, st.Caps, st.seen, st.started)
-	snap.Seq = st.seq
+	snap := build(in, st.settings, st.seq, st.seen, st.started)
 	for _, n := range in.Core.Notifications {
 		st.seen = max(st.seen, n.Seq)
 	}
 	st.started = true
+	st.last = snap
 	return snap
 }
 
-// Preview : l'instantané qu'un afficheur de ces capacités recevrait en se
+// Last : le dernier instantané rendu par Next (zéro avant le premier) ; la
+// liaison s'en sert pour n'accepter une décision ou un acquittement que sur
+// ce que l'écran a reçu.
+func (st *Stream) Last() Snapshot { return st.last }
+
+// Preview : l'instantané qu'un afficheur de ces réglages recevrait en se
 // connectant maintenant (page de suivi, exemples).
-func Preview(in Input, caps Capabilities) Snapshot { return NewStream(caps).Next(in) }
+func Preview(in Input, s Settings) Snapshot { return NewStream(s).Next(in) }
 
 // Providers : fournisseurs connus, toujours montrés, dans cet ordre.
 var Providers = []string{"claude", "copilot"}
 
-func build(in Input, caps Capabilities, seen uint64, started bool) Snapshot {
-	cs := caps.Charset
+// Listes que la réduction peut raccourcir.
+const (
+	listSessions = iota
+	listRequests
+	listNotices
+)
+
+// removal : un élément que la réduction peut retirer, par sa place dans la
+// liste de l'instantané complet.
+type removal struct{ list, index int }
+
+func build(in Input, s Settings, seq, seen uint64, started bool) Snapshot {
+	on := s.Sections
+	details := on[SectionSessionDetails]
 	now := in.Now
 	a := display.Build(in.Core, now)
 	snap := Snapshot{
-		Type: TypeSnapshot, Server: Fit(in.Server, MaxShort, cs), Paused: in.Core.Paused, Message: Fit(in.Message, MaxMessage, cs),
+		Type: TypeSnapshot, Seq: seq, Server: Fit(in.Server, MaxShort), Paused: in.Core.Paused, Message: Fit(in.Message, MaxMessage),
 		Quotas: []Quota{}, Agents: []Agent{}, Sessions: []Session{}, Requests: []Request{}, Notifications: []Notice{},
+	}
+	// detail : le texte si la rubrique session_details est envoyée.
+	detail := func(v string, max int) string {
+		if !details {
+			return ""
+		}
+		return Fit(v, max)
 	}
 
 	// Quotas et agents : fournisseurs connus, puis les autres, par nom.
@@ -202,55 +260,52 @@ func build(in Input, caps Capabilities, seen uint64, started bool) Snapshot {
 		}
 	}
 	slices.Sort(others)
-	for _, p := range providers {
-		snap.Quotas = append(snap.Quotas, quota(display.Quota(p, quotas[p], now), cs))
-	}
-	for _, p := range others {
-		if q := quotas[p]; q != nil {
-			snap.Quotas = append(snap.Quotas, quota(display.Quota(p, q, now), cs))
+	if on[SectionQuotas] {
+		for _, p := range providers {
+			snap.Quotas = append(snap.Quotas, quota(display.Quota(p, quotas[p], now)))
+		}
+		for _, p := range others {
+			if q := quotas[p]; q != nil {
+				snap.Quotas = append(snap.Quotas, quota(display.Quota(p, q, now)))
+			}
 		}
 	}
-	for _, p := range append(providers, others...) {
-		n := a.Agents[p]
-		snap.Agents = append(snap.Agents, Agent{Provider: p, Name: Fit(display.ProviderName(p), MaxShort, cs), Count: n, Badge: display.Badge(n)})
+	if on[SectionAgents] {
+		for _, p := range append(providers, others...) {
+			n := a.Agents[p]
+			snap.Agents = append(snap.Agents, Agent{Provider: p, Name: Fit(display.ProviderName(p), MaxShort), Count: n, Badge: display.Badge(n)})
+		}
 	}
 
-	// Sessions : qui attend, puis qui travaille, puis les fins ; à rang
-	// égal, la plus ancienne d'abord (les cartes ne sautent pas d'une place
-	// à l'autre à chaque mise à jour).
-	sessions := slices.Clone(a.Sessions)
-	slices.SortStableFunc(sessions, func(x, y display.SessionView) int {
-		return cmp.Or(cmp.Compare(stateRank(x.State), stateRank(y.State)), x.Session.Started.Compare(y.Session.Started))
-	})
-	for i, s := range sessions {
-		if i >= caps.MaxSessions {
-			snap.SessionsMore = len(sessions) - i
-			break
-		}
-		snap.Sessions = append(snap.Sessions, Session{
-			ID: s.ID, Tool: s.Tool, Label: Fit(s.Label, MaxShort, cs), Provider: s.Provider,
-			Project: Fit(s.Project, MaxShort, cs), Title: Fit(s.Title, MaxName, cs), Name: Fit(s.Name, MaxName, cs),
-			Model: Fit(s.Model, MaxShort, cs), Branch: Fit(s.Branch, MaxBranch, cs),
-			State: s.State, StateLabel: s.StateLabel, Autonomous: s.Autonomous,
-			Context: s.Context, Duration: s.Duration, DurationS: s.DurationS,
+	var plan []removal
+	if on[SectionSessions] {
+		// Qui attend, puis qui travaille, puis les fins ; à rang égal, la plus
+		// ancienne d'abord (les cartes ne sautent pas d'une place à l'autre à
+		// chaque mise à jour).
+		sessions := slices.Clone(a.Sessions)
+		slices.SortStableFunc(sessions, func(x, y display.SessionView) int {
+			return cmp.Or(cmp.Compare(stateRank(x.State), stateRank(y.State)), x.Session.Started.Compare(y.Session.Started))
 		})
-	}
-
-	for i, r := range a.Requests {
-		if i >= caps.MaxRequests {
-			snap.RequestsMore = len(a.Requests) - i
-			break
+		for _, s := range sessions {
+			snap.Sessions = append(snap.Sessions, Session{
+				ID: s.ID, Tool: s.Tool, Label: Fit(s.Label, MaxShort), Provider: s.Provider,
+				Project: detail(s.Project, MaxShort), Title: detail(s.Title, MaxName), Name: detail(s.Name, MaxName),
+				Model: detail(s.Model, MaxShort), Branch: detail(s.Branch, MaxBranch),
+				State: s.State, StateLabel: s.StateLabel, Autonomous: s.Autonomous,
+				Context: detail(s.Context, MaxShort), Duration: s.Duration, DurationS: s.DurationS,
+			})
 		}
-		answers := []core.Answer{}
-		if caps.CanReply && r.Kind == core.Permission {
-			answers = append(answers, r.Answers...)
+		// Retrait : au repos, puis actives, la plus ancienne d'abord.
+		order := make([]int, len(sessions))
+		for i := range order {
+			order[i] = i
 		}
-		snap.Requests = append(snap.Requests, Request{
-			ID: r.ID, SessionID: r.SessionID, Kind: r.Kind, Title: r.Title,
-			Session: Fit(r.Session, MaxName, cs), Label: Fit(r.Label, MaxShort, cs),
-			Text: Fit(r.Text, MaxText, cs), Description: Fit(r.Description, MaxDescription, cs),
-			Answers: answers, SinceText: r.SinceText, SinceS: r.SinceS, RemainingS: r.RemainingS,
+		slices.SortStableFunc(order, func(i, j int) int {
+			return cmp.Or(cmp.Compare(resting(sessions[j].State), resting(sessions[i].State)), sessions[i].Session.Started.Compare(sessions[j].Session.Started))
 		})
+		for _, i := range order {
+			plan = append(plan, removal{listSessions, i})
+		}
 	}
 
 	projects := map[string]string{}
@@ -258,27 +313,52 @@ func build(in Input, caps Capabilities, seen uint64, started bool) Snapshot {
 	for _, s := range in.Core.Sessions {
 		projects[s.ID], tools[s.ID] = s.Project, s.Tool
 	}
-	var sound core.NoticeKind
-	for i, n := range a.Notices {
-		fresh := started && n.Seq > seen
-		if fresh && caps.Sounds && (sound == "" || n.Kind.Rank() < sound.Rank()) {
-			sound = n.Kind
+	if on[SectionRequests] {
+		for _, r := range a.Requests {
+			answers := []core.Answer{}
+			if s.CanReply && r.Kind == core.Permission {
+				answers = append(answers, r.Answers...)
+			}
+			snap.Requests = append(snap.Requests, Request{
+				ID: r.ID, SessionID: r.SessionID, Kind: r.Kind, Title: r.Title,
+				Session: detail(r.Session, MaxName), Project: detail(projects[r.SessionID], MaxShort), Label: Fit(r.Label, MaxShort),
+				Text: Fit(r.Text, MaxText), Description: Fit(r.Description, MaxDescription),
+				Answers: answers, SinceText: r.SinceText, SinceS: r.SinceS, RemainingS: r.RemainingS,
+			})
 		}
-		if i >= caps.MaxNotifications {
-			snap.NotificationsMore++
-			continue
+		// Retrait : la plus ancienne d'abord.
+		order := make([]int, len(a.Requests))
+		for i := range order {
+			order[i] = i
 		}
-		snap.Notifications = append(snap.Notifications, Notice{
-			ID: n.ID, Seq: n.Seq, Kind: n.Kind, Title: n.Title,
-			Session: Fit(n.Session, MaxName, cs), Project: Fit(projects[n.SessionID], MaxShort, cs),
-			Label: Fit(n.Label, MaxShort, cs), Tool: tools[n.SessionID], Provider: n.Provider,
-			RequestID: n.RequestID, SinceText: n.SinceText, SinceS: n.SinceS, New: fresh,
-		})
+		slices.SortStableFunc(order, func(i, j int) int { return a.Requests[i].Created.Compare(a.Requests[j].Created) })
+		for _, i := range order {
+			plan = append(plan, removal{listRequests, i})
+		}
 	}
-	snap.Sound = string(sound)
-	snap.More = a.More
-	shrink(&snap)
-	return snap
+
+	if on[SectionNotifications] {
+		var sound core.NoticeKind
+		for _, n := range a.Notices {
+			fresh := started && n.Seq > seen
+			if fresh && s.Sounds && (sound == "" || n.Kind.Rank() < sound.Rank()) {
+				sound = n.Kind
+			}
+			snap.Notifications = append(snap.Notifications, Notice{
+				ID: n.ID, Seq: n.Seq, Kind: n.Kind, Title: n.Title,
+				Session: detail(n.Session, MaxName), Project: detail(projects[n.SessionID], MaxShort),
+				Label: Fit(n.Label, MaxShort), Tool: tools[n.SessionID], Provider: n.Provider,
+				RequestID: n.RequestID, SinceText: n.SinceText, SinceS: n.SinceS, New: fresh,
+			})
+		}
+		snap.Sound = string(sound)
+		snap.More = a.More
+		// Retrait : la moins prioritaire d'abord ; la première reste.
+		for i := len(a.Notices) - 1; i >= 1; i-- {
+			plan = append(plan, removal{listNotices, i})
+		}
+	}
+	return reduce(snap, s.MaxBytes, plan)
 }
 
 // stateRank : ordre des cartes de session.
@@ -294,45 +374,158 @@ func stateRank(s core.State) int {
 	return 3
 }
 
-func quota(v display.QuotaView, cs string) Quota {
+// resting : 1 pour une session au repos (terminée ou en échec), 0 sinon.
+func resting(s core.State) int {
+	if s == core.Done || s == core.Failed {
+		return 1
+	}
+	return 0
+}
+
+func quota(v display.QuotaView) Quota {
 	q := Quota{
-		Provider: v.Provider, Name: Fit(v.Name, MaxShort, cs), Title: Fit(v.Title, MaxShort, cs), Detail: Fit(v.Detail, MaxShort, cs),
-		Windows: []Window{}, Refresh: Fit(v.Refresh, MaxShort, cs), AgeS: v.AgeS, NextInS: v.NextInS, Stale: v.Stale, Test: v.Test,
+		Provider: v.Provider, Name: Fit(v.Name, MaxShort), Title: Fit(v.Title, MaxShort), Detail: Fit(v.Detail, MaxShort),
+		Windows: []Window{}, Refresh: Fit(v.Refresh, MaxShort), AgeS: v.AgeS, NextInS: v.NextInS, Stale: v.Stale, Test: v.Test,
 	}
 	for _, w := range v.Windows {
 		q.Windows = append(q.Windows, Window{
-			Name: w.Name, Caption: Fit(w.Caption, MaxShort, cs), Level: w.Level, Percent: w.Percent, Arc: w.Arc,
-			Value: w.Value, Reset: Fit(w.Reset, MaxShort, cs), ResetInS: w.ResetInS, Count: w.Count,
+			Name: w.Name, Caption: Fit(w.Caption, MaxShort), Level: w.Level, Percent: w.Percent, Arc: w.Arc,
+			Value: w.Value, Reset: Fit(w.Reset, MaxShort), ResetInS: w.ResetInS, Count: w.Count,
 		})
 	}
 	return q
 }
 
-// shrink : tant que l'instantané dépasse MaxLine, retire la dernière
-// session, puis la dernière demande, puis la dernière notification, en les
-// comptant dans les champs …_more. Les quotas et les agents restent.
-func shrink(snap *Snapshot) {
-	for {
-		data, err := Encode(snap)
-		if err == nil && len(data) <= MaxLine {
-			return
-		}
-		switch {
-		case len(snap.Sessions) > 0:
-			snap.Sessions = snap.Sessions[:len(snap.Sessions)-1]
-			snap.SessionsMore++
-		case len(snap.Requests) > 0:
-			snap.Requests = snap.Requests[:len(snap.Requests)-1]
-			snap.RequestsMore++
-		case len(snap.Notifications) > 0:
-			snap.Notifications = snap.Notifications[:len(snap.Notifications)-1]
-			snap.NotificationsMore++
-		default:
-			r := []rune(snap.Message)
-			snap.Message = strings.TrimSpace(string(r[:len(r)/2]))
-			if snap.Message == "" {
-				return
-			}
+// fits : l'instantané encodé, saut de ligne compris, tient dans max octets.
+func fits(snap Snapshot, max int) bool {
+	data, err := encode(snap)
+	return err == nil && len(data) <= max
+}
+
+// reduce : l'instantané ramené à max octets. Retire les éléments du plan
+// dans l'ordre (le moins d'éléments possible, cherché par dichotomie : une
+// centaine de sessions coûte quelques encodages), en les comptant dans les
+// champs …_more. Si tout le plan ne suffit pas, raccourcit les textes de ce
+// qui reste (squeeze).
+func reduce(full Snapshot, max int, plan []removal) Snapshot {
+	if fits(full, max) {
+		return full
+	}
+	best := apply(full, plan, len(plan))
+	if !fits(best, max) {
+		return squeeze(best, max)
+	}
+	lo, hi := 0, len(plan) // lo ne tient pas, hi tient
+	for hi-lo > 1 {
+		mid := (lo + hi) / 2
+		if c := apply(full, plan, mid); fits(c, max) {
+			hi, best = mid, c
+		} else {
+			lo = mid
 		}
 	}
+	return best
+}
+
+// apply : l'instantané complet sans les k premiers éléments du plan.
+func apply(full Snapshot, plan []removal, k int) Snapshot {
+	drop := [3][]bool{make([]bool, len(full.Sessions)), make([]bool, len(full.Requests)), make([]bool, len(full.Notifications))}
+	for _, r := range plan[:k] {
+		drop[r.list][r.index] = true
+	}
+	out := full
+	var n [3]int
+	out.Sessions, n[listSessions] = keep(full.Sessions, drop[listSessions])
+	out.Requests, n[listRequests] = keep(full.Requests, drop[listRequests])
+	out.Notifications, n[listNotices] = keep(full.Notifications, drop[listNotices])
+	out.SessionsMore += n[listSessions]
+	out.RequestsMore += n[listRequests]
+	out.NotificationsMore += n[listNotices]
+	return out
+}
+
+// keep : les éléments non retirés, dans leur ordre, et le nombre de retirés.
+func keep[T any](xs []T, drop []bool) ([]T, int) {
+	out := make([]T, 0, len(xs))
+	for i, x := range xs {
+		if !drop[i] {
+			out = append(out, x)
+		}
+	}
+	return out, len(xs) - len(out)
+}
+
+// squeeze : cas pathologique, ce qui reste toujours (quotas, agents,
+// première notification, message) dépasse max. Les textes sont raccourcis
+// de plus en plus ; si cela ne suffit pas, les derniers quotas et agents
+// partent, puis tout sauf l'en-tête : l'instantané ne dépasse jamais max.
+func squeeze(snap Snapshot, max int) Snapshot {
+	for _, n := range []int{100, 40, 20, 10, 5, 1} {
+		snap = shorten(snap, n)
+		if fits(snap, max) {
+			return snap
+		}
+	}
+	for (len(snap.Quotas) > 0 || len(snap.Agents) > 0) && !fits(snap, max) {
+		if len(snap.Quotas) >= len(snap.Agents) {
+			snap.Quotas = snap.Quotas[:len(snap.Quotas)-1]
+		} else {
+			snap.Agents = snap.Agents[:len(snap.Agents)-1]
+		}
+	}
+	if fits(snap, max) {
+		return snap
+	}
+	return Snapshot{
+		Type: TypeSnapshot, Seq: snap.Seq, Paused: snap.Paused,
+		Quotas: []Quota{}, Agents: []Agent{}, Sessions: []Session{}, Requests: []Request{}, Notifications: []Notice{},
+		SessionsMore: snap.SessionsMore + len(snap.Sessions), RequestsMore: snap.RequestsMore + len(snap.Requests),
+		NotificationsMore: snap.NotificationsMore + len(snap.Notifications),
+	}
+}
+
+// shorten : une copie dont les textes de ce qui reste sont coupés à n
+// caractères (les identifiants jamais : un geste doit pouvoir les renvoyer).
+func shorten(snap Snapshot, n int) Snapshot {
+	fit := func(s *string) { *s = Fit(*s, n) }
+	fit(&snap.Server)
+	fit(&snap.Message)
+	snap.Quotas = slices.Clone(snap.Quotas)
+	for i := range snap.Quotas {
+		q := &snap.Quotas[i]
+		fit(&q.Name)
+		fit(&q.Title)
+		fit(&q.Detail)
+		fit(&q.Refresh)
+		q.Windows = slices.Clone(q.Windows)
+		for j := range q.Windows {
+			w := &q.Windows[j]
+			fit(&w.Caption)
+			fit(&w.Value)
+			fit(&w.Reset)
+			fit(&w.Count)
+		}
+	}
+	snap.Agents = slices.Clone(snap.Agents)
+	for i := range snap.Agents {
+		fit(&snap.Agents[i].Name)
+	}
+	snap.Requests = slices.Clone(snap.Requests)
+	for i := range snap.Requests {
+		r := &snap.Requests[i]
+		fit(&r.Text)
+		fit(&r.Description)
+		fit(&r.Session)
+		fit(&r.Label)
+	}
+	snap.Notifications = slices.Clone(snap.Notifications)
+	for i := range snap.Notifications {
+		x := &snap.Notifications[i]
+		fit(&x.Title)
+		fit(&x.Session)
+		fit(&x.Project)
+		fit(&x.Label)
+		fit(&x.SinceText)
+	}
+	return snap
 }

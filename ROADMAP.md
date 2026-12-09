@@ -122,7 +122,7 @@ Code jetable ; chaque essai laisse une note de constats dans `docs/essais/`.
 ## 4 · Liaison afficheurs
 
 - [ ] **Transport USB série** : détection (VID/PID réglables, 303A par défaut, celui du CrowPanel relevé à l'essai), ports exclus dans la config, rien écrit avant un `hello` reconnu, rebranchement, un afficheur à la fois, carte figée, libération du port (F44, F41).
-- [ ] **Échange** : `hello` (modèle, firmware, capacités), instantané adapté aux capacités, réception `decision` / `dismiss`, écart de version de firmware signalé (F45, F41).
+- [ ] **Échange** : `hello` (identifiant, modèle, firmware, rubriques, taille maximale), instantané limité aux rubriques de la fiche de l'écran et à sa taille maximale (protocole revu en S19), réception `decision` / `dismiss`, écart de version de firmware signalé (F45, F41).
 - [ ] **`displays/common/`** (C++, testé sur Mac) : lecture du protocole, état, comptes à rebours, perte de liaison 30 s.
 - [ ] **Outils de dev** : rejouer un scénario vers un afficheur, simulateur derrière un pty (F48).
 - [ ] Doc : mise à jour de `protocol/README.md` et `docs/serveur.md`.

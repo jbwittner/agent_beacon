@@ -831,7 +831,7 @@ func TestDismissAPI(t *testing.T) {
 }
 
 // L'onglet Afficheurs et /api/instantane montrent l'instantané du protocole
-// que recevrait chaque écran connu.
+// qu'un écran recevrait avec une fiche fictive « tout coché, 16 Kio ».
 func TestDisplaysTab(t *testing.T) {
 	s, src, _ := setup(t)
 	sink := src.Sink()
@@ -839,36 +839,31 @@ func TestDisplaysTab(t *testing.T) {
 	sink.Request(core.Request{ID: "r1", SessionID: "s1", Kind: core.Permission, Text: "ls <x>"})
 
 	body := get(t, s, "GET", "127.0.0.1:7342", "/afficheurs").Body.String()
-	for _, want := range []string{`data-page="afficheurs"`, "Écran rond", "CrowPanel", "round-s3", "crowpanel-p4", "ne répond pas aux permissions", `&#34;type&#34;: &#34;snapshot&#34;`, "ls &lt;x&gt;"} {
+	for _, want := range []string{`data-page="afficheurs"`, "Fiche fictive", "session_details", "répond aux permissions", "16 384 octets", `&#34;type&#34;: &#34;snapshot&#34;`, "ls &lt;x&gt;"} {
 		if !strings.Contains(body, want) {
 			t.Errorf("onglet Afficheurs sans %q", want)
 		}
 	}
-	if body := get(t, s, "GET", "127.0.0.1:7342", "/etat").Body.String(); !strings.Contains(body, "Écran rond") {
+	if body := get(t, s, "GET", "127.0.0.1:7342", "/etat").Body.String(); !strings.Contains(body, "Fiche fictive") {
 		t.Error("/etat sans l'onglet Afficheurs")
 	}
 
-	w := get(t, s, "GET", "127.0.0.1:7342", "/api/instantane?modele=round-s3")
-	var round struct {
+	w := get(t, s, "GET", "127.0.0.1:7342", "/api/instantane")
+	var snap struct {
 		Type          string `json:"type"`
 		Sessions      []any  `json:"sessions"`
-		SessionsMore  int    `json:"sessions_more"`
 		Notifications []struct {
 			Session string `json:"session"`
 		} `json:"notifications"`
 	}
-	if err := json.Unmarshal(w.Body.Bytes(), &round); err != nil || w.Code != http.StatusOK {
-		t.Fatalf("rond : %d %v %s", w.Code, err, w.Body)
+	if err := json.Unmarshal(w.Body.Bytes(), &snap); err != nil || w.Code != http.StatusOK {
+		t.Fatalf("instantané : %d %v %s", w.Code, err, w.Body)
 	}
-	if round.Type != "snapshot" || len(round.Sessions) != 0 || round.SessionsMore != 1 || len(round.Notifications) != 1 || round.Notifications[0].Session != "beacon · Menu ?" {
-		t.Errorf("rond : %+v", round)
+	if snap.Type != "snapshot" || len(snap.Sessions) != 1 || len(snap.Notifications) != 1 || snap.Notifications[0].Session != "beacon · Menu 🍔" {
+		t.Errorf("instantané : %+v", snap)
 	}
-	w = get(t, s, "GET", "127.0.0.1:7342", "/api/instantane?modele=crowpanel-p4")
 	if !strings.Contains(w.Body.String(), `"answers":["allow_once","deny"]`) || !strings.Contains(w.Body.String(), "ls <x>") {
-		t.Errorf("CrowPanel : %s", w.Body)
-	}
-	if w := get(t, s, "GET", "127.0.0.1:7342", "/api/instantane?modele=grille-pain"); w.Code != http.StatusNotFound {
-		t.Errorf("modèle inconnu : %d", w.Code)
+		t.Errorf("instantané sans réponses ni commande : %s", w.Body)
 	}
 }
 
@@ -917,7 +912,7 @@ func TestPageTokenOnlyInPage(t *testing.T) {
 	if strings.Contains(page, "jeton-des-hooks") {
 		t.Error("jeton d'acces.json dans la page")
 	}
-	for _, path := range []string{"/etat", "/api/etat", "/api/instantane?modele=crowpanel-p4", "/static/page.js"} {
+	for _, path := range []string{"/etat", "/api/etat", "/api/instantane", "/static/page.js"} {
 		if body := get(t, s, "GET", "127.0.0.1:7342", path).Body.String(); strings.Contains(body, pageToken) {
 			t.Errorf("%s porte le jeton de la page", path)
 		}

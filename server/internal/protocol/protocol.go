@@ -1,8 +1,9 @@
 // Package protocol est le protocole entre le serveur et les afficheurs
-// matériels (écran rond, CrowPanel) : les messages, leurs limites, leur
-// lecture tolérante, et la construction de l'instantané qu'un afficheur
-// reçoit selon ses capacités. La spécification, avec ses exemples qui servent
-// de tests des deux côtés, est protocol/README.md à la racine du dépôt.
+// matériels (écran rond, CrowPanel, tout autre) : les messages, leurs
+// limites, leur lecture tolérante, et la construction de l'instantané qu'un
+// afficheur reçoit selon les rubriques de sa fiche et la taille qu'il
+// accepte. La spécification, avec ses exemples qui servent de tests des deux
+// côtés, est protocol/README.md à la racine du dépôt.
 //
 // Un message = un objet JSON avec un champ "type". La liaison (USB série en
 // v1 : une ligne par message) est une couche à part, qui n'est pas ici.
@@ -13,6 +14,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"slices"
 	"time"
 	"unicode"
 
@@ -25,9 +27,6 @@ const Version = 1
 
 // Limites de la liaison.
 const (
-	// MaxLine : taille maximale d'un message du serveur, en octets UTF-8,
-	// saut de ligne compris. L'instantané est réduit pour y tenir.
-	MaxLine = 16 << 10
 	// MaxInLine : taille maximale d'un message d'un afficheur ; au-delà, le
 	// serveur l'ignore.
 	MaxInLine = 1 << 10
@@ -38,6 +37,16 @@ const (
 	// considère la liaison perdue (l'afficheur montre « Déconnecté » et
 	// oublie tout).
 	LinkTimeout = 30 * time.Second
+)
+
+// Taille maximale d'un message du serveur, en octets UTF-8, saut de ligne
+// compris, annoncée par l'afficheur dans Hello (max_bytes) : ramenée entre
+// MinMaxBytes et MaxMaxBytes ; absente, DefaultMaxBytes. L'instantané est
+// réduit pour y tenir.
+const (
+	DefaultMaxBytes = 16 << 10
+	MinMaxBytes     = 4 << 10
+	MaxMaxBytes     = 256 << 10
 )
 
 // Types des messages.
@@ -51,73 +60,111 @@ const (
 	TypeError    = "error"    // serveur → afficheur, poignée de main refusée
 )
 
-// Jeux de caractères qu'un afficheur sait dessiner.
+// Section : une rubrique de l'instantané. Un écran annonce dans Hello celles
+// que son firmware sait afficher ; sa fiche dit celles qu'on lui envoie.
+// Ajouter une rubrique est du code serveur ; ajouter un écran n'en demande
+// pas.
+type Section string
+
+// Rubriques du catalogue.
 const (
-	CharsetUTF8   = "utf-8"   // tout est envoyé tel quel
-	CharsetLatin1 = "latin-1" // hors ASCII et Latin-1 → « ? »
+	SectionQuotas        Section = "quotas"        // quotas
+	SectionAgents        Section = "agents"        // agents (pastilles)
+	SectionNotifications Section = "notifications" // notifications, notifications_more, more, sound
+	SectionRequests      Section = "requests"      // requests, requests_more
+	SectionSessions      Section = "sessions"      // sessions, sessions_more, sans détails
+	// SectionSessionDetails ajoute aux sessions projet, titre, nom, modèle,
+	// branche et contexte, et aux demandes et notifications la session et le
+	// projet. Interrupteur du serveur seulement : jamais lu dans un Hello,
+	// proposé dès que l'écran annonce sessions, requests ou notifications.
+	SectionSessionDetails Section = "session_details"
 )
 
-// Capabilities : ce qu'un afficheur sait montrer, annoncé dans Hello.
-// L'instantané est coupé à ces nombres ; le reste est compté dans les
-// champs …_more.
-type Capabilities struct {
-	CanReply         bool   `json:"can_reply"`         // boutons Autoriser / Refuser
-	MaxSessions      int    `json:"max_sessions"`      // cartes de session ; 0 : aucune
-	MaxRequests      int    `json:"max_requests"`      // demandes en attente ; 0 : aucune
-	MaxNotifications int    `json:"max_notifications"` // notifications ; 0 : aucune
-	Sounds           bool   `json:"sounds"`            // l'instantané porte la sorte à faire sonner
-	Charset          string `json:"charset"`           // CharsetUTF8 ou CharsetLatin1
-}
+// Catalog : toutes les rubriques, dans l'ordre de la page.
+var Catalog = []Section{SectionQuotas, SectionAgents, SectionNotifications, SectionRequests, SectionSessions, SectionSessionDetails}
 
-// Limite haute de chaque nombre de Capabilities : un afficheur qui annonce
-// plus est ramené à ces valeurs (l'instantané doit tenir dans MaxLine).
-const (
-	CapSessions      = 12
-	CapRequests      = 8
-	CapNotifications = 8
-)
-
-func (c Capabilities) validate() error {
-	switch {
-	case c.MaxSessions < 0, c.MaxRequests < 0, c.MaxNotifications < 0:
-		return errors.New("capacité négative")
-	case c.Charset != CharsetUTF8 && c.Charset != CharsetLatin1:
-		return fmt.Errorf("jeu de caractères inconnu : %q", c.Charset)
-	}
-	return nil
-}
-
-// clamp : les nombres ramenés aux limites hautes.
-func (c Capabilities) clamp() Capabilities {
-	c.MaxSessions = min(c.MaxSessions, CapSessions)
-	c.MaxRequests = min(c.MaxRequests, CapRequests)
-	c.MaxNotifications = min(c.MaxNotifications, CapNotifications)
-	return c
-}
-
-// Modèles d'afficheurs connus.
+// Modèles d'afficheurs connus (des exemples ; tout autre nom est accepté).
 const (
 	ModelRound     = "round-s3"     // Waveshare ESP32-S3-Touch-LCD-2.1, 480×480
 	ModelCrowPanel = "crowpanel-p4" // Elecrow CrowPanel Advanced 10.1" ESP32-P4, 1024×600
 )
 
-// Profiles : capacités attendues de chaque modèle connu, celles de leurs
-// exemples de Hello ; la page de suivi s'en sert pour montrer l'instantané
-// que chacun recevrait. Un afficheur branché annonce les siennes, qui
-// priment.
-var Profiles = map[string]Capabilities{
-	ModelRound:     {CanReply: false, MaxSessions: 0, MaxRequests: 0, MaxNotifications: 4, Sounds: true, Charset: CharsetLatin1},
-	ModelCrowPanel: {CanReply: true, MaxSessions: 8, MaxRequests: 4, MaxNotifications: 4, Sounds: true, Charset: CharsetUTF8},
-}
+// MaxID : longueur maximale de l'identifiant d'un afficheur.
+const MaxID = 64
 
 // Hello : premier message d'un afficheur. Rien n'est envoyé à un port
 // avant un Hello reconnu.
 type Hello struct {
-	Type         string       `json:"type"`
-	Protocol     int          `json:"protocol"`
-	Model        string       `json:"model"`    // ModelRound, ModelCrowPanel, ou autre
-	Firmware     string       `json:"firmware"` // version du firmware, « 1.2.0 »
-	Capabilities Capabilities `json:"capabilities"`
+	Type     string `json:"type"`
+	Protocol int    `json:"protocol"`
+	// ID : identifiant unique de l'unité (« rond-3c84a1f0 »), 1 à MaxID
+	// caractères parmi [A-Za-z0-9._-] ; clé de sa fiche.
+	ID       string `json:"id"`
+	Model    string `json:"model"`     // ModelRound, ModelCrowPanel, ou autre
+	Firmware string `json:"firmware"`  // version du firmware, « 1.2.0 »
+	CanReply bool   `json:"can_reply"` // boutons Autoriser / Refuser
+	Sounds   bool   `json:"sounds"`    // l'instantané porte la sorte à faire sonner
+	// Sections : rubriques que le firmware sait afficher. Decode retire les
+	// inconnues, les doubles et session_details.
+	Sections []Section `json:"sections"`
+	// MaxBytes : taille maximale d'un message du serveur que l'écran
+	// accepte ; Decode la ramène (voir Limit).
+	MaxBytes int `json:"max_bytes"`
+}
+
+// Limit : MaxBytes ramenée entre MinMaxBytes et MaxMaxBytes ;
+// DefaultMaxBytes si absente.
+func (h Hello) Limit() int { return limit(h.MaxBytes) }
+
+func limit(n int) int {
+	if n == 0 {
+		return DefaultMaxBytes
+	}
+	return min(max(n, MinMaxBytes), MaxMaxBytes)
+}
+
+// validID : 1 à MaxID caractères parmi [A-Za-z0-9._-].
+func validID(id string) bool {
+	if id == "" || len(id) > MaxID {
+		return false
+	}
+	for _, r := range id {
+		switch {
+		case r >= 'a' && r <= 'z', r >= 'A' && r <= 'Z', r >= '0' && r <= '9', r == '.', r == '_', r == '-':
+		default:
+			return false
+		}
+	}
+	return true
+}
+
+// announced : les rubriques d'un Hello que le firmware peut annoncer
+// (connues, hors session_details), sans doubles, dans l'ordre annoncé.
+func announced(secs []Section) []Section {
+	out := []Section{}
+	for _, s := range secs {
+		if s != SectionSessionDetails && slices.Contains(Catalog, s) && !slices.Contains(out, s) {
+			out = append(out, s)
+		}
+	}
+	return out
+}
+
+// Offered : les rubriques qu'une fiche peut cocher pour cet écran, dans
+// l'ordre du catalogue : celles qu'il annonce et que le serveur connaît,
+// plus session_details s'il annonce sessions, requests ou notifications.
+func Offered(h Hello) []Section {
+	ann := announced(h.Sections)
+	out := []Section{}
+	for _, s := range Catalog {
+		if slices.Contains(ann, s) {
+			out = append(out, s)
+		}
+	}
+	if slices.Contains(ann, SectionSessions) || slices.Contains(ann, SectionRequests) || slices.Contains(ann, SectionNotifications) {
+		out = append(out, SectionSessionDetails)
+	}
+	return out
 }
 
 // Decision : réponse à une permission, depuis un afficheur qui sait
@@ -198,10 +245,11 @@ func Decode(line []byte) (any, error) {
 			return nil, fmt.Errorf("%w : modèle absent", ErrInvalid)
 		case m.Firmware == "":
 			return nil, fmt.Errorf("%w : version du firmware absente", ErrInvalid)
+		case !validID(m.ID):
+			return nil, fmt.Errorf("%w : identifiant %q (1 à %d caractères parmi A-Z a-z 0-9 . _ -)", ErrInvalid, m.ID, MaxID)
 		}
-		if err := m.Capabilities.validate(); err != nil {
-			return nil, fmt.Errorf("%w : %v", ErrInvalid, err)
-		}
+		m.Sections = announced(m.Sections)
+		m.MaxBytes = m.Limit()
 		return m, nil
 	case TypeDecision:
 		var m Decision
@@ -234,17 +282,25 @@ func Decode(line []byte) (any, error) {
 
 // Encode : un message du serveur en une ligne JSON terminée par un saut de
 // ligne, sans échappement HTML (les afficheurs lisent « < » tel quel).
-// Plus long que MaxLine : ErrTooLong (Build garantit que l'instantané
-// tient).
+// Plus long que MaxMaxBytes : ErrTooLong (Stream garantit que l'instantané
+// tient dans la taille annoncée par l'afficheur).
 func Encode(m any) ([]byte, error) {
+	data, err := encode(m)
+	if err != nil {
+		return nil, err
+	}
+	if len(data) > MaxMaxBytes {
+		return nil, ErrTooLong
+	}
+	return data, nil
+}
+
+func encode(m any) ([]byte, error) {
 	var buf bytes.Buffer
 	enc := json.NewEncoder(&buf)
 	enc.SetEscapeHTML(false)
 	if err := enc.Encode(m); err != nil {
 		return nil, err
-	}
-	if buf.Len() > MaxLine {
-		return nil, ErrTooLong
 	}
 	return buf.Bytes(), nil
 }
@@ -265,7 +321,7 @@ func ResultText(err error) string {
 	if err == nil {
 		return ""
 	}
-	r := []rune(Fit(err.Error(), MaxMessage, CharsetUTF8))
+	r := []rune(Fit(err.Error(), MaxMessage))
 	if len(r) > 0 {
 		r[0] = unicode.ToUpper(r[0])
 	}

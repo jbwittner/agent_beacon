@@ -1,14 +1,11 @@
 {
   "type": "hello",
   "protocol": 1,
+  "id": "crowpanel-9f2e04b7",
   "model": "crowpanel-p4",
   "firmware": "1.0.0",
-  "capabilities": {
-    "can_reply": true,
-    "max_sessions": 8,
-    "max_requests": 4,
-    "max_notifications": 4,
-    "sounds": true,
-    "charset": "utf-8"
-  }
+  "can_reply": true,
+  "sounds": true,
+  "sections": ["quotas", "agents", "notifications", "requests", "sessions"],
+  "max_bytes": 65536
 }

@@ -49,8 +49,8 @@ type view struct {
 	More      string
 	Dismissed []noticeView
 	Agents    []agentView // pastille d'agents par fournisseur
-	// Displays : l'instantané que recevrait chaque écran connu (onglet
-	// Afficheurs).
+	// Displays : l'instantané que recevrait un écran avec une fiche fictive
+	// « tout coché, 16 Kio » (onglet Afficheurs).
 	Displays []displayView
 	// Ports : ports série USB relevés (afficheurs branchés) ; Plugged : ce
 	// qu'il en est, une phrase avec sa raison.
@@ -145,13 +145,13 @@ type noticeView struct {
 	Since when // apparition
 }
 
-// displayView : un écran connu et l'instantané du protocole qu'il recevrait.
+// displayView : une fiche d'écran et l'instantané du protocole qu'il
+// recevrait.
 type displayView struct {
-	Model   string
-	Name    string // « Écran rond »
-	Caps    string // capacités, en clair
-	Summary string // ce que porte l'instantané
-	JSON    string // l'instantané, indenté
+	Name     string // « Fiche fictive »
+	Settings string // réglages de la fiche, en clair
+	Summary  string // ce que porte l'instantané
+	JSON     string // l'instantané, indenté
 }
 
 // agentView : agents actifs d'un fournisseur et le texte de sa pastille.
@@ -392,12 +392,6 @@ func span(d time.Duration) string {
 	return fmt.Sprintf("%d min", int(d.Round(time.Minute)/time.Minute))
 }
 
-// displayModels : écrans connus, dans l'ordre de l'onglet Afficheurs.
-var displayModels = []struct{ model, name string }{
-	{protocol.ModelRound, "Écran rond"},
-	{protocol.ModelCrowPanel, "CrowPanel 10.1\""},
-}
-
 // protocolInput : ce que le serveur sait, pour un instantané du protocole.
 // Quotas : ceux du cœur (mesures des planificateurs, données de test avec -demo) ;
 // un fournisseur sans mesure est montré « en attente ».
@@ -405,42 +399,50 @@ func (s *Server) protocolInput(snap core.Snapshot, now time.Time) protocol.Input
 	return protocol.Input{Core: snap, Quotas: snap.Quotas, Server: s.Version, Now: now}
 }
 
+// displays : l'aperçu de l'onglet Afficheurs, pour une fiche fictive où tout
+// le catalogue est coché (protocol.AllSettings). Les fiches réelles viendront
+// avec la liaison USB.
 func (s *Server) displays(snap core.Snapshot, now time.Time) []displayView {
-	in := s.protocolInput(snap, now)
-	var out []displayView
-	for _, d := range displayModels {
-		caps := protocol.Profiles[d.model]
-		p := protocol.Preview(in, caps)
-		var buf bytes.Buffer
-		enc := json.NewEncoder(&buf)
-		enc.SetEscapeHTML(false) // comme sur la liaison ; html/template échappe à l'affichage
-		enc.SetIndent("", "  ")
-		if err := enc.Encode(p); err != nil {
-			continue
-		}
-		raw, _ := protocol.Encode(p)
-		out = append(out, displayView{
-			Model: d.model, Name: d.name, Caps: capsText(caps), JSON: buf.String(),
-			Summary: fmt.Sprintf("Instantané : %d sessions (+%d), %d demandes (+%d), %d notifications (+%d), %s octets sur %s au plus.",
-				len(p.Sessions), p.SessionsMore, len(p.Requests), p.RequestsMore, len(p.Notifications), p.NotificationsMore,
-				display.Thousands(len(raw)), display.Thousands(protocol.MaxLine)),
-		})
+	settings := protocol.AllSettings()
+	p := protocol.Preview(s.protocolInput(snap, now), settings)
+	var buf bytes.Buffer
+	enc := json.NewEncoder(&buf)
+	enc.SetEscapeHTML(false) // comme sur la liaison ; html/template échappe à l'affichage
+	enc.SetIndent("", "  ")
+	if err := enc.Encode(p); err != nil {
+		return nil
 	}
-	return out
+	raw, _ := protocol.Encode(p)
+	return []displayView{{
+		Name: "Fiche fictive « tout coché, 16 Kio »", Settings: settingsText(settings), JSON: buf.String(),
+		Summary: fmt.Sprintf("Instantané : %d sessions (+%d), %d demandes (+%d), %d notifications (+%d), %s octets sur %s au plus.",
+			len(p.Sessions), p.SessionsMore, len(p.Requests), p.RequestsMore, len(p.Notifications), p.NotificationsMore,
+			display.Thousands(len(raw)), display.Thousands(settings.MaxBytes)),
+	}}
 }
 
-// capsText : « répond aux permissions · 8 sessions · 4 demandes · 4
-// notifications · sons · utf-8 ».
-func capsText(c protocol.Capabilities) string {
-	reply := "ne répond pas aux permissions"
-	if c.CanReply {
-		reply = "répond aux permissions"
+// settingsText : « rubriques quotas, agents, … · répond aux permissions ·
+// sons · 16 384 octets au plus ».
+func settingsText(st protocol.Settings) string {
+	var secs []string
+	for _, sec := range protocol.Catalog {
+		if st.Sections[sec] {
+			secs = append(secs, string(sec))
+		}
 	}
-	parts := []string{reply, fmt.Sprintf("%d sessions", c.MaxSessions), fmt.Sprintf("%d demandes", c.MaxRequests), fmt.Sprintf("%d notifications", c.MaxNotifications)}
-	if c.Sounds {
+	parts := []string{"rubriques " + strings.Join(secs, ", ")}
+	if len(secs) == 0 {
+		parts[0] = "aucune rubrique"
+	}
+	if st.CanReply {
+		parts = append(parts, "répond aux permissions")
+	} else {
+		parts = append(parts, "ne répond pas aux permissions")
+	}
+	if st.Sounds {
 		parts = append(parts, "sons")
 	}
-	return strings.Join(append(parts, c.Charset), " · ")
+	return strings.Join(append(parts, display.Thousands(st.MaxBytes)+" octets au plus"), " · ")
 }
 
 // fieldID : un id HTML sûr et stable pour le champ prefix de l'objet id

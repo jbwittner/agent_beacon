@@ -231,7 +231,7 @@ func TestQuotaAlert(t *testing.T) {
 		}
 	}
 	// L'instantané des afficheurs porte les mêmes quotas.
-	if body := get(t, s, "GET", "127.0.0.1:7342", "/api/instantane?modele=round-s3").Body.String(); !strings.Contains(body, `"percent":96`) {
+	if body := get(t, s, "GET", "127.0.0.1:7342", "/api/instantane").Body.String(); !strings.Contains(body, `"percent":96`) {
 		t.Errorf("instantané sans le quota : %s", body)
 	}
 }

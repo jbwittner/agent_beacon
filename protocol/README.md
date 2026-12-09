@@ -4,11 +4,13 @@ Ce document suffit pour écrire un afficheur sans lire le code du serveur. Les e
 
 Principe : **le serveur décide, l'afficheur dessine**. Le serveur envoie un instantané complet de ce qu'il faut montrer, conclusions comprises (niveaux, textes français déjà formatés, durées, ordre) ; l'afficheur ne recopie aucune règle, ne garde aucun historique, et ne renvoie que deux gestes : une décision et un acquittement.
 
+Le serveur ne coupe pas selon le modèle : **chaque écran a sa fiche** côté serveur, créée à son premier `hello`, où l'on choisit les **rubriques** à lui envoyer. Le serveur les envoie **entières, triées par priorité**, sans dépasser la **taille maximale** que l'écran annonce ; l'écran affiche ce qu'il peut et tronque les textes à sa police. Un nouvel écran ne demande aucun code serveur : il se présente, sa fiche apparaît.
+
 ## Liaison
 
 - Un message = un objet JSON avec un champ `"type"`, sur **une ligne** terminée par `\n` (USB série en v1 ; un transport Wi-Fi ou BLE gardera les mêmes messages).
-- Texte en UTF-8. Le serveur n'échappe pas `<`, `>` ni `&`.
-- Taille maximale : **16 Kio** par message du serveur (saut de ligne compris), **1 Kio** par message d'un afficheur. Le serveur réduit l'instantané pour qu'il tienne (voir [Limites](#limites)) ; il ignore un message d'afficheur plus long.
+- Texte en **UTF-8 complet** (émojis compris). Le serveur n'échappe pas `<`, `>` ni `&`. Le firmware remplace lui-même ce que sa police ne sait pas dessiner.
+- Taille maximale d'un message du serveur : celle que l'afficheur annonce (`max_bytes`, saut de ligne compris, voir [Réduction](#réduction-à-la-taille-maximale)) ; **1 Kio** par message d'un afficheur, au-delà le serveur l'ignore.
 - **Lecture tolérante** des deux côtés : un champ inconnu est ignoré (un firmware ou un serveur plus récent peut en ajouter sans changer de version) ; un message de type inconnu est ignoré sans couper la liaison. Un champ obligatoire absent ou faux rend le message invalide : il est ignoré.
 - Pas de rétrocompatibilité avec le protocole v5 de l'ancien système (`v1.4.0`).
 
@@ -19,12 +21,15 @@ sequenceDiagram
     participant A as Afficheur
     participant S as Serveur
     Note over A,S: le serveur n'écrit rien sur un port avant un hello reconnu
-    A->>S: hello (modèle, firmware, protocole, capacités)
+    loop toutes les 2 s, tant que le serveur ne répond pas
+        A->>S: hello (id, modèle, firmware, rubriques, taille maximale)
+    end
     alt protocole différent
         S->>A: error (texte à afficher)
         Note over S: plus rien sur ce port
     else accepté
-        S->>A: snapshot (seq 1, rien ne sonne)
+        Note over S: fiche de l'écran créée au premier hello de cet id
+        S->>A: snapshot (seq 1, rubriques de la fiche, rien ne sonne)
         loop à chaque changement, et toutes les 10 s
             S->>A: snapshot (seq n+1)
         end
@@ -49,36 +54,35 @@ sequenceDiagram
 
 ### `hello`
 
-Premier message, à chaque connexion. Exemples : [`examples/hello-round-s3.json`](examples/hello-round-s3.json), [`examples/hello-crowpanel-p4.json`](examples/hello-crowpanel-p4.json).
+Premier message, à chaque connexion, répété toutes les 2 s tant que le serveur ne s'est pas manifesté (le serveur ne lit qu'à ce moment-là, il n'écrit rien avant). Exemples : [`examples/hello-round-s3.json`](examples/hello-round-s3.json) (rond : quotas, agents, notifications, sans boutons), [`examples/hello-crowpanel-p4.json`](examples/hello-crowpanel-p4.json) (CrowPanel : tout, avec boutons, 64 Kio).
 
 | Champ | Type | Sens |
 | --- | --- | --- |
 | `protocol` | entier | version du protocole, `1` ; autre valeur : le serveur répond `error` |
-| `model` | texte | `round-s3`, `crowpanel-p4`, ou le nom d'un autre écran |
-| `firmware` | texte | version du firmware (« 1.2.0 ») ; le serveur signale un écart avec celle qu'il attend |
-| `capabilities.can_reply` | booléen | l'écran a des boutons Autoriser / Refuser |
-| `capabilities.max_sessions` | entier ≥ 0 | cartes de session montrées (au plus 12) |
-| `capabilities.max_requests` | entier ≥ 0 | demandes en attente montrées (au plus 8) |
-| `capabilities.max_notifications` | entier ≥ 0 | notifications envoyées (au plus 8) |
-| `capabilities.sounds` | booléen | l'écran sonne : le serveur dit quand (`sound`) |
-| `capabilities.charset` | texte | `utf-8`, ou `latin-1` : le serveur remplace alors tout caractère hors ASCII et Latin-1 par `?` |
+| `id` | texte, 1 à 64 caractères parmi `A-Z a-z 0-9 . _ -` | identifiant **unique** de l'unité, stable d'un démarrage à l'autre (ex. `rond-3c84a1f0`, tiré de l'adresse MAC de l'ESP32) ; clé de sa fiche côté serveur |
+| `model` | texte | `round-s3`, `crowpanel-p4`, ou le nom de tout autre écran |
+| `firmware` | texte | version du firmware (« 1.2.0 »), montrée dans la page de suivi |
+| `can_reply` | booléen | l'écran a des boutons Autoriser / Refuser |
+| `sounds` | booléen | l'écran sonne : le serveur dit quand (`sound`) |
+| `sections` | liste de textes | rubriques que le firmware **sait** afficher, parmi le [catalogue](#rubriques) ; une rubrique inconnue est ignorée, `session_details` aussi (c'est un réglage du serveur) |
+| `max_bytes` | entier | taille maximale d'un message du serveur que l'écran accepte, saut de ligne compris ; ramenée entre **4 096** et **262 144** ; absente : **16 384** |
 
-Une capacité au-delà de sa limite haute est ramenée à celle-ci. Capacités de référence des deux écrans : celles des exemples (le rond ne montre que les notifications, sans répondre ; le CrowPanel montre tout et répond).
+`protocol`, `id`, `model` et `firmware` sont obligatoires : sans eux, ou avec un `id` mal formé, le `hello` est ignoré comme tout message invalide.
 
 ### `decision`
 
-Réponse à une permission, seulement si `can_reply` et si la demande en propose (`answers` non vide). Exemples : [`examples/decision-allow.json`](examples/decision-allow.json), [`examples/decision-deny.json`](examples/decision-deny.json).
+Réponse à une permission. Exemples : [`examples/decision-allow.json`](examples/decision-allow.json), [`examples/decision-deny.json`](examples/decision-deny.json).
 
 | Champ | Type | Sens |
 | --- | --- | --- |
 | `request_id` | texte | `id` de la demande, tel que reçu |
 | `answer` | texte | `allow_once` ou `deny` ; « toujours autoriser » n'existe pas |
 
-Pas de message joint au refus : un afficheur n'a pas de clavier (la page de suivi, elle, en propose un). La première décision gagne, d'où qu'elle vienne (afficheur, page, outil lui-même).
+Le serveur n'accepte une décision **que** si l'écran a annoncé `can_reply`, que la rubrique `requests` lui est envoyée, et que la demande figurait dans le **dernier instantané envoyé à cet écran** avec cette réponse dans `answers` ; sinon `result` refusé, rien n'est décidé. Pas de message joint au refus : un afficheur n'a pas de clavier (la page de suivi, elle, en propose un). La première décision gagne, d'où qu'elle vienne (afficheur, page, outil lui-même) ; en pause, aucune n'est acceptée.
 
 ### `dismiss`
 
-Acquitte une notification (appui sur le rond, bouton du CrowPanel). Exemple : [`examples/dismiss.json`](examples/dismiss.json).
+Acquitte une notification (appui sur le rond, bouton du CrowPanel), seulement une notification du dernier instantané envoyé à cet écran. Exemple : [`examples/dismiss.json`](examples/dismiss.json).
 
 | Champ | Type | Sens |
 | --- | --- | --- |
@@ -90,11 +94,26 @@ Une fin (terminé, échec) acquittée disparaît. Une permission ou une question
 
 Battement, sans autre champ. Exemple : [`examples/ping.json`](examples/ping.json).
 
+## Rubriques
+
+Le catalogue est côté serveur : y ajouter une rubrique est du code serveur ; ajouter un écran n'en demande pas. Une rubrique est **envoyée** quand elle est **cochée dans la fiche** de l'écran **et** annoncée dans son `hello`. À la création de la fiche (premier `hello` de cet `id`), tout ce que l'écran annonce est coché, plus `session_details` quand il est proposé.
+
+| Rubrique | Ce qu'elle remplit dans l'instantané |
+| --- | --- |
+| `quotas` | `quotas` |
+| `agents` | `agents` (pastilles) |
+| `notifications` | `notifications`, `notifications_more`, `more`, et `sound` |
+| `requests` | `requests`, `requests_more` |
+| `sessions` | `sessions`, `sessions_more`, sans détails : `id`, `tool`, `label`, `provider`, `state`, `state_label`, `autonomous`, `duration`, `duration_s` |
+| `session_details` | ajoute aux sessions `project`, `title`, `name`, `model`, `branch`, `context`, et aux demandes et notifications `session` et `project` (vides sinon). **Réglage du serveur seulement** : le firmware ne l'annonce pas ; proposé dès que l'écran annonce `sessions`, `requests` ou `notifications` ; on le décoche pour un écran visible par d'autres |
+
+`seq`, `server`, `paused` et `message` sont toujours envoyés. Une rubrique non envoyée garde ses listes vides (`[]`) et ses compteurs à 0.
+
 ## Messages du serveur
 
 ### `snapshot`
 
-Tout ce que l'afficheur doit montrer. Il remplace entièrement le précédent : ce qui n'y est plus a disparu (décidé, retiré ailleurs, acquitté). Exemples, construits par le serveur à partir du même état : [`examples/snapshot-round-s3.json`](examples/snapshot-round-s3.json) (rond : notifications seulement, Latin-1), [`examples/snapshot-crowpanel-p4.json`](examples/snapshot-crowpanel-p4.json) (CrowPanel : tout, avec les réponses), [`examples/snapshot-empty.json`](examples/snapshot-empty.json) (rien en cours, quotas pas encore mesurés).
+Tout ce que l'afficheur doit montrer. Il remplace entièrement le précédent : ce qui n'y est plus a disparu (décidé, retiré ailleurs, acquitté). Exemples, construits par le serveur à partir du même état, pour les fiches neuves des deux exemples de `hello` : [`examples/snapshot-round-s3.json`](examples/snapshot-round-s3.json) (rond : quotas, agents, notifications avec les détails de session, sans réponses), [`examples/snapshot-crowpanel-p4.json`](examples/snapshot-crowpanel-p4.json) (CrowPanel : toutes les rubriques, avec les réponses), [`examples/snapshot-empty.json`](examples/snapshot-empty.json) (rien en cours, quotas pas encore mesurés).
 
 | Champ | Sens |
 | --- | --- |
@@ -102,12 +121,12 @@ Tout ce que l'afficheur doit montrer. Il remplace entièrement le précédent : 
 | `server` | version du serveur |
 | `paused` | pause : aucune décision acceptée (les boutons peuvent se griser) |
 | `message` | texte plein écran du serveur (firmware à mettre à jour…) ; vide : aucun |
-| `sound` | sorte de la notification la plus urgente apparue depuis l'instantané précédent, à faire sonner **une fois** ; vide : rien. Toujours vide sans `sounds`, et au premier instantané d'une liaison |
+| `sound` | sorte de la notification la plus urgente apparue depuis l'instantané précédent, à faire sonner **une fois** ; vide : rien. Toujours vide sans `sounds` ou sans la rubrique `notifications`, et au premier instantané d'une liaison |
 | `quotas` | quotas par fournisseur : `claude`, `copilot`, puis les autres |
 | `agents` | agents actifs par fournisseur (pastille du rond), même ordre |
-| `sessions`, `sessions_more` | cartes de session, et combien n'ont pas été envoyées |
-| `requests`, `requests_more` | demandes en attente, et combien n'ont pas été envoyées |
-| `notifications`, `notifications_more` | file des notifications, acquittées exclues, et combien n'ont pas été envoyées |
+| `sessions`, `sessions_more` | cartes de session, et combien ont été retirées pour tenir dans la taille maximale |
+| `requests`, `requests_more` | demandes en attente, et combien ont été retirées |
+| `notifications`, `notifications_more` | file des notifications, acquittées exclues, et combien ont été retirées |
 | `more` | « +2 » : notifications derrière la première, sur toute la file ; vide s'il n'y en a pas |
 
 Toutes les listes sont présentes, vides au besoin (`[]`, jamais `null`).
@@ -134,11 +153,11 @@ Niveaux (`level`), dans cet ordre de priorité : `absent` (donnée manquante, ja
 | `id`, `tool` | identifiant ; outil (`claude-code`, `opencode`) pour le logo |
 | `label` | « Claude · Desktop », « Claude · Terminal », « opencode » |
 | `provider` | fournisseur du modèle (`claude`, `copilot`) ; vide : aucun |
-| `project`, `title`, `name` | dossier, titre, et « projet · titre » |
-| `model`, `branch` | modèle, branche git |
+| `project`, `title`, `name` | dossier, titre, et « projet · titre » (avec `session_details`) |
+| `model`, `branch` | modèle, branche git (avec `session_details`) |
 | `state`, `state_label` | `running` « Travaille », `waiting` « Attend une réponse », `done` « Au repos », `failed` « En échec » |
 | `autonomous` | personne devant la session (`claude -p`) |
-| `context` | « 84 846 tokens » ; vide : inconnu |
+| `context` | « 84 846 tokens » ; vide : inconnu, ou sans `session_details` |
 | `duration`, `duration_s` | depuis le début : « 1 h 05 » ; -1 : inconnue |
 
 **Demande** (`requests[]`), dans l'ordre d'apparition :
@@ -147,9 +166,10 @@ Niveaux (`level`), dans cet ordre de priorité : `absent` (donnée manquante, ja
 | --- | --- |
 | `id`, `session_id` | à renvoyer dans `decision` ; session concernée |
 | `kind`, `title` | `permission` « Autorisation demandée », `question` « Question posée » |
-| `session`, `label` | nom de la session, outil et origine |
+| `session`, `project` | nom et dossier de la session (avec `session_details`) |
+| `label` | outil et origine |
 | `text`, `description` | commande exacte ou question ; ce que l'agent en dit |
-| `answers` | réponses que **cet** afficheur peut envoyer (`allow_once`, `deny`) ; vide : montrer seulement (question, outil qui ne sait pas répondre, écran sans boutons) |
+| `answers` | réponses que **cet** afficheur peut envoyer (`allow_once`, `deny`) ; vide : montrer seulement (question, outil qui ne sait pas répondre, écran sans `can_reply`) |
 | `since_text`, `since_s` | « depuis 3 min » |
 | `remaining_s` | secondes avant que le serveur rende la main à l'outil, sans décision |
 
@@ -160,7 +180,8 @@ Niveaux (`level`), dans cet ordre de priorité : `absent` (donnée manquante, ja
 | `id` | à renvoyer dans `dismiss` |
 | `seq` | numéro croissant, jamais réutilisé |
 | `kind`, `title` | `permission`, `question`, `failed` « Échec », `done` « Terminé » |
-| `session`, `project`, `label`, `tool`, `provider` | de quelle session elle vient ; `provider` dit sur quelle page du rond elle appartient |
+| `session`, `project` | de quelle session elle vient (avec `session_details`) |
+| `label`, `tool`, `provider` | outil et origine ; `provider` dit sur quelle page du rond elle appartient |
 | `request_id` | demande liée ; vide pour une fin |
 | `since_text`, `since_s` | « depuis 3 min » pour ce qui attend, « il y a 5 min » pour une fin |
 | `new` | apparue depuis l'instantané précédent |
@@ -176,27 +197,38 @@ Suite d'une `decision` ou d'un `dismiss`. L'état qui en découle arrive par l'i
 | `for` | `decision` ou `dismiss` |
 | `id` | `request_id` ou `notification_id` du geste |
 | `ok` | le geste a pris effet |
-| `text` | vide si `ok` ; sinon pourquoi, prêt à afficher (« En pause : aucune décision acceptée », « Demande inconnue ou déjà retirée ») |
+| `text` | vide si `ok` ; sinon pourquoi, prêt à afficher (« En pause : aucune décision acceptée », « Cet écran ne peut pas répondre à cette demande ») |
 
 ### `error`
 
 Poignée de main refusée (version du protocole). Le serveur n'envoie plus rien sur ce port ensuite ; l'afficheur montre `text` en plein écran. Exemple : [`examples/error-protocol.json`](examples/error-protocol.json).
 
+## Réduction à la taille maximale
+
+Un instantané encodé ne dépasse **jamais** `max_bytes` (saut de ligne compris). S'il dépasse, le serveur retire, dans cet ordre, en comptant chaque élément retiré dans le champ `…_more` de sa liste :
+
+1. les sessions au repos (`done`, `failed`), la plus ancienne d'abord ;
+2. les sessions actives (`running`, `waiting`), la plus ancienne d'abord ;
+3. les demandes, la plus ancienne d'abord ;
+4. les notifications, la moins prioritaire d'abord.
+
+Les **quotas**, les **agents** et la **première notification** restent toujours, et `more` compte toujours toute la file. Le serveur retire le moins possible : un élément de plus ne tiendrait pas. Si cela ne suffit pas encore (cas pathologique : beaucoup de fournisseurs, textes énormes), il raccourcit les textes de ce qui reste (« … ») ; en dernier recours seulement, les derniers quotas et agents partent.
+
 ## Limites
 
 | | Valeur |
 | --- | --- |
-| Message du serveur | 16 Kio, saut de ligne compris |
+| Message du serveur | `max_bytes` de l'écran, entre 4 096 et 262 144 octets (16 384 s'il ne dit rien), saut de ligne compris |
 | Message d'un afficheur | 1 Kio |
+| `id` | 1 à 64 caractères parmi `A-Z a-z 0-9 . _ -` |
 | Battement | 10 s dans chaque sens |
 | Perte de liaison | 30 s sans message valide |
-| Cartes de session, demandes, notifications | 12, 8, 8 au plus, selon les capacités |
 | Textes, en caractères, « … » compris | nom de session et titre 80 ; projet, libellé, modèle, légendes 40 ; branche 60 ; commande ou question 400 ; description 200 ; message plein écran 200 |
 
-Les caractères de contrôle (sauts de ligne compris) deviennent des espaces. Si un instantané dépasse malgré tout 16 Kio, le serveur retire la dernière session, puis la dernière demande, puis la dernière notification, en les comptant dans les champs `…_more` ; les quotas et les agents restent toujours.
+Ces longueurs sont un garde-fou de taille ; l'écran tronque ensuite à sa police. Les caractères de contrôle (sauts de ligne compris) deviennent des espaces.
 
 ## Côté serveur
 
-`server/internal/protocol` : types des messages (`Hello`, `Decision`, `Dismiss`, `Ping`, `Snapshot`, `Result`, `Error`), `Decode` (lecture tolérante des messages d'afficheur), `Encode`, et `Stream`, qui construit les instantanés successifs d'une liaison selon les capacités annoncées. La page de suivi montre dans son onglet Statut l'instantané que recevrait chacun des deux écrans ; `GET /api/instantane?modele=round-s3` le donne en JSON. La liaison USB elle-même (détection, `hello`, envoi, réception) arrive en S19.
+`server/internal/protocol` : types des messages (`Hello`, `Decision`, `Dismiss`, `Ping`, `Snapshot`, `Result`, `Error`), `Decode` (lecture tolérante des messages d'afficheur ; `id` contrôlé, rubriques filtrées, `max_bytes` ramenée), `Encode`, le catalogue des rubriques (`Catalog`, `Offered` : ce qu'une fiche peut cocher pour un `hello`), et `Stream`, qui construit les instantanés successifs d'une liaison selon ses réglages (`Settings` : rubriques envoyées, taille maximale, réponses, sons) et garde le dernier envoyé (`Last`, pour contrôler les gestes). L'onglet Afficheurs de la page de suivi montre l'instantané que recevrait un écran avec une fiche fictive « tout coché, 16 Kio » (`AllSettings`) ; `GET /api/instantane` le donne en JSON. Les fiches (`afficheurs.json`) et la liaison USB elle-même (détection, `hello`, envoi, réception) arrivent avec la suite de S19.
 
 Réécrire les exemples d'instantanés après un changement voulu : `cd server && go test ./internal/protocol -update`, puis relire le diff (ils sont la spécification).

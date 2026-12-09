@@ -81,9 +81,9 @@
     }
   ],
   "sessions": [],
-  "sessions_more": 4,
+  "sessions_more": 0,
   "requests": [],
-  "requests_more": 2,
+  "requests_more": 0,
   "notifications": [
     {
       "id": "claude-code/toolu_01ABCD",
@@ -105,7 +105,7 @@
       "seq": 1796810380,
       "kind": "question",
       "title": "Question posée",
-      "session": "site-web · Menu burger ? cassé",
+      "session": "site-web · Menu burger 🍔 cassé",
       "project": "site-web",
       "label": "opencode",
       "tool": "opencode",

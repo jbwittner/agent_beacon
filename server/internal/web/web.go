@@ -359,7 +359,7 @@ const (
 	tabActivity = "encours"       // demandes et sessions (/)
 	tabQuotas   = "quotas-detail" // quotas en détail avec leurs graphes (/quotas) ; « quotas » est la section d'En cours
 	tabStatus   = "statut"        // serveur et sources (/statut)
-	tabDisplays = "afficheurs"    // afficheurs branchés et instantané du protocole par écran (/afficheurs)
+	tabDisplays = "afficheurs"    // afficheurs branchés et aperçu de l'instantané du protocole (/afficheurs)
 	tabJournal  = "journal"       // dernières lignes du journal (/journal)
 	tabConfig   = "reglages"      // configuration modifiable (/reglages), sans flux : le formulaire ne bouge pas
 	navEvent    = "onglets"       // barre des onglets avec leurs compteurs, et la pause
@@ -392,16 +392,11 @@ func (s *Server) serveConfig(w http.ResponseWriter, r *http.Request) {
 	s.render(w, r, "page.html", tabConfig)
 }
 
-// serveSnapshot : GET /api/instantane?modele=round-s3, l'instantané du
-// protocole qu'un écran de ce modèle recevrait en se branchant maintenant.
+// serveSnapshot : GET /api/instantane, l'instantané du protocole qu'un écran
+// recevrait en se branchant maintenant avec une fiche fictive « tout coché,
+// 16 Kio ».
 func (s *Server) serveSnapshot(w http.ResponseWriter, r *http.Request) {
-	model := r.URL.Query().Get("modele")
-	caps, ok := protocol.Profiles[model]
-	if !ok {
-		writeJSON(w, http.StatusNotFound, map[string]string{"error": fmt.Sprintf("modèle inconnu %q : %s ou %s", model, protocol.ModelRound, protocol.ModelCrowPanel)})
-		return
-	}
-	data, err := protocol.Encode(protocol.Preview(s.protocolInput(s.Core.Snapshot(), s.now()), caps))
+	data, err := protocol.Encode(protocol.Preview(s.protocolInput(s.Core.Snapshot(), s.now()), protocol.AllSettings()))
 	if err != nil {
 		http.Error(w, "erreur", http.StatusInternalServerError)
 		return
