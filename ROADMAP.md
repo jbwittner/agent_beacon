@@ -5,7 +5,7 @@ Suivi de la refonte décrite dans [la conception](docs/superpowers/specs/2026-12
 Règles pour toutes les étapes :
 
 - **Fonctionnalité terminée = code + tests + doc à jour** dans le même changement.
-- L'ancien système (beacon-host, firmware Arduino du rond) est **supprimé du dépôt au début du socle** : son dernier état est le tag `v1.4.0`, référence pour la parité et pour reprendre le code éprouvé (`git show v1.4.0:host/…`). Plus aucune cohabitation à gérer : jusqu'à l'étape 7, personne ne mesure les quotas, et le rond, resté sur l'ancien firmware, affiche « Déconnecté » jusqu'à son nouveau firmware (S26).
+- L'ancien système (beacon-host, firmware Arduino du rond) est **supprimé du dépôt au début du socle** : son dernier état est le tag `v1.4.0`, référence pour la parité et pour reprendre le code éprouvé (`git show v1.4.0:host/…`). Plus aucune cohabitation à gérer : depuis S27 le serveur mesure les quotas (l'import de l'état de beacon-host reste S28), et le rond, resté sur l'ancien firmware, affiche « Déconnecté » jusqu'à son nouveau firmware (S26).
 - Rien n'est écrit sur un port série avant un `hello` reconnu, et les ports exclus dans la config ne sont jamais ouverts (d'autres cartes ESP32 peuvent être branchées).
 - Validation au simulateur avant la carte ; captures d'écran pour la doc.
 - **La page de suivi grandit avec le serveur** : dès S7, chaque session qui ajoute une information (source, notification, quota, afficheur, instantané) la montre aussi sur la page, pour voir l'avancée sur le PC avant les écrans.
@@ -154,9 +154,9 @@ Le passage sur la carte (S26) peut se faire dès que le simulateur est validé :
 
 ## 7 · Quotas et parité
 
-- [ ] **Sources de quotas** reprises de `v1.4.0` (Claude, Copilot, ordonnanceur, 429, état persistant, statuts d'erreur), réglables par fournisseur dans la config (F21, F24, F25).
-- [ ] **Historique** et graphes SVG générés en Go dans l'interface (F26).
-- [ ] **Import** de ce que beacon-host a laissé dans `~/Library/Caches/agent-beacon` : prochaine mesure, attente après 429, 35 jours d'historique ; sa config, s'il en reste une, traduite dans la nouvelle (F47).
+- [x] **Sources de quotas** reprises de `v1.4.0` (Claude, Copilot, ordonnanceur, 429, état persistant, statuts d'erreur), réglables par fournisseur dans la config (F21, F24, F25). Fait en S27 : paquet `internal/quotas` (mesureurs, planificateur par fournisseur, état dans `<cache>/quotas/`, gestionnaire réglable à chaud par `quotas.*`).
+- [x] **Historique** et graphes SVG générés en Go dans l'interface (F26). Fait en S27 : historique de 35 jours sur disque, `internal/charts`, onglet Quotas (Claude 7 jours, Copilot 30 jours).
+- [ ] **Import** (S28 : reste à faire) de ce que beacon-host a laissé dans `~/Library/Caches/agent-beacon` : prochaine mesure, attente après 429, 35 jours d'historique ; sa config, s'il en reste une, traduite dans la nouvelle (F47).
 - [ ] Vérification de la **parité** avec `v1.4.0` (liste dans la conception).
 - [ ] Doc : décisions encore valables de `docs/decisions-v1.md` reprises dans le nouveau `docs/decisions.md` (puis l'archive supprimée), `docs/installation.md` final.
 
