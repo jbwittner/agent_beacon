@@ -1,0 +1,476 @@
+package link
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"log"
+	"slices"
+	"strings"
+	"sync"
+	"time"
+
+	"github.com/jbwittner/agent_beacon/server/internal/core"
+	"github.com/jbwittner/agent_beacon/server/internal/displays"
+	"github.com/jbwittner/agent_beacon/server/internal/protocol"
+	"github.com/jbwittner/agent_beacon/server/internal/serial"
+	"github.com/jbwittner/agent_beacon/server/internal/usb"
+)
+
+// États d'un port (Status.State), en français, montrés tels quels.
+const (
+	StateLinked     = "relié"
+	StateWaitHello  = "attente du hello"
+	StateNoHello    = "aucun afficheur (pas de hello)"
+	StateProtocol   = "refusé (protocole)"
+	StateDuplicate  = "refusé (identifiant déjà relié)"
+	StateReleased   = "libéré"
+	StateExcluded   = "exclu"
+	StateFrozen     = "figé, nouvel essai à"                 // suivi de l'heure
+	StateOpenFailed = "ouverture impossible, nouvel essai à" // suivi de l'heure
+	StateLost       = "perdu, rouvert à la prochaine détection"
+	StateUnknown    = "inconnu (pas un afficheur connu)"
+	StateDisabled   = "désactivé (displays.enabled)"
+	StateBroken     = "afficheurs.json à corriger"
+	StateCandidate  = "candidat"
+)
+
+// Core : ce que la liaison utilise du cœur.
+type Core interface {
+	Snapshot() core.Snapshot
+	Subscribe() (<-chan struct{}, func())
+	Decide(context.Context, core.Decision) error
+	Dismiss(string) error
+}
+
+// Status : l'état d'un port vu au dernier relevé USB.
+type Status struct {
+	Port                         string
+	ID, Name, Model, Firmware    string // écran relié (ou dernier relié, ou libéré)
+	State                        string
+	Since                        time.Time
+	Reason                       string // détail : erreur, délai…
+	LastBytes, MaxBytes, Dropped int    // dernier instantané : taille, maximum, éléments retirés
+}
+
+// set : change l'état (Since seulement s'il change vraiment).
+func (s *Status) set(state, reason string, now time.Time) {
+	if s.State != state {
+		s.Since = now
+	}
+	s.State, s.Reason = state, reason
+}
+
+// Manager : les liaisons de tous les ports. Champs réglés avant Run ; la
+// valeur zéro des autres convient (affichage activé).
+type Manager struct {
+	Core    Core
+	Store   *displays.Store
+	Version string           // version du serveur, dans les instantanés
+	Log     *log.Logger      // nil : rien
+	Now     func() time.Time // nil : time.Now
+	// Open ouvre un port ; nil : serial.Open (les tests le remplacent).
+	Open func(path string) (serial.Port, error)
+	// Input construit l'entrée d'un instantané (quotas, message) ; nil :
+	// cœur seul, quotas du cœur.
+	Input func(core.Snapshot, time.Time) protocol.Input
+
+	writeDelay time.Duration // tests ; zéro : WriteTimeout
+
+	mu       sync.Mutex
+	ctx      context.Context // nil avant Run
+	disabled bool
+	broken   string                // raison affichée la dernière fois qu'afficheurs.json était invalide
+	seen     map[string]*portState // ports du dernier relevé, par chemin
+	links    map[string]*link      // liaisons ouvertes ou en fermeture, par chemin
+	ids      map[string]*link      // liaisons reliées, par identifiant d'écran
+	wg       sync.WaitGroup
+}
+
+// portState : un port du relevé et ce qu'on a le droit d'en faire.
+type portState struct {
+	usb     usb.Port
+	block   string    // pas rouvert avant Retry, Resume ou rebranchement ; vide : libre
+	retryAt time.Time // pas rouvert avant
+	st      Status
+}
+
+func (m *Manager) now() time.Time {
+	if m.Now != nil {
+		return m.Now()
+	}
+	return time.Now()
+}
+
+func (m *Manager) logf(format string, args ...any) {
+	if m.Log != nil {
+		m.Log.Printf(format, args...)
+	}
+}
+
+func (m *Manager) open(path string) (serial.Port, error) {
+	if m.Open != nil {
+		return m.Open(path)
+	}
+	return serial.Open(path)
+}
+
+func (m *Manager) writeTimeout() time.Duration {
+	if m.writeDelay > 0 {
+		return m.writeDelay
+	}
+	return WriteTimeout
+}
+
+func (m *Manager) input() protocol.Input {
+	snap, now := m.Core.Snapshot(), m.now()
+	if m.Input == nil {
+		return protocol.Input{Core: snap, Quotas: snap.Quotas, Server: m.Version, Now: now}
+	}
+	in := m.Input(snap, now)
+	if in.Server == "" {
+		in.Server = m.Version
+	}
+	if in.Now.IsZero() {
+		in.Now = now
+	}
+	return in
+}
+
+// init : tables créées (verrou tenu).
+func (m *Manager) init() {
+	if m.seen == nil {
+		m.seen, m.links, m.ids = map[string]*portState{}, map[string]*link{}, map[string]*link{}
+	}
+}
+
+// Run tient les liaisons jusqu'à ctx : ouvre les ports candidats, vérifie
+// les délais chaque Tick, puis ferme tout (sans attendre plus que la
+// fermeture bornée d'un port).
+func (m *Manager) Run(ctx context.Context) {
+	m.mu.Lock()
+	m.init()
+	m.ctx = ctx
+	m.reconcile()
+	m.mu.Unlock()
+	t := time.NewTicker(Tick)
+	defer t.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			m.mu.Lock()
+			for _, l := range m.links {
+				m.stopLink(l, end{})
+			}
+			m.mu.Unlock()
+			done := make(chan struct{})
+			go func() { m.wg.Wait(); close(done) }()
+			select {
+			case <-done:
+			case <-time.After(serial.CloseTimeout + time.Second):
+				m.logf("afficheurs : fermeture des ports abandonnée")
+			}
+			return
+		case <-t.C:
+			m.tick()
+		}
+	}
+}
+
+// tick : délais des liaisons, nouveaux essais.
+func (m *Manager) tick() {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	for _, l := range m.links {
+		signal(l.wake)
+	}
+	m.reconcile()
+}
+
+// Ports : relevé du Watcher (à chaque changement et toutes les 10 s). Relit
+// aussi afficheurs.json : une modification à la main valide est adoptée
+// (exclusion, rubriques, nom), un fichier invalide ferme toutes les
+// liaisons. Un port qui disparaît ferme sa liaison et oublie son état (un
+// port sans hello redevient essayable une fois rebranché).
+func (m *Manager) Ports(ports []usb.Port) {
+	changed := m.Store.Reload()
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.init()
+	present := map[string]bool{}
+	for _, p := range ports {
+		present[p.Path] = true
+		ps := m.seen[p.Path]
+		if ps == nil {
+			m.seen[p.Path] = &portState{usb: p, st: Status{Port: p.Path}}
+			continue
+		}
+		ps.usb = p
+		if ps.block == StateLost {
+			ps.block = "" // de nouveau détecté : rouvert
+		}
+	}
+	for path := range m.seen {
+		if present[path] {
+			continue
+		}
+		delete(m.seen, path)
+		if l := m.links[path]; l != nil {
+			m.logf("afficheur %s : débranché", path)
+			m.stopLink(l, end{})
+		}
+	}
+	m.reconcile()
+	if changed {
+		for _, l := range m.links {
+			if l.req == nil {
+				signal(l.reapply)
+			}
+		}
+	}
+}
+
+// SetEnabled : displays.enabled à chaud ; faux ferme toutes les liaisons et
+// n'ouvre plus rien.
+func (m *Manager) SetEnabled(on bool) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.init()
+	if m.disabled == !on {
+		return
+	}
+	m.disabled = !on
+	if on {
+		m.logf("afficheurs : activés")
+	} else {
+		m.logf("afficheurs : désactivés, liaisons fermées")
+	}
+	m.reconcile()
+}
+
+// Release ferme la liaison de l'écran id ; son port n'est plus rouvert
+// avant Resume ou rebranchement (pour flasher sans arrêter le serveur).
+func (m *Manager) Release(id string) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.init()
+	l := m.ids[id]
+	if l == nil {
+		return fmt.Errorf("écran %s non relié", id)
+	}
+	delete(m.ids, id)
+	if ps := m.seen[l.path]; ps != nil {
+		ps.block = StateReleased
+		ps.st.set(StateReleased, "libéré depuis la page", m.now())
+	}
+	m.logf("afficheur %s : %s libéré", l.path, id)
+	m.stopLink(l, end{})
+	return nil
+}
+
+// Resume rouvre le port libéré de l'écran id.
+func (m *Manager) Resume(id string) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.init()
+	for _, ps := range m.seen {
+		if ps.block == StateReleased && ps.st.ID == id {
+			ps.block = ""
+			m.logf("afficheur %s : %s repris", ps.usb.Path, id)
+			m.reconcile()
+			return nil
+		}
+	}
+	return fmt.Errorf("écran %s non libéré", id)
+}
+
+// Retry : nouvel essai du port (pas de hello, refusé, figé, perdu) sans
+// attendre un rebranchement ou le délai.
+func (m *Manager) Retry(port string) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.init()
+	ps := m.seen[port]
+	if ps == nil {
+		return fmt.Errorf("port %s non vu", port)
+	}
+	ps.block, ps.retryAt = "", time.Time{}
+	m.reconcile()
+	return nil
+}
+
+// Settings : la fiche id a changé (page) : nom et rubriques réappliqués à
+// l'instantané suivant, envoyé aussitôt.
+func (m *Manager) Settings(id string) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if l := m.ids[id]; l != nil {
+		signal(l.reapply)
+	}
+}
+
+// Status : les ports du dernier relevé, par chemin. Les fiches non reliées
+// sont montrées par la page depuis le Store.
+func (m *Manager) Status() []Status {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	out := make([]Status, 0, len(m.seen))
+	for _, ps := range m.seen {
+		out = append(out, ps.st)
+	}
+	slices.SortFunc(out, func(a, b Status) int { return strings.Compare(a.Port, b.Port) })
+	return out
+}
+
+// refusal : pourquoi ce port ne doit pas être ouvert (état et raison) ;
+// vide : candidat.
+func (m *Manager) refusal(ps *portState, f displays.File, broken error) (string, string) {
+	p := ps.usb
+	if !strings.HasPrefix(p.Path, "/dev/cu.") {
+		return StateUnknown, "seuls les ports /dev/cu.* sont ouverts"
+	}
+	known := slices.ContainsFunc(usb.Known, func(k usb.Model) bool { return k.VID == p.VID && k.PID == p.PID }) ||
+		slices.ContainsFunc(f.ExtraUSB, func(v string) bool { return strings.EqualFold(v, p.ID()) })
+	switch {
+	case !known:
+		return StateUnknown, p.ID() + " ni connu ni dans usb_en_plus"
+	case m.disabled:
+		return StateDisabled, ""
+	case broken != nil:
+		return StateBroken, broken.Error()
+	case slices.Contains(f.Excluded, p.Path):
+		return StateExcluded, "dans ports_exclus"
+	}
+	return "", ""
+}
+
+// reconcile (verrou tenu) : ferme les liaisons des ports qui ne sont plus
+// candidats, ouvre les candidats libres. Jamais d'ouverture si
+// afficheurs.json est invalide.
+func (m *Manager) reconcile() {
+	f, _ := m.Store.Snapshot()
+	broken := m.Store.Broken()
+	if broken != nil && m.broken != broken.Error() {
+		m.logf("afficheurs : %v ; aucun port ouvert, liaisons fermées", broken)
+	}
+	if broken == nil && m.broken != "" {
+		m.logf("afficheurs : afficheurs.json de nouveau valide")
+	}
+	m.broken = ""
+	if broken != nil {
+		m.broken = broken.Error()
+	}
+	now := m.now()
+	for path, ps := range m.seen {
+		l := m.links[path]
+		if state, reason := m.refusal(ps, f, broken); state != "" {
+			if l != nil {
+				m.stopLink(l, end{})
+			}
+			ps.st.set(state, reason, now)
+			continue
+		}
+		if l != nil || ps.block != "" || now.Before(ps.retryAt) {
+			continue
+		}
+		if m.ctx == nil || m.ctx.Err() != nil {
+			ps.st.set(StateCandidate, "", now)
+			continue
+		}
+		m.start(ps, now)
+	}
+}
+
+// start (verrou tenu) : une liaison sur ce port, ouverte dans sa goroutine.
+func (m *Manager) start(ps *portState, now time.Time) {
+	l := &link{
+		m: m, path: ps.usb.Path,
+		stop: make(chan struct{}), wake: make(chan struct{}, 1), reapply: make(chan struct{}, 1), done: make(chan struct{}),
+	}
+	m.links[l.path] = l
+	ps.retryAt = time.Time{}
+	ps.st = Status{Port: l.path}
+	ps.st.set(StateWaitHello, "", now)
+	ctx := m.ctx
+	m.wg.Add(1)
+	go func() {
+		defer m.wg.Done()
+		l.run(ctx)
+	}()
+}
+
+// stopLink (verrou tenu) : demande la fermeture ; la première fin demandée
+// prime sur celle que la liaison trouverait elle-même.
+func (m *Manager) stopLink(l *link, e end) {
+	if l.req == nil {
+		l.req = &e
+	}
+	l.stopOnce.Do(func() { close(l.stop) })
+}
+
+// errClosing : la liaison est déjà en fermeture.
+var errClosing = errors.New("liaison en fermeture")
+
+// claim : l'identifiant id est à cette liaison ; refusé s'il est déjà relié
+// par une autre.
+func (m *Manager) claim(id string, l *link) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if other := m.ids[id]; other != nil && other != l {
+		return fmt.Errorf("%s déjà relié par %s", id, other.path)
+	}
+	if l.req != nil {
+		return errClosing
+	}
+	for k, x := range m.ids {
+		if x == l {
+			delete(m.ids, k)
+		}
+	}
+	m.ids[id] = l
+	return nil
+}
+
+// update : modifie l'état du port de la liaison, si elle est encore la
+// sienne.
+func (m *Manager) update(l *link, fn func(*Status)) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if ps := m.seen[l.path]; ps != nil && m.links[l.path] == l && l.req == nil {
+		fn(&ps.st)
+	}
+}
+
+// ended : la goroutine de la liaison a fini (port fermé ou abandonné).
+func (m *Manager) ended(l *link, e end) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if l.req != nil {
+		e = *l.req
+	}
+	if m.links[l.path] == l {
+		delete(m.links, l.path)
+	}
+	for k, x := range m.ids {
+		if x == l {
+			delete(m.ids, k)
+		}
+	}
+	if e.reason != "" {
+		m.logf("afficheur %s : fermé (%s)", l.path, e.reason)
+	} else {
+		m.logf("afficheur %s : fermé", l.path)
+	}
+	if ps := m.seen[l.path]; ps != nil {
+		now := m.now()
+		switch {
+		case e.block != "":
+			ps.block = e.block
+			ps.st.set(e.block, e.reason, now)
+		case e.retry != "":
+			ps.retryAt = now.Add(RetryDelay)
+			ps.st.set(e.retry+" "+ps.retryAt.Format("15:04:05"), e.reason, now)
+		}
+	}
+	m.reconcile()
+}

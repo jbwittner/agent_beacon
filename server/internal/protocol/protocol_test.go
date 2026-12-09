@@ -780,3 +780,37 @@ func TestEncodeLimit(t *testing.T) {
 
 // active : la session travaille ou attend (pas au repos).
 func active(s core.State) bool { return s == core.Running || s == core.Waiting }
+
+// SetSettings : les rubriques changent sans recommencer la liaison (seq
+// continue, rien ne sonne de nouveau) ; les réglages sont copiés.
+func TestStreamSetSettings(t *testing.T) {
+	st := NewStream(AllSettings())
+	st.Next(fixture())
+	s := AllSettings()
+	delete(s.Sections, SectionRequests)
+	s.MaxBytes = 1
+	st.SetSettings(s)
+	s.Sections[SectionRequests] = true
+	got := st.Next(fixture())
+	if got.Seq != 2 || len(got.Requests) != 0 || got.Sound != "" {
+		t.Fatalf("après SetSettings : seq %d, %d demandes, son %q", got.Seq, len(got.Requests), got.Sound)
+	}
+	if data, _ := Encode(got); len(data) > MinMaxBytes {
+		t.Errorf("taille non ramenée : %d octets", len(data))
+	}
+	if len(got.Sessions) == 0 {
+		t.Errorf("sessions perdues")
+	}
+}
+
+// ValidID : 1 à MaxID caractères parmi [A-Za-z0-9._-].
+func TestValidID(t *testing.T) {
+	for id, want := range map[string]bool{
+		"rond-3c84a1f0": true, "A.b_c-9": true, strings.Repeat("a", MaxID): true,
+		"": false, strings.Repeat("a", MaxID+1): false, "a b": false, "é": false, "a/b": false,
+	} {
+		if got := ValidID(id); got != want {
+			t.Errorf("ValidID(%q) = %v", id, got)
+		}
+	}
+}

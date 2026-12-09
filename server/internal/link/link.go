@@ -1,0 +1,391 @@
+// Package link relie le serveur aux afficheurs branchés en USB série : une
+// liaison par port (poignée de main, instantanés, gestes de l'écran, battement,
+// délais, carte figée) et un gestionnaire des ports (Manager) qui décide
+// quels ports ouvrir d'après le relevé USB et les fiches (afficheurs.json).
+//
+// Règles tenues ici :
+//
+//   - rien n'est écrit sur un port avant un hello valide : jusque-là, la
+//     liaison lit seulement (journal de démarrage de la carte ignoré) ;
+//   - un port exclu, d'un VID:PID inconnu, autre qu'un /dev/cu.*, ou quand
+//     afficheurs.json est invalide ou displays.enabled faux, n'est jamais
+//     ouvert ;
+//   - une decision n'est transmise au cœur que si l'écran a annoncé
+//     can_reply, reçoit la rubrique requests, et que la demande figurait
+//     avec cette réponse dans le dernier instantané qu'il a reçu ; rien
+//     d'autre (liaison perdue, carte figée, message illisible) ne décide ;
+//   - une carte figée ne bloque que sa propre liaison : écriture abandonnée
+//     après 2 s, fermeture bornée, nouvel essai après 30 s.
+//
+// Voir docs/serveur.md et protocol/README.md.
+package link
+
+import (
+	"bufio"
+	"bytes"
+	"context"
+	"errors"
+	"fmt"
+	"io"
+	"os"
+	"slices"
+	"sync"
+	"time"
+
+	"github.com/jbwittner/agent_beacon/server/internal/core"
+	"github.com/jbwittner/agent_beacon/server/internal/displays"
+	"github.com/jbwittner/agent_beacon/server/internal/protocol"
+	"github.com/jbwittner/agent_beacon/server/internal/serial"
+)
+
+// Délais de la liaison (battement et perte : protocol.Heartbeat et
+// protocol.LinkTimeout).
+const (
+	// HelloTimeout : sans hello valide dans ce délai après l'ouverture, le
+	// port est fermé et n'est plus rouvert avant rebranchement ou Retry.
+	HelloTimeout = 15 * time.Second
+	// WriteTimeout : une écriture qui ne passe pas dans ce délai = carte
+	// figée.
+	WriteTimeout = serial.WriteTimeout
+	// RetryDelay : carte figée ou ouverture impossible : nouvel essai après
+	// ce délai.
+	RetryDelay = 30 * time.Second
+	// Tick : rythme auquel le gestionnaire vérifie les délais.
+	Tick = time.Second
+)
+
+// Textes des refus envoyés à l'écran.
+const (
+	TextCannotReply = "Cet écran ne peut pas répondre à cette demande"
+	TextNoNotice    = "Cette notification n'est pas sur cet écran"
+	TextDuplicate   = "Identifiant déjà relié par un autre port : %s"
+)
+
+// end : comment une liaison s'est terminée, et ce qu'il advient du port.
+type end struct {
+	block  string // état bloquant du port (pas rouvert avant Retry, Resume ou rebranchement) ; vide : aucun
+	retry  string // état d'attente avant un nouvel essai après RetryDelay (StateFrozen, StateOpenFailed) ; vide : aucun
+	reason string
+}
+
+// result : issue d'une décision exécutée par le cœur.
+type result struct {
+	id  string
+	err error
+}
+
+// link : une liaison avec le port path. Les champs sous « goroutine » ne
+// sont touchés que par la goroutine de la liaison (le Stream n'est pas sûr
+// en concurrence et Last partage ses tranches).
+type link struct {
+	m    *Manager
+	path string
+
+	stop     chan struct{} // fermé par le gestionnaire : fermer la liaison
+	stopOnce sync.Once
+	req      *end          // fin demandée par le gestionnaire (sous m.mu) ; prime
+	wake     chan struct{} // tick : vérifier les délais
+	reapply  chan struct{} // fiche modifiée : rubriques et nom relus
+	done     chan struct{} // fermé quand la goroutine a fini (port fermé)
+
+	// goroutine
+	port      serial.Port
+	quit      chan struct{} // fermé quand la boucle s'arrête (lecteur, décisions en cours)
+	results   chan result
+	changes   <-chan struct{}
+	unsub     func()
+	hello     protocol.Hello
+	helloed   bool
+	name      string
+	settings  protocol.Settings
+	stream    *protocol.Stream
+	opened    time.Time
+	lastValid time.Time
+	lastSent  time.Time
+	pending   int  // décisions en cours d'exécution
+	dirty     bool // changement du cœur pendant une décision : instantané après le result
+}
+
+func signal(ch chan struct{}) {
+	select {
+	case ch <- struct{}{}:
+	default:
+	}
+}
+
+// run : toute la vie de la liaison, de l'ouverture du port à sa fermeture.
+func (l *link) run(ctx context.Context) {
+	e := l.serve(ctx)
+	if l.unsub != nil {
+		l.unsub()
+	}
+	if l.port != nil {
+		if err := l.port.Close(); err != nil {
+			l.m.logf("afficheur %s : %v", l.path, err)
+		}
+	}
+	l.m.ended(l, e)
+	close(l.done)
+}
+
+func (l *link) serve(ctx context.Context) end {
+	port, err := l.m.open(l.path)
+	if err != nil {
+		return end{retry: StateOpenFailed, reason: err.Error()}
+	}
+	l.port = port
+	l.opened = l.m.now()
+	l.m.logf("afficheur %s : port ouvert, attente du hello (rien n'est écrit avant)", l.path)
+
+	l.quit = make(chan struct{})
+	defer close(l.quit)
+	l.results = make(chan result)
+	lines := make(chan []byte)
+	readErr := make(chan error, 1)
+	go readLines(port, lines, readErr, l.quit)
+
+	for {
+		var e *end
+		select {
+		case <-ctx.Done():
+			return end{}
+		case <-l.stop:
+			return end{}
+		case err := <-readErr:
+			return end{block: StateLost, reason: "lecture : " + err.Error()}
+		case line := <-lines:
+			e = l.handle(ctx, line)
+		case <-l.changes:
+			if l.pending > 0 {
+				l.dirty = true
+			} else {
+				e = l.send()
+			}
+		case r := <-l.results:
+			l.pending--
+			e = l.writeMsg(protocol.Result{Type: protocol.TypeResult, For: protocol.TypeDecision, ID: r.id, OK: r.err == nil, Text: protocol.ResultText(r.err)})
+			if e == nil && l.pending == 0 && l.dirty {
+				l.dirty = false
+				e = l.send()
+			}
+		case <-l.wake:
+			e = l.check()
+		case <-l.reapply:
+			if l.helloed {
+				l.apply()
+				e = l.send()
+			}
+		}
+		if e != nil {
+			return *e
+		}
+	}
+}
+
+// readLines lit des lignes d'au plus protocol.MaxInLine octets ; une ligne
+// plus longue est sautée en entier (journal de démarrage, message trop
+// long), sans couper la liaison.
+func readLines(r io.Reader, lines chan<- []byte, errc chan<- error, quit <-chan struct{}) {
+	br := bufio.NewReaderSize(r, protocol.MaxInLine)
+	skipping := false
+	for {
+		chunk, err := br.ReadSlice('\n')
+		if errors.Is(err, bufio.ErrBufferFull) {
+			skipping = true
+			continue
+		}
+		if err != nil {
+			errc <- err
+			return
+		}
+		if skipping {
+			skipping = false
+			continue
+		}
+		select {
+		case lines <- bytes.Clone(chunk):
+		case <-quit:
+			return
+		}
+	}
+}
+
+// check : délais, à chaque tick du gestionnaire.
+func (l *link) check() *end {
+	now := l.m.now()
+	if !l.helloed {
+		if now.Sub(l.opened) >= HelloTimeout {
+			return &end{block: StateNoHello, reason: fmt.Sprintf("aucun hello en %s", HelloTimeout)}
+		}
+		return nil
+	}
+	if now.Sub(l.lastValid) >= protocol.LinkTimeout {
+		return &end{block: StateLost, reason: fmt.Sprintf("aucun message valide depuis %s", protocol.LinkTimeout)}
+	}
+	if now.Sub(l.lastSent) >= protocol.Heartbeat {
+		return l.send()
+	}
+	return nil
+}
+
+// handle : une ligne reçue. Avant le hello, tout le reste est ignoré.
+func (l *link) handle(ctx context.Context, line []byte) *end {
+	msg, err := protocol.Decode(line)
+	if err != nil {
+		return nil // journal de démarrage, illisible, type inconnu : ignoré
+	}
+	if h, ok := msg.(protocol.Hello); ok {
+		l.lastValid = l.m.now()
+		return l.onHello(h)
+	}
+	if !l.helloed {
+		return nil
+	}
+	l.lastValid = l.m.now()
+	switch msg := msg.(type) {
+	case protocol.Decision:
+		return l.onDecision(ctx, msg)
+	case protocol.Dismiss:
+		return l.onDismiss(msg)
+	}
+	return nil // ping
+}
+
+func (l *link) onHello(h protocol.Hello) *end {
+	if text := protocol.HelloError(h); text != "" {
+		l.writeMsg(protocol.Error{Type: protocol.TypeError, Text: text})
+		return &end{block: StateProtocol, reason: text}
+	}
+	if err := l.m.claim(h.ID, l); errors.Is(err, errClosing) {
+		return &end{}
+	} else if err != nil {
+		l.writeMsg(protocol.Error{Type: protocol.TypeError, Text: fmt.Sprintf(TextDuplicate, h.ID)})
+		return &end{block: StateDuplicate, reason: err.Error()}
+	}
+	card, created, err := l.m.Store.Hello(h, l.m.now())
+	if err != nil {
+		if errors.Is(err, displays.ErrBroken) {
+			return &end{reason: err.Error()} // le gestionnaire marque le port « à corriger »
+		}
+		l.m.logf("afficheur %s : fiche de %s non enregistrée : %v", l.path, h.ID, err)
+		card.Name = h.ID
+	}
+	l.hello, l.helloed, l.name, l.dirty = h, true, card.Name, false
+	l.settings = l.m.Store.Settings(h.ID, h)
+	l.stream = protocol.NewStream(l.settings)
+	if l.changes == nil {
+		l.changes, l.unsub = l.m.Core.Subscribe()
+	}
+	l.m.update(l, func(s *Status) {
+		s.ID, s.Name, s.Model, s.Firmware = h.ID, l.name, h.Model, h.Firmware
+		s.MaxBytes = l.settings.MaxBytes
+		s.set(StateLinked, "", l.m.now())
+	})
+	what := "relié"
+	if created {
+		what = "relié, nouvel écran"
+	}
+	l.m.logf("afficheur %s : %s : %s (%s, %s, firmware %s)", l.path, what, l.name, h.ID, h.Model, h.Firmware)
+	return l.send()
+}
+
+// apply : fiche modifiée (page ou à la main) : nom et rubriques relus, la
+// liaison continue (seq non remis à 1).
+func (l *link) apply() {
+	f, _ := l.m.Store.Snapshot()
+	if c, ok := f.Cards[l.hello.ID]; ok && c.Name != "" {
+		l.name = c.Name
+	}
+	l.settings = l.m.Store.Settings(l.hello.ID, l.hello)
+	l.stream.SetSettings(l.settings)
+	l.m.update(l, func(s *Status) { s.Name, s.MaxBytes = l.name, l.settings.MaxBytes })
+}
+
+// onDecision : contrôlée sur ce que l'écran a reçu, puis confiée au cœur
+// dans une goroutine (une décision peut durer : la liaison continue de
+// lire et de battre) ; le result part à son retour.
+func (l *link) onDecision(ctx context.Context, d protocol.Decision) *end {
+	if !l.canDecide(d) {
+		return l.writeMsg(protocol.Result{Type: protocol.TypeResult, For: protocol.TypeDecision, ID: d.RequestID, Text: TextCannotReply})
+	}
+	l.pending++
+	dec := core.Decision{RequestID: d.RequestID, Answer: d.Answer, From: "afficheur " + l.name}
+	quit, results := l.quit, l.results
+	go func() {
+		err := l.m.Core.Decide(ctx, dec)
+		select {
+		case results <- result{d.RequestID, err}:
+		case <-quit:
+		}
+	}()
+	return nil
+}
+
+// canDecide : can_reply annoncé, rubrique requests envoyée, demande dans le
+// dernier instantané envoyé avec cette réponse.
+func (l *link) canDecide(d protocol.Decision) bool {
+	if !l.hello.CanReply || !l.settings.CanReply || !l.settings.Sections[protocol.SectionRequests] {
+		return false
+	}
+	for _, r := range l.stream.Last().Requests {
+		if r.ID == d.RequestID {
+			return slices.Contains(r.Answers, d.Answer)
+		}
+	}
+	return false
+}
+
+func (l *link) onDismiss(d protocol.Dismiss) *end {
+	res := protocol.Result{Type: protocol.TypeResult, For: protocol.TypeDismiss, ID: d.NotificationID, Text: TextNoNotice}
+	if slices.ContainsFunc(l.stream.Last().Notifications, func(n protocol.Notice) bool { return n.ID == d.NotificationID }) {
+		err := l.m.Core.Dismiss(d.NotificationID)
+		res.OK, res.Text = err == nil, protocol.ResultText(err)
+	}
+	return l.writeMsg(res)
+}
+
+// send : l'instantané suivant.
+func (l *link) send() *end {
+	snap := l.stream.Next(l.m.input())
+	data, err := protocol.Encode(snap)
+	if err != nil {
+		l.m.logf("afficheur %s : instantané non encodé : %v", l.path, err)
+		return nil
+	}
+	// Noté avant l'écriture : le battement compte depuis le début de l'envoi.
+	l.lastSent = l.m.now()
+	l.m.update(l, func(s *Status) {
+		s.LastBytes = len(data)
+		s.Dropped = snap.SessionsMore + snap.RequestsMore + snap.NotificationsMore
+	})
+	return l.write(data)
+}
+
+func (l *link) writeMsg(m any) *end {
+	data, err := protocol.Encode(m)
+	if err != nil {
+		l.m.logf("afficheur %s : message non encodé : %v", l.path, err)
+		return nil
+	}
+	return l.write(data)
+}
+
+// write : une ligne, abandonnée après WriteTimeout (carte figée). Rien
+// n'est écrit une fois la fermeture demandée.
+func (l *link) write(data []byte) *end {
+	select {
+	case <-l.stop:
+		return &end{}
+	default:
+	}
+	if err := l.port.SetWriteDeadline(time.Now().Add(l.m.writeTimeout())); err != nil {
+		return &end{block: StateLost, reason: "délai d'écriture : " + err.Error()}
+	}
+	if _, err := l.port.Write(data); err != nil {
+		if errors.Is(err, os.ErrDeadlineExceeded) {
+			return &end{retry: StateFrozen, reason: fmt.Sprintf("écriture bloquée plus de %s", l.m.writeTimeout())}
+		}
+		return &end{block: StateLost, reason: "écriture : " + err.Error()}
+	}
+	return nil
+}

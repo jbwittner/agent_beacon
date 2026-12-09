@@ -66,6 +66,7 @@ L'ancien beacon-host (tag `v1.4.0`) utilisait les mêmes dossiers. Ce qu'il a la
 | `internal/usb` | Liste des ports série USB et de leur VID/PID, sans les ouvrir ; relevé toutes les 10 s pour la page (afficheurs branchés). |
 | `internal/displays` | Fiches des afficheurs dans `afficheurs.json` (dossier de configuration) : une fiche par identifiant d'écran (nom, modèle, firmware, rubriques cochées, dernière vue), créée au premier `hello`, plus `ports_exclus` (jamais ouverts) et `usb_en_plus` (VID:PID essayés en plus). Écriture d'un coup sous verrou comme `config.Save`, version = empreinte du contenu éditable (`absent` si manquant) : action sur une version périmée = `ErrChanged`. `Reload` adopte une édition à la main valide ; fichier invalide (clé inconnue comprise) = état cassé, toute écriture refusée, fichier jamais réécrit. La version de la page ignore `modele`, `firmware` et `vu` (réécrits à chaque `hello`) : seule une édition à la main la périme. Une rubrique nouvellement proposée par un écran connu (mise à jour du firmware) reste décochée jusqu'à ce qu'on la coche dans la page. `Settings` = rubriques cochées ∩ annoncées. |
 | `internal/serial` | Port série brut d'un écran, sans dépendance ni cgo : `/dev/cu.*` seulement, DTR et RTS baissés, `HUPCL` retiré, écriture et fermeture bornées à 2 s (voir [Port série](#port-série)). |
+| `internal/link` | Liaisons USB avec les afficheurs : une par port (poignée de main, instantanés, gestes contrôlés, battement, délais, carte figée) et le gestionnaire des ports (candidats, exclusions, libérer / reprendre / réessayer, plusieurs écrans, identifiant en double refusé) — voir [Liaison USB](#liaison-usb). |
 | `internal/pty` | Terminal virtuel en Go pur (`/dev/ptmx`, macOS et Linux), pour piloter Claude Code dans les tests de bout en bout ; `Pair` donne une paire sans programme (faux port série des tests). |
 | `internal/core` | Cœur : modèle commun (session, demande, décision, notification, quota), interface des sources, cycle des demandes, file de notifications. |
 | `internal/display` | Règles d'affichage : textes français, durées, niveaux de quota, compteur d'agents, libellés ; paquet pur testé en tableaux. |
@@ -130,6 +131,41 @@ Pendant que le serveur tourne (page ouverte), `usb.Watcher` relit cette liste to
 - **Fermeture** : file de sortie vidée, puis fermeture dans une goroutine, abandonnée après 2 s avec une erreur (sous macOS, fermer un port dont la carte ne lit plus peut bloquer) ; un second `Close` rend la même erreur.
 
 Les tests ouvrent le côté esclave d'un pseudo-terminal (`pty.Pair`), jamais un vrai port.
+
+### Liaison USB
+
+`internal/link` relie le serveur aux afficheurs branchés en USB série ; le transport s'appuie sur [Port série](#port-série), les messages sur [Protocole](#protocole). Le `Manager` tient une liaison par port, chacune dans sa goroutine : une carte figée ne bloque ni le serveur, ni la page, ni les autres écrans.
+
+**Ports candidats.** À chaque relevé (`Manager.Ports`, appelé par `usb.Watcher` à chaque changement et toutes les 10 s), `afficheurs.json` est relu (`Store.Reload` : une édition à la main valide est adoptée — exclusion, nom, rubriques —, un fichier invalide ferme tout). Un port est ouvert seulement s'il est un `/dev/cu.*`, d'un VID:PID connu (`303A:1001`, `1A86:7522`) ou de `usb_en_plus`, absent de `ports_exclus`, avec `afficheurs.json` valide et l'affichage activé (`SetEnabled`, clé `displays.enabled`). Sinon il n'est **jamais ouvert** (et sa liaison est fermée s'il en avait une).
+
+**Une liaison** :
+
+```mermaid
+stateDiagram-v2
+    [*] --> attente : port ouvert (lecture seule)
+    attente --> relié : hello valide
+    attente --> aucun_hello : 15 s sans hello
+    attente --> refusé : protocole différent / id déjà relié (error envoyé)
+    relié --> relié : changement du cœur, battement 10 s, decision, dismiss, nouveau hello (seq 1)
+    relié --> perdu : 30 s sans message valide, lecture en erreur
+    relié --> figé : écriture bloquée 2 s
+    relié --> libéré : Release
+    aucun_hello --> [*] : rouvert au rebranchement ou Retry
+    refusé --> [*] : rouvert au rebranchement ou Retry
+    perdu --> [*] : rouvert au relevé suivant s'il est encore là
+    figé --> [*] : nouvel essai après 30 s
+    libéré --> [*] : Resume ou rebranchement
+```
+
+- **Rien n'est écrit avant un `hello` valide** : la liaison lit seulement ; le journal de démarrage de la carte (lignes non JSON, lignes de plus de 1 Kio) et tout autre message sont ignorés. Un `hello` à l'`id` invalide est ignoré comme tout message invalide.
+- `hello` accepté : fiche enregistrée (`Store.Hello` : créée au premier, modèle, firmware et dernière vue mis à jour), réglages tirés de la fiche (`Store.Settings`), `protocol.Stream` neuf, instantané `seq` 1 aussitôt (rien ne sonne), puis à chaque changement du cœur et toutes les 10 s. Un nouveau `hello` recommence la liaison. Deux ports qui annoncent le même `id` : le second reçoit `error` (« Identifiant déjà relié par un autre port : … ») et est fermé.
+- **Qui peut décider** : une `decision` n'est transmise au cœur que si l'écran a annoncé `can_reply`, reçoit la rubrique `requests`, et que la demande figurait avec cette réponse dans le **dernier instantané envoyé à cet écran** ; sinon `result` refusé (« Cet écran ne peut pas répondre à cette demande »), rien n'est décidé. Le cœur applique ensuite ses propres règles (pause, première décision gagne) ; l'origine dans le journal est « afficheur <nom> ». La décision s'exécute hors de la boucle de la liaison (qui continue de lire et de battre) ; l'instantané qu'elle provoque part après le `result`. Un `dismiss` n'est accepté que pour une notification du dernier instantané (« Cette notification n'est pas sur cet écran » sinon).
+- `Settings(id)` (fiche modifiée dans la page) : nom et rubriques relus, instantané aussitôt, `seq` continue (`Stream.SetSettings`).
+- **Délais** (horloge `Manager.Now`, vérifiés chaque seconde) : `hello` 15 s, battement 10 s, perte 30 s ; écriture 2 s (horloge réelle, délai du port) ; fermeture du port bornée à 2 s par `internal/serial` ; ouverture impossible ou carte figée : nouvel essai après 30 s.
+- `Release(id)` ferme la liaison et garde le port fermé jusqu'à `Resume(id)` ou un rebranchement (flasher sans arrêter le serveur) ; `Retry(port)` lève un refus, une absence de `hello` ou une attente.
+- `Status()` : par port du dernier relevé, l'état en français (« relié », « attente du hello », « aucun afficheur (pas de hello) », « refusé (protocole) », « refusé (identifiant déjà relié) », « libéré », « exclu », « figé, nouvel essai à 10:42:30 », « ouverture impossible, nouvel essai à … », « perdu, rouvert à la prochaine détection », « inconnu (pas un afficheur connu) », « désactivé (displays.enabled) », « afficheurs.json à corriger »), depuis quand, la raison, l'écran (id, nom, modèle, firmware), la taille du dernier instantané, le maximum et le nombre d'éléments retirés.
+
+Les tests relient la liaison à un faux écran par `net.Pipe`, avec un ouvreur factice qui compte ses appels (un port exclu, inconnu ou `/dev/tty.*` n'est jamais ouvert), une horloge factice et le vrai cœur avec la source factice.
 
 ### Cœur
 
@@ -251,11 +287,12 @@ Le pourcentage de contexte attendra une clé de configuration donnant la fenêtr
 
 `internal/protocol` porte le protocole des afficheurs matériels ; la spécification complète, avec ses exemples, est [protocol/README.md](../protocol/README.md) (elle suffit pour écrire un afficheur), le placement dans l'ensemble est dans [docs/architecture.md](architecture.md).
 
+- `Stream.SetSettings` change les réglages d'une liaison sans la recommencer (`seq` continue) : fiche modifiée dans la page. `ValidID` contrôle l'identifiant d'un écran (aussi pour `afficheurs.json`).
 - **Messages** : `Hello`, `Decision`, `Dismiss`, `Ping` (afficheur → serveur), `Snapshot`, `Result`, `Error` (serveur → afficheur), une ligne JSON chacun. `Decode` lit un message d'afficheur avec tolérance (champs inconnus ignorés, type inconnu signalé sans couper) et refuse un champ obligatoire absent ou faux (`hello` : `id` de 1 à 64 caractères `[A-Za-z0-9._-]`, rubriques inconnues et `session_details` retirées, `max_bytes` ramenée entre 4 096 et 262 144, 16 384 si absente) ; `Encode` écrit sans échappement HTML et refuse plus de 256 Kio.
 - **Rubriques** : `Catalog` (`quotas`, `agents`, `notifications`, `requests`, `sessions`, `session_details`) ; `Offered` donne celles qu'une fiche peut cocher pour un `hello` (les annoncées connues, plus `session_details` dès que `sessions`, `requests` ou `notifications` est annoncée).
 - **Instantané** : `Stream` construit les instantanés successifs d'une liaison à partir de l'état du cœur et des règles d'affichage (paquet `display`), selon ses réglages `Settings` (rubriques envoyées, taille maximale, réponses seulement si l'écran sait répondre, sons) : une rubrique non envoyée garde ses listes vides et ses compteurs à 0 ; textes en UTF-8 bornés en longueur ; au-delà de la taille maximale, retrait des sessions au repos, puis actives (les plus anciennes d'abord), des demandes (les plus anciennes d'abord), des notifications (les moins prioritaires d'abord), le moins possible (dichotomie : quelques encodages pour une centaine de sessions), comptées dans `…_more` ; quotas, agents et première notification gardés ; cas pathologique : textes raccourcis, puis derniers quotas et agents retirés — jamais plus que la taille maximale. La sorte à faire sonner n'est jamais au premier instantané d'une liaison. `Last` garde le dernier instantané envoyé (contrôle des gestes d'un écran). `Preview` donne l'instantané d'une liaison neuve ; `AllSettings` la fiche fictive « tout coché, 16 Kio » de l'onglet Afficheurs et de `/api/instantane`.
 - **Exemples** : `protocol/examples/*.json` sont vérifiés par les tests (lecture stricte, réencodage à l'identique) ; les exemples d'instantanés sont exactement ce que construit le serveur depuis un état fixe (`go test ./internal/protocol -update` les réécrit, à relire). Chaque exemple doit être cité dans la spécification (testé).
-- La liaison USB (détection, `hello`, envoi, battement, perte) arrive en S19.
+- La liaison USB qui porte ces messages est dans `internal/link` ([Liaison USB](#liaison-usb)).
 
 ### Ressources
 

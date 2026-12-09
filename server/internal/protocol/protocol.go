@@ -123,8 +123,9 @@ func limit(n int) int {
 	return min(max(n, MinMaxBytes), MaxMaxBytes)
 }
 
-// validID : 1 à MaxID caractères parmi [A-Za-z0-9._-].
-func validID(id string) bool {
+// ValidID : identifiant d'afficheur valide, 1 à MaxID caractères parmi
+// [A-Za-z0-9._-] (clé de sa fiche, contrôlée aussi dans afficheurs.json).
+func ValidID(id string) bool {
 	if id == "" || len(id) > MaxID {
 		return false
 	}
@@ -245,7 +246,7 @@ func Decode(line []byte) (any, error) {
 			return nil, fmt.Errorf("%w : modèle absent", ErrInvalid)
 		case m.Firmware == "":
 			return nil, fmt.Errorf("%w : version du firmware absente", ErrInvalid)
-		case !validID(m.ID):
+		case !ValidID(m.ID):
 			return nil, fmt.Errorf("%w : identifiant %q (1 à %d caractères parmi A-Z a-z 0-9 . _ -)", ErrInvalid, m.ID, MaxID)
 		}
 		m.Sections = announced(m.Sections)

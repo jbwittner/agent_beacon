@@ -55,11 +55,6 @@ type File struct {
 	ExtraUSB []string        `json:"usb_en_plus"`
 }
 
-var idRe = regexp.MustCompile(`^[A-Za-z0-9._-]+$`)
-
-// validID : 1 à MaxID caractères parmi [A-Za-z0-9._-].
-func validID(id string) bool { return len(id) <= protocol.MaxID && idRe.MatchString(id) }
-
 var vidpid = regexp.MustCompile(`^[0-9A-Fa-f]{4}:[0-9A-Fa-f]{4}$`)
 
 // Store : le fichier, lu et écrit sous verrou. Sûr pour plusieurs
@@ -100,7 +95,7 @@ func parse(data []byte) (File, error) {
 		return File{}, errors.New("contenu après l'objet JSON")
 	}
 	for id, c := range f.Cards {
-		if !validID(id) {
+		if !protocol.ValidID(id) {
 			return File{}, fmt.Errorf("identifiant d'écran invalide : %q", id)
 		}
 		for sec := range c.Sections {
@@ -267,7 +262,7 @@ func (s *Store) mutate(version string, fn func(*File) error) error {
 // connue : modèle, firmware et dernière vue mis à jour, nom et rubriques
 // gardés. Rend la fiche et vrai si elle est nouvelle.
 func (s *Store) Hello(h protocol.Hello, now time.Time) (Card, bool, error) {
-	if !validID(h.ID) {
+	if !protocol.ValidID(h.ID) {
 		return Card{}, false, fmt.Errorf("identifiant d'écran invalide : %q", h.ID)
 	}
 	var card Card

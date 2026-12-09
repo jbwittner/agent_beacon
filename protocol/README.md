@@ -201,7 +201,7 @@ Suite d'une `decision` ou d'un `dismiss`. L'état qui en découle arrive par l'i
 
 ### `error`
 
-Poignée de main refusée (version du protocole). Le serveur n'envoie plus rien sur ce port ensuite ; l'afficheur montre `text` en plein écran. Exemple : [`examples/error-protocol.json`](examples/error-protocol.json).
+Poignée de main refusée : version du protocole différente, ou `id` déjà relié par un autre port (« Identifiant déjà relié par un autre port : … », deux écrans ne peuvent pas porter le même identifiant). Le serveur n'envoie plus rien sur ce port ensuite ; l'afficheur montre `text` en plein écran. Exemple : [`examples/error-protocol.json`](examples/error-protocol.json).
 
 ## Réduction à la taille maximale
 
@@ -229,6 +229,6 @@ Ces longueurs sont un garde-fou de taille ; l'écran tronque ensuite à sa polic
 
 ## Côté serveur
 
-`server/internal/protocol` : types des messages (`Hello`, `Decision`, `Dismiss`, `Ping`, `Snapshot`, `Result`, `Error`), `Decode` (lecture tolérante des messages d'afficheur ; `id` contrôlé, rubriques filtrées, `max_bytes` ramenée), `Encode`, le catalogue des rubriques (`Catalog`, `Offered` : ce qu'une fiche peut cocher pour un `hello`), et `Stream`, qui construit les instantanés successifs d'une liaison selon ses réglages (`Settings` : rubriques envoyées, taille maximale, réponses, sons) et garde le dernier envoyé (`Last`, pour contrôler les gestes). L'onglet Afficheurs de la page de suivi montre l'instantané que recevrait un écran avec une fiche fictive « tout coché, 16 Kio » (`AllSettings`) ; `GET /api/instantane` le donne en JSON. Les fiches (`afficheurs.json`) et la liaison USB elle-même (détection, `hello`, envoi, réception) arrivent avec la suite de S19.
+`server/internal/protocol` : types des messages (`Hello`, `Decision`, `Dismiss`, `Ping`, `Snapshot`, `Result`, `Error`), `Decode` (lecture tolérante des messages d'afficheur ; `id` contrôlé, rubriques filtrées, `max_bytes` ramenée), `Encode`, le catalogue des rubriques (`Catalog`, `Offered` : ce qu'une fiche peut cocher pour un `hello`), et `Stream`, qui construit les instantanés successifs d'une liaison selon ses réglages (`Settings` : rubriques envoyées, taille maximale, réponses, sons) et garde le dernier envoyé (`Last`, pour contrôler les gestes). L'onglet Afficheurs de la page de suivi montre l'instantané que recevrait un écran avec une fiche fictive « tout coché, 16 Kio » (`AllSettings`) ; `GET /api/instantane` le donne en JSON. Les fiches sont dans `server/internal/displays` (`afficheurs.json`), la liaison USB elle-même (détection des ports, poignée de main, envoi, gestes contrôlés sur le dernier instantané envoyé, battement, perte, carte figée) dans `server/internal/link` ; voir `docs/serveur.md`.
 
 Réécrire les exemples d'instantanés après un changement voulu : `cd server && go test ./internal/protocol -update`, puis relire le diff (ils sont la spécification).

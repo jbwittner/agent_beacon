@@ -202,6 +202,15 @@ func (st *Stream) Next(in Input) Snapshot {
 	return snap
 }
 
+// SetSettings : de nouveaux réglages (fiche modifiée dans la page), copiés,
+// taille ramenée, sans recommencer la liaison : seq continue et les
+// notifications déjà vues ne sonnent pas de nouveau.
+func (st *Stream) SetSettings(s Settings) {
+	s.Sections = maps.Clone(s.Sections)
+	s.MaxBytes = limit(s.MaxBytes)
+	st.settings = s
+}
+
 // Last : le dernier instantané rendu par Next (zéro avant le premier) ; la
 // liaison s'en sert pour n'accepter une décision ou un acquittement que sur
 // ce que l'écran a reçu.
