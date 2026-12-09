@@ -16,6 +16,7 @@ import (
 
 	"github.com/jbwittner/agent_beacon/server/internal/config"
 	"github.com/jbwittner/agent_beacon/server/internal/core"
+	"github.com/jbwittner/agent_beacon/server/internal/quotas"
 	"github.com/jbwittner/agent_beacon/server/internal/sources/fake"
 	"github.com/jbwittner/agent_beacon/server/internal/web"
 )
@@ -117,5 +118,88 @@ func TestLiveConfigSaveAndApply(t *testing.T) {
 	// pas redit même s'il attend le redémarrage).
 	if res, err := l.Save(again, l.Form().Version); err != nil || len(res.Changed) != 0 {
 		t.Fatalf("sans changement : %+v %v", res, err)
+	}
+}
+
+// quotaMeter : faux mesureur, une mesure réussie à chaque appel.
+type quotaMeter struct{ calls atomic.Int32 }
+
+func (m *quotaMeter) Measure(context.Context) (quotas.Result, error) {
+	m.calls.Add(1)
+	return quotas.Result{Requested: true, MeasuredAt: time.Now().Round(0),
+		Windows: []core.QuotaWindow{{Name: core.WindowMonth, Known: true, Used: 0.5}}}, nil
+}
+func (m *quotaMeter) Present(context.Context) (bool, error) { return true, nil }
+func (m *quotaMeter) Describe() string                      { return "faux mesureur" }
+
+func TestLiveApplyQuotas(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "config.json")
+	c := core.New(core.Options{})
+	claudeMeter, copilotMeter := &quotaMeter{}, &quotaMeter{}
+	m := &quotas.Manager{Dir: t.TempDir(), Meters: map[string]quotas.Meter{quotas.Claude: claudeMeter, quotas.Copilot: copilotMeter},
+		Publish: func(q core.Quota) { c.SetQuota(q) }, Clear: c.ClearQuota}
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan struct{})
+	go func() { m.Run(ctx, settingsFrom(config.Default().Quotas)); close(done) }()
+	defer func() { cancel(); <-done }()
+	deadline := time.Now().Add(2 * time.Second)
+	for copilotMeter.calls.Load() == 0 || claudeMeter.calls.Load() == 0 {
+		if time.Now().After(deadline) {
+			t.Fatal("aucune mesure au lancement")
+		}
+		time.Sleep(time.Millisecond)
+	}
+
+	var timeout atomic.Int64
+	l := &liveConfig{path: path, core: c, log: log.New(io.Discard, "", 0), timeout: &timeout, applied: config.Default(), quotas: m}
+	v := formOf(config.Default())
+	v.Del("quotas.copilot.enabled")
+	v.Set("quotas.stale_min", "60")
+	res, err := l.Save(v, l.Form().Version)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !slices.Equal(res.Changed, []string{"quotas.copilot.enabled", "quotas.stale_min"}) || len(res.Notes) != 0 {
+		t.Fatalf("Changed %v, Notes %v", res.Changed, res.Notes)
+	}
+	d := m.Details()
+	if !d[0].Enabled || d[1].Enabled || d[1].Stopped == "" {
+		t.Fatalf("Details : %+v", d)
+	}
+	for _, q := range c.Snapshot().Quotas {
+		switch q.Provider {
+		case quotas.Copilot:
+			if q.Status != core.QuotaDisabled || len(q.Windows) != 0 {
+				t.Errorf("Copilot désactivé : %+v", q)
+			}
+		case quotas.Claude:
+			if q.StaleAfterS != 3600 {
+				t.Errorf("Claude, seuil périmé non suivi : %+v", q)
+			}
+		}
+	}
+	calls := copilotMeter.calls.Load()
+	time.Sleep(20 * time.Millisecond)
+	if copilotMeter.calls.Load() != calls {
+		t.Fatal("Copilot mesuré après désactivation")
+	}
+
+	// -demo : aucun gestionnaire, la clé est écrite mais sans effet.
+	demo := &liveConfig{path: filepath.Join(t.TempDir(), "config.json"), core: c, log: log.New(io.Discard, "", 0), timeout: &timeout, applied: config.Default()}
+	res, err = demo.Save(v, demo.Form().Version)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !slices.Equal(res.Notes, []string{"quotas.copilot.enabled : sans effet avec -demo.", "quotas.stale_min : sans effet avec -demo."}) {
+		t.Fatalf("notes en -demo : %q", res.Notes)
+	}
+}
+
+func TestSettingsFrom(t *testing.T) {
+	got := settingsFrom(config.Quotas{Claude: config.QuotaProvider{Enabled: true, IntervalMin: 7},
+		Copilot: config.QuotaProvider{IntervalMin: 3}, StaleMin: 45})
+	want := quotas.Settings{ClaudeOn: true, ClaudeEvery: 7 * time.Minute, CopilotEvery: 3 * time.Minute, StaleAfter: 45 * time.Minute}
+	if got != want {
+		t.Fatalf("%+v", got)
 	}
 }

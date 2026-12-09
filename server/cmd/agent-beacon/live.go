@@ -16,6 +16,7 @@ import (
 	"github.com/jbwittner/agent_beacon/server/internal/core"
 	"github.com/jbwittner/agent_beacon/server/internal/logfile"
 	"github.com/jbwittner/agent_beacon/server/internal/menubar"
+	"github.com/jbwittner/agent_beacon/server/internal/quotas"
 	"github.com/jbwittner/agent_beacon/server/internal/web"
 )
 
@@ -36,6 +37,7 @@ type liveConfig struct {
 	icon    *iconControl
 	timeout *atomic.Int64 // délai des demandes en nanosecondes (hooks, bouton)
 	hooks   func() web.Check
+	quotas  *quotas.Manager // nil avec -demo : les quotas de test ne se règlent pas
 
 	mu      sync.Mutex
 	applied config.Config // ce qui tourne
@@ -154,6 +156,11 @@ func (l *liveConfig) apply(key string, c config.Config) string {
 		if err := l.core.SetEnabled("opencode", c.Opencode.Enabled, opencodeOff); err != nil {
 			return err.Error()
 		}
+	case "quotas.claude.enabled", "quotas.claude.interval_min", "quotas.copilot.enabled", "quotas.copilot.interval_min", "quotas.stale_min":
+		if l.quotas == nil {
+			return key + " : sans effet avec -demo."
+		}
+		l.quotas.Apply(settingsFrom(c.Quotas))
 	default:
 		return key + " : pris en compte au prochain démarrage."
 	}

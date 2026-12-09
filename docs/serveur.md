@@ -1,6 +1,6 @@
 # Le serveur
 
-`agent-beacon` est le programme du poste (Go, sans cgo, sous [`server/`](../server/)). À terme, il reçoit les événements de Claude Code et d'opencode, tient les sessions et les demandes de permission, calcule ce que chaque afficheur doit montrer et le pousse aux écrans par USB série et à l'interface web. Pour l'instant, c'est son **socle** et son **cœur** : il démarre, lit sa configuration, prend son verrou, ouvre son journal, vérifie les outils suivis, lance le cœur et ses sources, [Claude Code](sources.md#claude-code) (hooks relayés par `beacon-hook`) et [opencode](sources.md#opencode) (service local), la [page de suivi](interface.md), qui sait agir, et l'[icône de barre des menus](interface.md#icône-de-barre-des-menus), puis attend l'arrêt.
+`agent-beacon` est le programme du poste (Go, sans cgo, sous [`server/`](../server/)). À terme, il reçoit les événements de Claude Code et d'opencode, tient les sessions et les demandes de permission, calcule ce que chaque afficheur doit montrer et le pousse aux écrans par USB série et à l'interface web. Pour l'instant, c'est son **socle** et son **cœur** : il démarre, lit sa configuration, prend son verrou, ouvre son journal, vérifie les outils suivis, lance le cœur et ses sources, [Claude Code](sources.md#claude-code) (hooks relayés par `beacon-hook`) et [opencode](sources.md#opencode) (service local), les [quotas](sources.md#quotas-claude-et-copilot) de Claude et de Copilot, la [page de suivi](interface.md), qui sait agir, et l'[icône de barre des menus](interface.md#icône-de-barre-des-menus), puis attend l'arrêt.
 
 Ce document décrit chaque module au fur et à mesure qu'il est écrit.
 
@@ -29,12 +29,13 @@ flowchart TD
     C --> D["Lignes de démarrage :<br/>version, configuration, journal"]
     D --> E["Vérification des outils<br/>une ligne par outil, jamais bloquante"]
     E --> E2["État des hooks de Claude Code<br/>dans settings.json, journalisé"]
-    E2 --> G["Port de la page sur 127.0.0.1<br/>pris : journalisé, non bloquant,<br/>source Claude Code en erreur"]
+    E2 --> Q["Quotas : historique relu,<br/>une ligne par fournisseur<br/>(identifiants présents ou non, sans les lire)"]
+    Q --> G["Port de la page sur 127.0.0.1<br/>pris : journalisé, non bloquant,<br/>source Claude Code en erreur"]
     G --> J["acces.json : adresse et jeton<br/>(seulement si le port est à nous)"]
-    J --> F["Lancement du cœur et de ses sources"]
+    J --> F["Lancement du cœur et de ses sources<br/>et des planificateurs de quotas activés"]
     F --> K["Page de suivi et point d'écoute des hooks"]
     K --> I["Icône beacon-menubar (macOS)<br/>absente : journalisé, non bloquant"]
-    I --> H["Attente de Ctrl-C / SIGTERM<br/>puis arrêt des sources, de la page et de l'icône,<br/>acces.json retiré"]
+    I --> H["Attente de Ctrl-C / SIGTERM<br/>puis arrêt des sources, des quotas, de la page et de l'icône,<br/>acces.json retiré"]
 ```
 
 ## Fichiers
@@ -44,10 +45,10 @@ Tous les dossiers portent le nom `agent-beacon` (module `paths`). La variable `A
 | Quoi | macOS | Ailleurs |
 | --- | --- | --- |
 | Configuration (`config.json`), programmes du service (`agent-beacon`, `beacon-menubar`, `beacon-hook`) | `~/Library/Application Support/agent-beacon/` | `~/.config/agent-beacon/` |
-| Verrou (`agent-beacon.lock`), fichier d'accès (`acces.json` : adresse et jeton local, 0600, [interface](interface.md#sécurité)), sauvegardes de `~/.claude/settings.json` avant chaque pose ou retrait des hooks (`sauvegardes-settings-claude/`, 10 gardées), état persistant des sources | `~/Library/Caches/agent-beacon/` | `~/.cache/agent-beacon/` |
+| Verrou (`agent-beacon.lock`), fichier d'accès (`acces.json` : adresse et jeton local, 0600, [interface](interface.md#sécurité)), sauvegardes de `~/.claude/settings.json` avant chaque pose ou retrait des hooks (`sauvegardes-settings-claude/`, 10 gardées), état persistant des sources, quotas (`quotas/` : `claude.json` et `copilot.json`, état de chaque planificateur, `historique.jsonl`, 35 jours de mesures ; dossier 0700, fichiers 0600, aucun secret) | `~/Library/Caches/agent-beacon/` | `~/.cache/agent-beacon/` |
 | Journal (`agent-beacon.log`, `.1`…) | `~/Library/Logs/agent-beacon/` | `~/.cache/agent-beacon/logs/` |
 
-L'ancien beacon-host (tag `v1.4.0`) utilisait les mêmes dossiers. Ce qu'il a laissé dans le cache (`claude-state.json`, `copilot-state.json`, `history.jsonl`, `beacon-host.lock`) est gardé pour l'import des quotas (étape 7) ; son journal `beacon-host.log` reste dans le dossier des logs.
+L'ancien beacon-host (tag `v1.4.0`) utilisait les mêmes dossiers. Ce qu'il a laissé dans le cache (`claude-state.json`, `copilot-state.json`, `history.jsonl`, `beacon-host.lock`) n'est jamais touché par le serveur (son import est prévu en S28) ; son journal `beacon-host.log` reste dans le dossier des logs.
 
 ## Modules
 
@@ -71,6 +72,7 @@ L'ancien beacon-host (tag `v1.4.0`) utilisait les mêmes dossiers. Ce qu'il a la
 | `internal/sources/demo` | Source de démonstration (`-demo`) : scénario inventé joué en boucle, et quotas de test qui passent par tous les niveaux. |
 | `internal/sources/claude` | Source Claude Code : hooks reçus sur `POST /hook/claude`, sessions, permissions bloquantes, questions ; transcript lu par morceaux (titre, modèle, branche, origine, contexte, début) ; relevé de `~/.claude/sessions/<pid>.json` toutes les 5 s (amorçage, sessions mortes fermées) ; installation des hooks dans `settings.json` ([docs/sources.md](sources.md#claude-code)). |
 | `internal/sources/opencode` | Source opencode : service local lu dans `service.json`, flux SSE filtré, état relu à chaque connexion, sous-agents rattachés à leur racine, décisions `once` / `reject` (jamais `always`), reconnexion ([docs/sources.md](sources.md#opencode)). |
+| `internal/quotas` | Quotas Claude (fenêtres 5 h et 7 jours) et Copilot (crédits du mois) : identifiants lus en lecture seule, requêtes, un planificateur par fournisseur (heure murale, 429 respectés, état gardé), historique sur disque, gestionnaire réglable à chaud, historique de test de `-demo` ([plus bas](#quotas), [docs/sources.md](sources.md#quotas-claude-et-copilot)). |
 | `internal/web` | Page de suivi avec ses boutons (autoriser, refuser, acquitter, pause, hooks, réglages, derrière le jeton de la page et l'origine vérifiée), onglets Afficheurs, Journal et Réglages, état en JSON (`/api/…`, alerte de quota comprise), routes à jeton local (`/hook/claude`, `/api/decision`, `/api/dismiss`, `/api/pause`) ([docs/interface.md](interface.md)). |
 | `internal/menubar` | Lancement et surveillance de l'icône de barre des menus (lancée ou arrêtée en marche selon `menubar.enabled`) (`beacon-menubar`, compilée à part dans [`menubar/`](../menubar/)). |
 | `internal/ressources` | Consommation du serveur et de l'icône (processeur, mémoire), moyenne sur 5 min, montrée par la page de suivi. |
@@ -100,7 +102,7 @@ Au démarrage (et dans `check`), une ligne par outil suivi dit s'il est install�
 
 Les apps Desktop sont **facultatives** : leur absence est dite (« absent, facultatif ») sans alarme, le CLI suffit. Chacune partage les données de son CLI : Claude Desktop le dossier `~/.claude`, opencode Desktop le même service local. Les programmes en ligne de commande (`claude`, `opencode`) ne sont pas cherchés dans le `PATH` : sous launchd, le service n'a que `/usr/bin:/bin:/usr/sbin:/sbin`, et ces programmes s'installent ailleurs (Homebrew, nix, `~/.local/bin`…) ; le verdict serait faux.
 
-Chaque source ajoutée complète cette liste (jeton de Claude Code pour les quotas, identifiants Copilot…).
+Suivent une ligne par fournisseur de [quotas](#quotas) : « quotas Claude : identifiants présents (trousseau macOS (« Claude Code-credentials »)) », « quotas Copilot : identifiants absents (fichier …/auth.json) » (facultatif), « quotas Claude : désactivés (quotas.claude.enabled = false) », ou « identifiants illisibles (…) » (à revoir). Le secret n'est pas lu (`security` sans `-w`, entrée `github-copilot` cherchée sans être décodée), rien n'est demandé, et rien du tout n'est consulté pour un fournisseur désactivé. Ces lignes vont aussi dans l'onglet Statut, avec les outils ; `-demo` n'en a pas (aucun mesureur).
 
 ### Ports USB
 
@@ -126,7 +128,7 @@ Le cœur (`internal/core`) tient les sessions d'agents et les demandes qui atten
 | Décision | demande visée, réponse (`allow_once` ou `deny`, rien d'autre), message joint à un refus (1 000 caractères au plus), qui décide. |
 | Source | nom, capacités (`reply_permission` : sait exécuter une décision), santé (`starting`, `ok`, `error` avec sa raison, `stopped`). |
 | Notification | identifiant, numéro croissant, sorte (`permission`, `question`, `failed`, `done`), session, demande (pour les deux premières), apparition, acquittée ([plus bas](#notifications)). |
-| Quota | fournisseur, statut (`ok`, `token_expired`, `auth_refused`, `no_credentials`, `unavailable`, `disabled`), fenêtres (5 h, 7 jours, mois : fraction consommée, réinitialisation, compteur), moment de la mesure, prochaine mesure, données de test. Tenus par le cœur, un par fournisseur (`SetQuota`, `ClearQuota`), dans l'état (`quotas`) : aujourd'hui seulement les données de test de `-demo`, les sources de quotas arrivent à l'étape 7. |
+| Quota | fournisseur, statut (`ok`, `token_expired`, `auth_refused`, `no_credentials`, `unavailable`, `disabled`), fenêtres (5 h, 7 jours, mois : fraction consommée, réinitialisation, compteur), moment de la mesure, prochaine mesure, seuil « périmé » (`stale_after_s`, tiré de `quotas.stale_min`), données de test. Tenus par le cœur, un par fournisseur (`SetQuota`, `ClearQuota`), dans l'état (`quotas`) : publiés par les [planificateurs de quotas](#quotas), ou les données de test de `-demo`. |
 
 Les identifiants sont préfixés par le nom de la source (`claude-code/abc`) : deux outils ne peuvent pas se marcher dessus. Les textes, niveaux et priorités montrés sont calculés à part, par les [règles d'affichage](#règles-daffichage).
 
@@ -206,7 +208,7 @@ Le journal note chaque fin (`notification claude-code/<session>#<n> : done`), sa
 | --- | --- |
 | Durées | « 3 j 4 h », « 2 j », « 1 h 05 », « 12 min », « < 1 min » ; arrondi à l'inférieur (on n'annonce jamais un reset plus tard qu'en réalité). Accompagnées de leur valeur en secondes (`reset_in_s`, `age_s`, `next_in_s`, `since_s`) que l'afficheur décompte seul |
 | Pourcentages, compteurs | « 62 % » (arrondi au plus proche, sans plafond à 100), « 2 371 / 6 000 » (milliers séparés par une espace) |
-| Niveau d'une fenêtre de quota | dans cet ordre : `absent` (donnée manquante, jamais 0 %), `expired` (réinitialisation passée), `stale` (mesure de plus de 20 min : valeur gardée, grisée), puis sur le pourcentage **arrondi** : `critical` ≥ 95 %, `warning` ≥ 80 %, sinon `normal` (un « 80 % » affiché est toujours `warning`) |
+| Niveau d'une fenêtre de quota | dans cet ordre : `absent` (donnée manquante, jamais 0 %), `expired` (réinitialisation passée), `stale` (mesure plus vieille que son seuil, `quotas.stale_min`, 20 min par défaut : valeur gardée, grisée), puis sur le pourcentage **arrondi** : `critical` ≥ 95 %, `warning` ≥ 80 %, sinon `normal` (un « 80 % » affiché est toujours `warning`) |
 | Fenêtre de quota | légende (« Session 5 h », « 7 jours », « Crédits du mois »), valeur ou « -- », anneau 0 à 100, « reset dans 1 h 30 » / « reset inconnu » / « reset atteint » / « donnée absente » |
 | Statut des quotas | message qui remplace les valeurs, propre au fournisseur : « En veille / Ouvre Claude Code », « Accès Copilot refusé / Reconnecte opencode », « Désactivé / Voir Agent Beacon sur le PC »… ; sans mesure : « En attente de données » |
 | Bas d'écran des quotas | « Maj : 7 min », « Maj : en cours », et pour une mesure ancienne « il y a 25 min · Maj : 3 min » ou « mesuré il y a 25 min » |
@@ -215,7 +217,21 @@ Le journal note chaque fin (`notification claude-code/<session>#<n> : done`), sa
 | Compteur d'agents | par fournisseur, les sessions qui **travaillent ou attendent une réponse** (`running`, `waiting`) : Claude Desktop garde un processus par session ouverte, même inactive depuis des heures, qu'on ne compte pas (même choix que l'ancien rond, qui comptait les sessions `busy`). Pastille vide à zéro, « 99+ » au-delà de 99 |
 | Sessions, demandes | « Claude · Desktop », « opencode » ; « projet · titre » ; état « Travaille », « Attend une réponse », « Au repos », « En échec » ; « 84 846 tokens » ; durée depuis le début |
 
-Les quotas n'ont pas encore de source (étape 7) : leur modèle (`core.Quota`), tenu par le cœur, et leurs règles existent et sont testés sur des données de test, que `-demo` publie aussi. Le pourcentage de contexte attendra une clé de configuration donnant la fenêtre de chaque modèle.
+Le pourcentage de contexte attendra une clé de configuration donnant la fenêtre de chaque modèle.
+
+### Quotas
+
+`internal/quotas` mesure les vrais quotas des abonnements ; les points d'accès, ce qui est lu et ce qui ne sort jamais sont dans [docs/sources.md](sources.md#quotas-claude-et-copilot).
+
+| Pièce | Rôle |
+| --- | --- |
+| Mesureurs (`ClaudeMeter`, `CopilotMeter`, interface `Meter`) | `Measure` (identifiants relus si besoin, requête, lecture), `Present` (identifiants là, sans lire le secret), `Describe` (où ils sont lus). Construire un mesureur ne lit rien. |
+| Planificateur (`Poller`) | un par fournisseur, dans sa goroutine : échéance en heure murale vérifiée toutes les 5 s, ±10 %, attente après 429, réessai 1 min sans requête ; publie chaque résultat dans le cœur, garde chaque mesure réussie dans l'historique et son état dans `<cache>/quotas/<fournisseur>.json` (écriture atomique). `Details` : origine des identifiants, intervalle, prochaine mesure, attente après 429, dernier incident. |
+| Historique (`History`) | `<cache>/quotas/historique.jsonl`, une ligne par mesure réelle, 35 jours ; relu au démarrage (illisible : journalisé, le serveur tourne sans courbes), `Since` pour les graphes. |
+| Gestionnaire (`Manager`) | lancé par `serve` sur la vie du serveur (`Run`) : lance les planificateurs des fournisseurs activés, publie `disabled` (sans fenêtres) pour les autres. `Apply` (onglet Réglages, clés `quotas.*`) : désactivé, le planificateur est arrêté **et attendu** avant de publier `disabled` (aucune publication en retard ne peut l'écraser) ; réactivé, le quota publié est oublié (« en attente de données ») puis le planificateur relancé, état relu ; intervalle et seuil « périmé » passent à chaque planificateur (republication si l'échéance ou le seuil change). `Details` (Claude puis Copilot, désactivés compris avec leur raison) ne bloque jamais sur un arrêt en cours. `Startup` / `StartupLines` : les lignes de démarrage et de `check`. |
+| Démo (`Demo`) | avec `-demo`, aucun gestionnaire ni mesureur : un historique de test en mémoire (7 jours de Claude, 30 jours de Copilot, un point toutes les 10 min, jamais écrit), origine « données de test ». |
+
+À l'arrêt, `serve` attend la fin des planificateurs (une mesure en cours est abandonnée sans rien changer). Les fichiers de l'ancien beacon-host (`claude-state.json`, `copilot-state.json`, `history.jsonl` à la racine du cache) ne sont jamais lus ni touchés.
 
 ### Protocole
 

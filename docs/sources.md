@@ -8,6 +8,8 @@ Une **source** branche un outil d'agent sur le cœur du serveur : elle publie se
 | `claude-code` | Claude Code : CLI, Desktop, autonome (`claude -p`) | S8 (réception des hooks), S9 (transcript, installation des hooks) | oui |
 | `opencode` | opencode : TUI (CLI) et Desktop, par leur service local commun | S12 (suivi), S13 (réponses) | oui (`once` / `reject`, jamais `always`) |
 
+Les quotas des abonnements (Claude, Copilot) ne sont pas une source du cœur, mais ils lisent aussi des identifiants des outils : voir [Quotas](#quotas-claude-et-copilot).
+
 ## Claude Code
 
 Paquet `internal/sources/claude`, programme `beacon-hook` (`server/cmd/beacon-hook`). Choix tranché par l'essai S1 ([docs/essais/hooks-claude.md](essais/hooks-claude.md)) : des hooks `command` vers un petit binaire, parce que les hooks HTTP de Claude Code ne sont pas silencieux quand le serveur est arrêté et ne reçoivent pas `SessionStart`.
@@ -263,3 +265,53 @@ Décision : `POST /api/session/{session}/permission/{demande}/reply?location[dir
 - Unitaires, contre un faux service (`httptest`) fidèle à l'API 2.4 : état initial (sous-agent rattaché, session trop ancienne ignorée, contexte, branche, filtre du flux), chaque événement, décisions (route, dossier, corps, jamais `always`, 404), reconnexion vers un service redémarré (nouveau port, nouveau mot de passe), perte de liaison, filtre refusé, `service.json` invalide, mot de passe jamais dans le journal.
 - **Bout en bout** : `./dev.sh e2e opencode` contre le vrai service opencode du poste, à lancer avant (opencode Desktop ou la TUI ; en échec sinon, `BEACON_E2E_OPENCODE=required`) ; à part des tests de Claude et pas en CI pour l'instant : un serveur de test à part suit le service ; une session d'essai, créée par l'API comme le fait un client, avec une règle « demander » sur le shell et le modèle `github-copilot/claude-haiku-5.5` (`BEACON_E2E_OPENCODE_MODEL` pour un autre), demande `touch` : refusée avec un message (fichier absent, motif recopié par l'agent), puis autorisée une fois (fichier créé) ; aucune règle « toujours » ajoutée ; sessions d'essai archivées à la fin. Quelques secondes, quelques tokens.
 - Reste à l'œil, à la main : que le dialogue de permission d'**opencode Desktop** et de la TUI se ferme bien quand la réponse vient du serveur (le service est le même, le chemin de la décision aussi).
+
+## Quotas (Claude et Copilot)
+
+Paquet `internal/quotas`, lancé par `cmd/agent-beacon` à côté du cœur. Ce n'est **pas** une source au sens du cœur (ni session ni demande) : un planificateur par fournisseur mesure les quotas de l'abonnement et les publie dans le cœur (`core.SetQuota`), d'où ils vont à la page, à l'icône (`quota_alert`) et à l'instantané des afficheurs. Réglages : clés `quotas.*`, toutes à chaud ([docs/configuration.md](configuration.md#quotas--mesure-des-quotas-claude-et-copilot)).
+
+```mermaid
+flowchart LR
+    KC["Trousseau macOS<br/>« Claude Code-credentials »<br/>(fichier .credentials.json ailleurs)"] --> CM["Mesureur Claude"]
+    AJ["auth.json d'opencode<br/>entrée github-copilot"] --> GM["Mesureur Copilot"]
+    CM -->|"GET /api/oauth/usage"| AN["api.anthropic.com"]
+    GM -->|"GET /copilot_internal/user"| GH["api.github.com"]
+    CM --> P1["Planificateur claude"]
+    GM --> P2["Planificateur copilot"]
+    P1 & P2 -->|SetQuota| CORE["Cœur"]
+    P1 & P2 --> F["cache/quotas/<br/>claude.json, copilot.json,<br/>historique.jsonl"]
+```
+
+**Points d'accès non documentés.** Ni Anthropic ni GitHub ne documentent ces deux points d'accès (ce sont ceux qu'utilisent leurs propres outils) : leur format peut changer sans préavis. Une fenêtre absente, `null` ou illisible est montrée « donnée absente », jamais 0 % ; seul un corps qui n'est pas un objet JSON est une erreur.
+
+| Fournisseur | Requête | Fenêtres |
+| --- | --- | --- |
+| Claude | `GET https://api.anthropic.com/api/oauth/usage`, `Authorization: Bearer <jeton>`, `anthropic-beta: oauth-2025-04-20` | `five_hour` (session de 5 h) et `seven_day` (7 jours) : `utilization` en pour cent, réinitialisation `resets_at` |
+| Copilot | `GET https://api.github.com/copilot_internal/user`, `Authorization: token <jeton>` | `quota_snapshots.premium_interactions` : crédits du mois consommés sur inclus (peut dépasser 100 %), réinitialisation `quota_reset_date_utc` ; illimité = fenêtre absente |
+
+Pour les deux : TLS vérifié, **redirections refusées** (le jeton ne part jamais ailleurs que vers l'origine prévue), délai 10 s, corps au plus 64 Kio (Claude) ou 256 Kio (Copilot), `User-Agent: agent-beacon/<version>`.
+
+### Ce qui est lu, et ce qui ne sort jamais
+
+- **Claude** : sous macOS, le trousseau, par `/usr/bin/security find-generic-password -s "Claude Code-credentials" -w` (macOS peut demander l'autorisation la première fois : délai 30 s) ; ailleurs (Linux, CI), `$CLAUDE_CONFIG_DIR/.credentials.json` ou `~/.claude/.credentials.json`. Seuls `claudeAiOauth.accessToken` et `expiresAt` sont décodés ; le **refresh token n'est jamais décodé**. Jeton relu s'il manque ou expire dans moins de 60 s ; jamais de requête avec un jeton expiré (« ouvre Claude Code », qui le renouvelle) ; après un 401, une seule relecture et un seul nouvel essai.
+- **Copilot** : `$XDG_DATA_HOME/opencode/auth.json` ou `~/.local/share/opencode/auth.json` (aussi sous macOS, comme opencode), seule l'entrée `github-copilot.refresh` (jeton GitHub durable) ; le jeton `access` n'est jamais décodé. Relu après un 401 ou tant qu'il manque.
+- Les jetons sont lus **en lecture seule**, jamais rafraîchis ni écrits : Claude Code et opencode restent seuls à les renouveler. Ils ne vivent qu'en mémoire et n'apparaissent dans **aucun** journal, fichier, message d'erreur, page ou réponse JSON (erreurs de décodage à texte fixe, corps des réponses jamais repris ; testé). Un fichier d'identifiants lisible par d'autres comptes donne un avertissement dans le journal.
+- Ce qui reste sur le disque, dans `<cache>/quotas/` (dossier 0700, fichiers 0600, écriture atomique) : `claude.json` et `copilot.json` (prochaine mesure, attente après 429, dernière mesure réussie, dernier incident) et `historique.jsonl` (une ligne par mesure réelle réussie, 35 jours) — des heures et des parts utilisées, **aucun secret**. Seuls les pourcentages et compteurs quittent le serveur, vers la page, l'icône et les afficheurs.
+- **Désactivé ou `-demo` : rien n'est lu, rien n'est demandé.** Un fournisseur désactivé (`quotas.<fournisseur>.enabled = false`, même en marche) n'a aucune goroutine : ni lecture d'identifiants, ni requête ; son quota est publié `disabled`. Avec `-demo`, aucun mesureur n'est même construit : seuls les quotas de test de la démonstration, et un historique de test en mémoire, jamais écrit.
+- Au démarrage et dans `agent-beacon check`, une ligne par fournisseur dit si les identifiants sont là **sans lire le secret** (`security find-generic-password` sans `-w`, qui ne demande aucune autorisation ; entrée `github-copilot` présente dans `auth.json` sans la décoder) : « quotas Claude : identifiants présents (trousseau macOS (« Claude Code-credentials »)) », « … : identifiants absents (…) », ou « … : désactivés (quotas.claude.enabled = false) ». Aucune requête.
+
+### Planification
+
+- Échéance en **heure murale**, comparée toutes les 5 s : une mesure due part dans les 5 s d'un réveil de veille, aucune si elle n'est pas due.
+- Après une mesure réussie, ou une erreur après connexion (500, délai…) : l'intervalle (`quotas.<fournisseur>.interval_min`) ± 10 %. Après un **429** (ou un 403 limité chez GitHub) : `Retry-After` s'il est donné (jamais moins que l'intervalle, au plus 24 h), sinon une attente doublée à chaque 429, de 2 × l'intervalle jusqu'à 30 min ; remise à zéro par une réussite seulement. Sans requête partie (identifiants absents ou expirés, réseau injoignable) : nouvel essai dans 1 min, ce qui ne risque aucun 429.
+- Une erreur ne remplace ni ne rajeunit la dernière mesure réussie : elle devient « périmée » après `quotas.stale_min`. Statuts publiés : `ok`, `token_expired`, `auth_refused`, `no_credentials`, `unavailable` (aucune mesure et erreur passagère), `disabled`.
+- **Redémarrage** : l'état gardé est relu, l'échéance respectée (ramenée au plus à maintenant + 1,1 × l'intervalle) : un redémarrage ne coûte aucune requête. Une mesure gardée de moins de 24 h est republiée tout de suite.
+- **À chaud** : désactiver arrête le planificateur (une mesure en cours est abandonnée sans rien changer), attend sa fin, puis publie `disabled` ; réactiver oublie le quota publié (« en attente de données ») et relance le planificateur, état relu.
+- Journal : une ligne au changement de statut, à chaque 429 (avec la prochaine tentative), aux avertissements (une fois tant qu'ils se répètent), aux erreurs d'écriture (une fois, puis « rétabli »).
+
+### Limites
+
+- Les deux points d'accès peuvent changer ou disparaître : la carte passe alors en « indisponible » (le dernier incident dit pourquoi dans l'onglet Quotas), le reste du serveur n'est pas touché.
+- Claude renvoie des 429 persistants si on l'interroge trop souvent (d'où 10 min par défaut, 5 min au plus court). Aucun bouton « mesurer maintenant » : c'est le chemin le plus court vers ces 429.
+- Le forfait Max et d'autres fenêtres ne sont pas lus pour l'instant.
+- Tests : faux serveurs `httptest`, faux trousseau et faux fichiers, horloge factice ; aucune requête réelle dans `./dev.sh test` ni en CI (le serveur de test e2e désactive les deux fournisseurs).

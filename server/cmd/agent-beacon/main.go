@@ -41,6 +41,7 @@ import (
 	"github.com/jbwittner/agent_beacon/server/internal/menubar"
 	"github.com/jbwittner/agent_beacon/server/internal/paths"
 	"github.com/jbwittner/agent_beacon/server/internal/presence"
+	"github.com/jbwittner/agent_beacon/server/internal/quotas"
 	"github.com/jbwittner/agent_beacon/server/internal/ressources"
 	"github.com/jbwittner/agent_beacon/server/internal/single"
 	"github.com/jbwittner/agent_beacon/server/internal/sources/claude"
@@ -215,10 +216,33 @@ func serve(args []string) error {
 		}
 	}
 
-	// Icône de barre des menus : programme à part, relancé s'il plante,
-	// lancé ou arrêté en marche (menubar.enabled).
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
+
+	// Quotas Claude et Copilot : un planificateur par fournisseur activé,
+	// réglable à chaud. Avec -demo, aucun : ni identifiant lu ni requête,
+	// seulement les quotas de test de la source de démonstration.
+	var quotaManager *quotas.Manager
+	quotaSettings := settingsFrom(cfg.Quotas)
+	if withDemo {
+		logger.Print("quotas : données de test (-demo), aucune mesure")
+	} else {
+		quotaDir := filepath.Join(cache, "quotas")
+		history, err := quotas.OpenHistory(filepath.Join(quotaDir, quotas.HistoryFile), time.Now(), logger)
+		if err != nil {
+			logger.Printf("quotas : %v ; courbes vides jusqu'au prochain démarrage", err)
+			history = nil
+		}
+		quotaManager = &quotas.Manager{Dir: quotaDir, Meters: quotaMeters(), History: history, Log: logger,
+			Publish: func(q core.Quota) { c.SetQuota(q) }, Clear: c.ClearQuota}
+		for _, l := range quotaManager.Startup(ctx, quotaSettings) {
+			logger.Print(l.Text)
+			info.Tools = append(info.Tools, web.Check{OK: l.OK, Optional: l.Optional, Text: l.Text})
+		}
+	}
+
+	// Icône de barre des menus : programme à part, relancé s'il plante,
+	// lancé ou arrêté en marche (menubar.enabled).
 	icon := &iconControl{ctx: ctx, log: logger, cfg: func(enabled bool) (string, string) {
 		cc := cfg.Config
 		cc.Menubar.Enabled = enabled
@@ -249,7 +273,7 @@ func serve(args []string) error {
 	if err != nil {
 		return err
 	}
-	live := &liveConfig{path: cfg.Path, core: c, logw: file, log: logger, icon: icon, timeout: &liveTimeout, hooks: hooksCheck, applied: cfg.Config}
+	live := &liveConfig{path: cfg.Path, core: c, logw: file, log: logger, icon: icon, timeout: &liveTimeout, hooks: hooksCheck, applied: cfg.Config, quotas: quotaManager}
 	page := &web.Server{Core: c, Version: version, Port: cfg.Web.Port, Log: logger, Info: info, Usage: usage, Token: token, Claude: claudeSrc, Hooks: hooksCheck,
 		PageToken: pageToken, HooksAction: hooksAction(currentTimeout), Journal: recent, USB: ports, Config: live, IconStatus: icon.Status}
 	ports.OnChange = page.Refresh
@@ -276,6 +300,15 @@ func serve(args []string) error {
 	logger.Printf("cœur : %d source(s), délai des demandes %v", len(c.Snapshot().Sources), timeout)
 	done := make(chan error, 1)
 	go func() { done <- c.Run(ctx) }()
+	quotasDone := make(chan struct{})
+	if quotaManager != nil {
+		go func() {
+			quotaManager.Run(ctx, quotaSettings)
+			close(quotasDone)
+		}()
+	} else {
+		close(quotasDone)
+	}
 
 	if ln != nil {
 		logger.Printf("page de suivi : %s", page.URL())
@@ -299,8 +332,23 @@ func serve(args []string) error {
 	logger.Printf("arrêt (%v)", sig)
 	cancel()
 	err = <-done
-	icon.Stop() // l'icône est arrêtée avant de sortir
+	<-quotasDone // planificateurs arrêtés, une mesure en cours abandonnée
+	icon.Stop()  // l'icône est arrêtée avant de sortir
 	return err
+}
+
+// quotaMeters : les mesureurs réels (construits sans rien lire).
+func quotaMeters() map[string]quotas.Meter {
+	return map[string]quotas.Meter{quotas.Claude: quotas.NewClaudeMeter(version), quotas.Copilot: quotas.NewCopilotMeter(version)}
+}
+
+// settingsFrom traduit les clés quotas.* de la configuration.
+func settingsFrom(q config.Quotas) quotas.Settings {
+	return quotas.Settings{
+		ClaudeOn: q.Claude.Enabled, CopilotOn: q.Copilot.Enabled,
+		ClaudeEvery: time.Duration(q.Claude.IntervalMin) * time.Minute, CopilotEvery: time.Duration(q.Copilot.IntervalMin) * time.Minute,
+		StaleAfter: time.Duration(q.StaleMin) * time.Minute,
+	}
 }
 
 // iconProgram : le programme de l'icône à lancer (vide : pas d'icône) et
@@ -334,6 +382,11 @@ func check(args []string) error {
 	}
 	for _, r := range toolResults() {
 		fmt.Println(r.Line())
+	}
+	// Quotas : présence des identifiants seulement, aucune requête.
+	qm := &quotas.Manager{Meters: quotaMeters()}
+	for _, line := range qm.StartupLines(context.Background(), settingsFrom(cfg.Quotas)) {
+		fmt.Println(line)
 	}
 	return nil
 }
