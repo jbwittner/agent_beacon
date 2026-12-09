@@ -1,4 +1,3 @@
-| Dernière activité | le plus récent de l'horodatage le plus récent du transcript (message, réponse, appel d'outil, sous-agents compris) et du dernier événement de hook reçu ; ne bouge pas quand le serveur redémarre |
 # Sources
 
 Une **source** branche un outil d'agent sur le cœur du serveur : elle publie ses sessions et ses demandes, et exécute les décisions qu'on lui confie (interface `core.Source`, voir [docs/serveur.md](serveur.md#cœur)). Ce document décrit chaque source réelle ; la source de démonstration (`-demo`) et la source factice des tests sont décrites dans [docs/serveur.md](serveur.md#modules).
@@ -74,6 +73,7 @@ Claude Code écrit le fil de chaque session dans un fichier JSONL (`transcript_p
 | Branche | `gitBranch` le plus récent (`HEAD` hors branche) |
 | Origine | `entrypoint` : `cli` → Terminal, `claude-desktop` → Desktop, `sdk-cli`… → Autonome ; passe avant `sessions/<pid>.json` et l'en-tête de `beacon-hook`. **Limite** : un `claude` lancé depuis une autre session hérite de son `CLAUDE_CODE_ENTRYPOINT`, et Claude écrit cette origine héritée partout (transcript, `sessions/<pid>.json`, qui dit même `kind: interactive` pour un `claude -p`) ; constaté le 8 décembre avec un `claude -p` lancé depuis Claude Desktop, vu « Desktop », non autonome, et qui a donc eu son « Terminé ». Lancé depuis un vrai terminal, il est bien « Autonome » |
 | Début | le plus tardif du premier horodatage du transcript et du lancement du processus (`startedAt`) : une session reprise (`--resume`) compte depuis la reprise, une session vidée (`/clear`) depuis son nouveau transcript. La page en tire la durée |
+| Dernière activité | le plus récent de l'horodatage le plus récent du transcript (message, réponse, appel d'outil, sous-agents compris) et du dernier événement de hook reçu ; ne bouge pas quand le serveur redémarre |
 
 Les réponses des sous-agents (`isSidechain`) et les messages produits par Claude Code lui-même (modèle `<synthetic>`) ne comptent ni pour le modèle ni pour le contexte. Un chemin de transcript n'est retenu que s'il est absolu, propre et finit en `.jsonl` ; il n'est que lu, pour ces quelques champs.
 

@@ -1,4 +1,4 @@
-`false` : la source ne tourne pas (onglet Statut : « arrêtée », raison `désactivée (opencode.enabled = false)`) et rien n'est lu, pas même `service.json`. |# Configuration du serveur
+# Configuration du serveur
 
 Le serveur lit un fichier `config.json` facultatif au démarrage ; l'onglet **Réglages** de la page de suivi le modifie et applique la plupart des clés sans redémarrer ([docs/interface.md](interface.md#réglages)) :
 
