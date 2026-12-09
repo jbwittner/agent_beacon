@@ -43,12 +43,11 @@ func open(path string) (Port, error) {
 // exclusive : le port est à nous seuls. flock (LOCK_EX | LOCK_NB) écarte un
 // second serveur ou un outil qui verrouille aussi ; TIOCEXCL fait échouer
 // toute autre ouverture (esptool, idf.py monitor, écran série), sauf root.
-// Un verrou déjà pris = ErrBusy.
+// Un verrou déjà pris = ErrBusy ; un pilote qui ne sait pas verrouiller
+// (flock refusé autrement) n'empêche pas l'ouverture : TIOCEXCL suffit.
 func exclusive(fd uintptr) error {
 	if err := syscall.Flock(int(fd), syscall.LOCK_EX|syscall.LOCK_NB); err == syscall.EWOULDBLOCK {
 		return ErrBusy
-	} else if err != nil {
-		return fmt.Errorf("verrou : %w", err)
 	}
 	if err := ioctlVal(fd, syscall.TIOCEXCL, 0); err != nil {
 		return fmt.Errorf("ouverture exclusive : %w", err)
