@@ -47,7 +47,7 @@ type Reprise struct {
 // RepriseHistory : ce que la reprise a fait de l'ancien historique.
 // Read : lignes lues ; Imported : ajoutées ; Skipped : lues mais écartées
 // (trop vieilles, autre fournisseur, déjà présentes) ; Unreadable : lignes
-// illisibles ou trop longues.
+// illisibles, trop longues ou incomplètes (sans date ou sans fournisseur).
 type RepriseHistory struct {
 	Read       int `json:"read"`
 	Imported   int `json:"imported"`
@@ -72,7 +72,8 @@ func ReadReprise(quotaDir string) (*Reprise, error) {
 }
 
 // ReprendreBeaconHost reprend l'historique et l'état de beacon-host laissés
-// dans `cacheDir` : l'historique est fusionné dans `h` (nil : pas repris),
+// dans `cacheDir` : l'historique est fusionné dans `h` (nil : pas repris, et alors,
+// avec un ancien historique, erreur sans témoin pour réessayer),
 // l'état de chaque fournisseur est écrit dans `quotaDir` seulement si le
 // nouveau n'existe pas. Puis le témoin est écrit. Rend nil, nil si le témoin
 // existe déjà ou si rien de beacon-host n'existe (aucun fichier créé). En cas
@@ -107,6 +108,10 @@ func ReprendreBeaconHost(cacheDir, quotaDir string, h *History, now time.Time) (
 			return nil, err
 		}
 		r.State[name] = state
+	}
+	if h == nil && exists(filepath.Join(cacheDir, oldHistoryFile)) {
+		// Pas de témoin : l'historique sera repris au prochain démarrage.
+		return nil, errors.New("historique non ouvert : reprise de l'historique remise au prochain démarrage")
 	}
 	if err := writeJSONFile(witness, r); err != nil {
 		return nil, err

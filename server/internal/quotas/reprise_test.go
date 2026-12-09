@@ -102,7 +102,7 @@ func TestRepriseEtat(t *testing.T) {
 	writeState(t, copilotPath, `{"next_at":"2026-12-09T13:00:00Z","backoff_s":0}`)
 	before, _ := os.ReadFile(copilotPath)
 
-	r, err := ReprendreBeaconHost(cache, quotaDir, nil, h0)
+	r, err := ReprendreBeaconHost(cache, quotaDir, openHistory(t, "", h0, nil), h0)
 	if err != nil || r == nil {
 		t.Fatalf("reprise : %v %v", r, err)
 	}
@@ -326,5 +326,37 @@ func TestRepriseErreur(t *testing.T) {
 	}
 	if r, err := ReprendreBeaconHost(cache, quotaDir, h, h0); err != nil || r == nil || r.History.Imported != 4 {
 		t.Fatalf("nouvel essai : %+v %v", r, err)
+	}
+}
+
+// Historique non ouvert (h nil) avec un ancien historique : les états sont
+// repris, mais ni témoin ni historique ; le démarrage suivant réessaie.
+func TestRepriseHistoriqueNonOuvert(t *testing.T) {
+	cache, quotaDir := oldCache(t, "")
+	r, err := ReprendreBeaconHost(cache, quotaDir, nil, h0)
+	if err == nil || r != nil {
+		t.Fatalf("erreur attendue : %v %v", r, err)
+	}
+	if _, err := os.Stat(filepath.Join(quotaDir, RepriseFile)); err == nil {
+		t.Fatal("témoin écrit")
+	}
+	if _, err := os.Stat(filepath.Join(quotaDir, "claude.json")); err != nil {
+		t.Errorf("état non repris : %v", err)
+	}
+	h := openHistory(t, filepath.Join(quotaDir, HistoryFile), h0, nil)
+	r, err = ReprendreBeaconHost(cache, quotaDir, h, h0)
+	if err != nil || r == nil || r.History.Imported != 4 || r.State["claude"] != "déjà présent" {
+		t.Fatalf("deuxième essai : %+v %v", r, err)
+	}
+	if w, err := ReadReprise(quotaDir); err != nil || w == nil {
+		t.Errorf("témoin : %v %v", w, err)
+	}
+	// Sans ancien historique, h nil n'empêche pas le témoin.
+	cache2, quotaDir2 := oldCache(t, "")
+	if err := os.Remove(filepath.Join(cache2, "history.jsonl")); err != nil {
+		t.Fatal(err)
+	}
+	if r, err := ReprendreBeaconHost(cache2, quotaDir2, nil, h0); err != nil || r == nil {
+		t.Errorf("sans historique : %v %v", r, err)
 	}
 }
