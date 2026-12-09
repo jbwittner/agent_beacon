@@ -11,6 +11,7 @@
 <script src="/static/page.js" defer></script>
 </head>
 <body data-page="{{.Tab}}" hx-ext="sse" sse-connect="/events"{{if .Token}} hx-headers='{"X-Beacon-Token":"{{.Token}}"}'{{end}}>
+<div class="haut">
 <header>
   <h1>Agent Beacon</h1>
   <span class="version">{{.Version}}</span>
@@ -18,6 +19,7 @@
 </header>
 <div id="onglets" sse-swap="onglets">{{template "onglets" .}}</div>
 <div id="retour" class="retours" aria-live="polite"></div>
+</div>
 {{- if eq .Tab "statut"}}
 <main id="statut" sse-swap="statut">{{template "statut" .}}</main>
 {{- else if eq .Tab "afficheurs"}}

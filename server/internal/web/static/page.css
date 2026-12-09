@@ -179,9 +179,12 @@ form.decision .boutons { display: flex; justify-content: space-between; gap: 16p
 
 /* Mise en page (S15) : en-tête et onglets collés en haut, tableaux qui
    défilent sur un écran étroit. */
-header, nav.onglets { position: sticky; z-index: 2; }
-header { top: 0; border-bottom: 1px solid var(--trait); }
-nav.onglets { top: 51px; align-items: center; flex-wrap: wrap; }
+/* En-tête, onglets (avec le bandeau de pause) et retours des actions : un
+   seul bloc collé en haut. Chacun collé à part ne marche pas : la barre des
+   onglets est dans le morceau #onglets, qui n'a que sa propre hauteur. */
+.haut { position: sticky; top: 0; z-index: 3; background: var(--fond); padding-bottom: 1px; }
+header { border-bottom: 1px solid var(--trait); }
+nav.onglets { align-items: center; flex-wrap: wrap; }
 section { overflow-x: auto; }
 section h2 { display: flex; align-items: center; gap: 8px; }
 section h3 { font-size: 13px; margin: 0 0 8px; }
@@ -193,7 +196,6 @@ main { margin: 0 auto; }
 .quota-alerte + .bascule-pause { margin-left: 12px; }
 @media (max-width: 720px) {
   header, nav.onglets, main, .retours, footer { padding-left: 12px; padding-right: 12px; }
-  nav.onglets { top: 0; position: static; }
 }
 
 /* Quotas : une carte par fournisseur, jauge par fenêtre. */
@@ -237,11 +239,10 @@ form.reglages input[type="checkbox"] { margin: 0 6px 0 0; vertical-align: -1px; 
 .boutons-reglages { margin: 16px 0 0; display: flex; align-items: center; gap: 12px; }
 .retours .retour p { margin: 0; }
 .retours .retour p + p { margin-top: 4px; }
-/* Retour d'une action : collé sous les onglets, visible même en bas d'une
+/* Retour d'une action : dans le bloc du haut, visible même en bas d'une
    longue page (bouton Enregistrer des réglages). */
-.retours { position: sticky; top: 96px; z-index: 1; }
 .retours .retour { box-shadow: 0 2px 8px rgba(0, 0, 0, 0.12); }
-@media (max-width: 720px) { .retours { top: 56px; } }
+.retours .retour:last-child { margin-bottom: 8px; }
 
 /* Tri et filtre des tableaux (S18). */
 th.triable { cursor: pointer; user-select: none; white-space: nowrap; }
