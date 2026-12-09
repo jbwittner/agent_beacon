@@ -1,7 +1,8 @@
 // Package pty lance un programme dans un terminal virtuel (pseudo-terminal),
 // en Go pur : il se croit dans un vrai terminal (Claude Code interactif, par
 // exemple), et l'appelant lit son écran et tape au clavier par le côté
-// maître. Sert aux tests de bout en bout (./dev.sh e2e). macOS et Linux.
+// maître. Sert aux tests de bout en bout (./dev.sh e2e) et, par Pair, de faux
+// port série aux tests. macOS et Linux.
 package pty
 
 import (
@@ -48,6 +49,13 @@ func Start(cmd *exec.Cmd, rows, cols int) (*os.File, error) {
 		return nil, err
 	}
 	return master, nil
+}
+
+// Pair ouvre un terminal virtuel sans y lancer de programme : il renvoie le
+// côté maître, ouvert, et le chemin du côté esclave, que l'appelant ouvre
+// lui-même (faux port série des tests de internal/serial, faux écran).
+func Pair() (master *os.File, slaveName string, err error) {
+	return open()
 }
 
 // Resize change la taille du terminal (f : côté maître, programme lancé, ou

@@ -3,9 +3,11 @@ package pty
 import (
 	"bytes"
 	"io"
+	"os"
 	"os/exec"
 	"strings"
 	"sync"
+	"syscall"
 	"testing"
 	"time"
 )
@@ -84,4 +86,24 @@ func TestResizeAndSignalKeys(t *testing.T) {
 		cmd.Process.Kill()
 		t.Fatal("Ctrl-C sans effet : pas de terminal de contrôle")
 	}
+}
+
+func TestPair(t *testing.T) {
+	// Paire sans programme : ce qui est écrit côté esclave se lit côté maître.
+	master, slaveName, err := Pair()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer master.Close()
+	slave, err := os.OpenFile(slaveName, os.O_RDWR|syscall.O_NOCTTY, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer slave.Close()
+	if _, err := slave.Write([]byte("salut")); err != nil {
+		t.Fatal(err)
+	}
+	s := &screen{}
+	go io.Copy(s, master)
+	s.waitFor(t, "salut")
 }

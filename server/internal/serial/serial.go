@@ -1,0 +1,66 @@
+// Package serial ouvre un port série USB (écran relié au serveur) en Go pur,
+// sans dépendance ni cgo : appels système termios / ioctl du paquet syscall,
+// comme internal/pty. macOS et Linux ; ailleurs, Open renvoie une erreur.
+//
+// À l'ouverture, DTR et RTS sont baissés aussitôt (les lever redémarre les
+// cartes ESP32 ou les met en téléchargement) et HUPCL est retiré pour que la
+// fermeture ne les relève pas ; mode brut, 115 200 bauds (sans effet sur
+// l'USB natif de l'ESP32-S3, utile au pont CH340 du CrowPanel). Sous macOS,
+// open() lève brièvement DTR et RTS avant qu'on puisse les baisser : limite
+// connue, comme en v1.4.0.
+package serial
+
+import (
+	"errors"
+	"io"
+	"path/filepath"
+	"runtime"
+	"strings"
+	"time"
+)
+
+// Baud : débit du port.
+const Baud = 115200
+
+// WriteTimeout : une écriture qui ne passe pas dans ce délai (carte figée qui
+// ne lit plus, tampon plein) échoue avec os.ErrDeadlineExceeded.
+const WriteTimeout = 2 * time.Second
+
+// CloseTimeout : au-delà, Close abandonne la fermeture (macOS peut bloquer
+// en fermant un port dont la carte ne lit plus) et renvoie une erreur.
+const CloseTimeout = 2 * time.Second
+
+// ErrNotCallout : sous macOS, seuls les ports /dev/cu.* sont ouverts ; leur
+// jumeau /dev/tty.* attend la porteuse et peut bloquer à l'ouverture.
+var ErrNotCallout = errors.New("seuls les ports /dev/cu.* sont ouverts")
+
+// ErrUnsupported : système sans port série connu de ce paquet.
+var ErrUnsupported = errors.New("port série non pris en charge sur ce système")
+
+// Port : un port série ouvert. Read peut bloquer (une goroutine de lecture,
+// débloquée par Close). Chaque Write a WriteTimeout pour passer, sauf si
+// l'appelant a posé son propre délai par SetWriteDeadline (le temps zéro
+// rend le délai par défaut). Close vide la file de sortie et abandonne
+// après CloseTimeout ; l'appeler de nouveau rend la même erreur.
+type Port interface {
+	io.ReadWriter
+	SetWriteDeadline(time.Time) error
+	Close() error
+}
+
+// Open ouvre le port série path (sous macOS, un /dev/cu.* seulement). Un
+// port sans lignes de contrôle (pseudo-terminal) est ouvert sans régler DTR
+// et RTS.
+func Open(path string) (Port, error) {
+	if runtime.GOOS == "darwin" && !isCallout(path) {
+		return nil, ErrNotCallout
+	}
+	return open(path)
+}
+
+// isCallout : chemin propre de la forme /dev/cu.<nom>.
+func isCallout(path string) bool {
+	base := filepath.Base(path)
+	return filepath.Clean(path) == path && filepath.Dir(path) == "/dev" &&
+		strings.HasPrefix(base, "cu.") && len(base) > len("cu.")
+}

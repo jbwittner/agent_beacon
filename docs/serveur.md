@@ -64,7 +64,8 @@ L'ancien beacon-host (tag `v1.4.0`) utilisait les mêmes dossiers. Ce qu'il a la
 | `internal/logfile` | Journal plafonné avec rotation (plafond changeable en marche) ; dernières lignes gardées en mémoire pour l'onglet Journal. |
 | `internal/presence` | Vérification des outils au démarrage. |
 | `internal/usb` | Liste des ports série USB et de leur VID/PID, sans les ouvrir ; relevé toutes les 10 s pour la page (afficheurs branchés). |
-| `internal/pty` | Terminal virtuel en Go pur (`/dev/ptmx`, macOS et Linux), pour piloter Claude Code dans les tests de bout en bout. |
+| `internal/serial` | Port série brut d'un écran, sans dépendance ni cgo : `/dev/cu.*` seulement, DTR et RTS baissés, `HUPCL` retiré, écriture et fermeture bornées à 2 s (voir [Port série](#port-série)). |
+| `internal/pty` | Terminal virtuel en Go pur (`/dev/ptmx`, macOS et Linux), pour piloter Claude Code dans les tests de bout en bout ; `Pair` donne une paire sans programme (faux port série des tests). |
 | `internal/core` | Cœur : modèle commun (session, demande, décision, notification, quota), interface des sources, cycle des demandes, file de notifications. |
 | `internal/display` | Règles d'affichage : textes français, durées, niveaux de quota, compteur d'agents, libellés ; paquet pur testé en tableaux. |
 | `internal/protocol` | Protocole serveur ↔ afficheurs : messages, limites, lecture tolérante, instantané coupé aux capacités d'un écran ([protocol/README.md](../protocol/README.md), voir [Protocole](#protocole)). |
@@ -116,6 +117,18 @@ Suivent une ligne par fournisseur de [quotas](#quotas) : « quotas Claude : iden
 Le VID/PID ne prouve donc pas le modèle : seul le `hello` de l'afficheur le fera, une fois la liaison écrite (étape 4).
 
 Pendant que le serveur tourne (page ouverte), `usb.Watcher` relit cette liste toutes les 10 s et fait renvoyer la page quand elle change : l'onglet Afficheurs et la ligne « Afficheur » du Statut disent si un modèle probable est branché, ou pourquoi aucun ne l'est. Toujours sans ouvrir de port.
+
+### Port série
+
+`internal/serial` ouvre le port USB d'un écran en Go pur, sans dépendance ni cgo (appels `termios` / `ioctl` du paquet `syscall`, macOS et Linux ; ailleurs, `Open` renvoie une erreur). La liaison avec les écrans s'en sert ; rien n'y est écrit avant un `hello` valide (règle de la liaison, pas du port).
+
+- **Seulement `/dev/cu.*`** sous macOS : un autre chemin (dont le jumeau `/dev/tty.*`, qui attend la porteuse) est refusé sans être ouvert.
+- **Ouverture** non bloquante, puis **DTR et RTS baissés** aussitôt (`TIOCMBIC` : les lever redémarre les cartes ou les met en téléchargement), puis mode brut 8N1 à 115 200 bauds, sans contrôle de flux, lignes locales, **`HUPCL` retiré** pour que la fermeture ne relève pas DTR et RTS. Un port sans lignes de contrôle (pseudo-terminal des tests : `ENOTTY`) est ouvert sans régler DTR et RTS. Limite connue : sous macOS, `open()` lève brièvement DTR et RTS avant qu'on puisse les baisser (comme en `v1.4.0`, sans redémarrer l'USB natif du rond ; le pont CH340 du CrowPanel sera vérifié sur la carte).
+- **Lecture** bloquante, dans une goroutine, débloquée par la fermeture.
+- **Écriture** : chaque `Write` a 2 s pour passer (`os.ErrDeadlineExceeded` sinon : carte figée qui ne lit plus) ; un délai posé par `SetWriteDeadline` le remplace, le temps zéro rend celui par défaut.
+- **Fermeture** : file de sortie vidée, puis fermeture dans une goroutine, abandonnée après 2 s avec une erreur (sous macOS, fermer un port dont la carte ne lit plus peut bloquer) ; un second `Close` rend la même erreur.
+
+Les tests ouvrent le côté esclave d'un pseudo-terminal (`pty.Pair`), jamais un vrai port.
 
 ### Cœur
 
