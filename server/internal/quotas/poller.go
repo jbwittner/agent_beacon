@@ -66,11 +66,12 @@ type Poller struct {
 	interval   time.Duration // 0 : defaultInterval
 	staleAfter time.Duration // 0 : display.StaleAfter
 	next       time.Time     // prochaine mesure, heure murale ; zéro : tout de suite
-	backoff    time.Duration // attente après 429, gardée jusqu'à une réussite ; 0 sinon
+	backoff    time.Duration // dernière attente après 429, gardée pour la doubler jusqu'à une réussite
 	measure    *savedMeasure // dernière mesure réussie
 	status     core.QuotaStatus
 	incident   *Incident
 	published  bool
+	runs       int    // Run en cours (compteur) : Configure peut republier
 	logStatus  string // statut de la dernière ligne de journal ("" : ok)
 	warnings   []string
 	stateErr   string
@@ -85,7 +86,7 @@ type Details struct {
 	Enabled  bool          // rempli par le gestionnaire
 	Stopped  string        // raison quand arrêté ; vide sinon
 	NextAt   time.Time     // zéro : tout de suite
-	Backoff  time.Duration // attente après 429, gardée jusqu'à une réussite ; 0 sinon
+	Backoff  time.Duration // attente après 429 en cours ; 0 sinon
 	Incident *Incident
 }
 
@@ -95,13 +96,18 @@ type Incident struct {
 	At      time.Time `json:"at"`
 	Text    string    `json:"text"` // français, sans secret
 	RetryAt time.Time `json:"retry_at"`
+	// RateLimited : l'incident est un 429 ; tant qu'il est le dernier, une
+	// attente après 429 est en cours (Details.Backoff).
+	RateLimited bool `json:"rate_limited,omitempty"`
 }
 
 // Configure change à chaud l'intervalle et le seuil « périmé » (zéro :
 // inchangé). Un intervalle raccourci ramène l'échéance au plus à maintenant
-// + max(intervalle, attente après 429 en cours) : il n'écourte jamais une
+// + max(intervalle, dernière attente après 429) : il n'écourte jamais une
 // attente après 429 ; un intervalle allongé ne la repousse pas. Le quota
-// déjà publié est republié si l'échéance ou le seuil change.
+// déjà publié est republié si l'échéance ou le seuil change, et seulement
+// pendant Run : arrêté (désactivé), le cœur garde ce que le gestionnaire y
+// a mis.
 func (p *Poller) Configure(interval, staleAfter time.Duration) {
 	p.pubMu.Lock()
 	defer p.pubMu.Unlock()
@@ -119,7 +125,7 @@ func (p *Poller) Configure(interval, staleAfter time.Duration) {
 		p.staleAfter = staleAfter
 		changed = true
 	}
-	republish := changed && p.published
+	republish := changed && p.published && p.runs > 0
 	q := p.quota()
 	p.mu.Unlock()
 	if republish {
@@ -131,6 +137,8 @@ func (p *Poller) Configure(interval, staleAfter time.Duration) {
 // chaque échéance jusqu'à l'annulation de ctx. Une mesure en cours est
 // abandonnée sans rien changer.
 func (p *Poller) Run(ctx context.Context) {
+	p.addRun(1)
+	defer p.addRun(-1)
 	p.loadState()
 	every := p.tick
 	if every <= 0 {
@@ -209,7 +217,7 @@ func (p *Poller) Poll(ctx context.Context) time.Duration {
 		p.History.Record(p.Provider, at, res.Windows)
 	} else {
 		p.status = publishedStatus(err, p.measure != nil)
-		p.incident = &Incident{At: now, Text: incidentText(err, p.next), RetryAt: p.next}
+		p.incident = &Incident{At: now, Text: incidentText(err, p.next), RetryAt: p.next, RateLimited: limited != nil}
 	}
 	p.logOutcome(err)
 	p.saveState()
@@ -223,7 +231,10 @@ func (p *Poller) Poll(ctx context.Context) time.Duration {
 func (p *Poller) Details() Details {
 	p.mu.Lock()
 	defer p.mu.Unlock()
-	d := Details{Provider: p.Provider, Interval: p.effectiveInterval(), NextAt: p.next, Backoff: p.backoff}
+	d := Details{Provider: p.Provider, Interval: p.effectiveInterval(), NextAt: p.next}
+	if p.incident != nil && p.incident.RateLimited {
+		d.Backoff = p.backoff // 0 après une réussite
+	}
 	if p.Meter != nil {
 		// Describe ne lit que des champs fixés à la construction : sans
 		// risque pendant une mesure.
@@ -354,6 +365,12 @@ func (p *Poller) publish(q core.Quota) {
 	p.mu.Lock()
 	p.published = true
 	p.mu.Unlock()
+}
+
+func (p *Poller) addRun(n int) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	p.runs += n
 }
 
 func (p *Poller) nextAt() time.Time {

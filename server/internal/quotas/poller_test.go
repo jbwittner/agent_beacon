@@ -349,13 +349,13 @@ func TestPollerPublishes(t *testing.T) {
 	}
 }
 
+// Configure republie seulement pendant Run : arrêté (désactivé), le cœur
+// garde ce que le gestionnaire y a mis.
 func TestPollerConfigureRepublishes(t *testing.T) {
 	k := newPoller(step{used: 0.4})
-	k.p.Configure(0, 30*time.Minute) // rien de publié encore : rien à republier
-	if n := len(k.pub.all()); n != 0 {
-		t.Fatalf("%d publication(s) sans mesure", n)
-	}
-	k.p.Poll(context.Background())
+	k.p.Configure(0, 30*time.Minute) // jamais lancé : rien à republier
+	stop := runPoller(t, k.p)
+	eventually(t, "première mesure", func() bool { return len(k.pub.all()) == 1 })
 	if q := k.pub.last(t); q.StaleAfterS != 1800 {
 		t.Errorf("seuil %d s, attendu 1800", q.StaleAfterS)
 	}
@@ -367,6 +367,55 @@ func TestPollerConfigureRepublishes(t *testing.T) {
 	k.p.Configure(0, 40*time.Minute) // inchangé : rien
 	if n := len(k.pub.all()); n != 2 {
 		t.Errorf("%d publications, attendu 2", n)
+	}
+	// Intervalle raccourci : l'échéance publiée suit.
+	k.p.Configure(5*time.Minute, 0)
+	if q := k.pub.last(t); len(k.pub.all()) != 3 || !q.NextAt.Equal(t0.Add(5*time.Minute)) {
+		t.Errorf("échéance republiée %v (%d publications)", q.NextAt, len(k.pub.all()))
+	}
+	stop()
+
+	// Run revenu : Configure change les réglages sans rien publier.
+	k.p.Configure(2*time.Minute, 50*time.Minute)
+	if n := len(k.pub.all()); n != 3 {
+		t.Errorf("%d publication(s) après l'arrêt", n-3)
+	}
+	if d := k.p.Details(); d.Interval != 2*time.Minute || !d.NextAt.Equal(t0.Add(2*time.Minute)) {
+		t.Errorf("réglages non pris à l'arrêt : %+v", d)
+	}
+
+	// Jamais lancé, même après une mesure publiée par Poll : rien.
+	k = newPoller(step{used: 0.4})
+	k.p.Poll(context.Background())
+	k.p.Configure(5*time.Minute, 40*time.Minute)
+	if n := len(k.pub.all()); n != 1 {
+		t.Errorf("%d publications sans Run, attendu 1 (la mesure)", n)
+	}
+}
+
+// Details.Backoff : seulement pendant une attente après 429 ; l'attente
+// gardée pour le doublement ne s'y montre pas.
+func TestPollerDetailsBackoff(t *testing.T) {
+	k := newPoller(limited)
+	k.p.Poll(context.Background())
+	if b := k.p.Details().Backoff; b != 20*time.Minute {
+		t.Errorf("après 429 : %s, attendu 20 min", b)
+	}
+	for _, s := range []step{{err: err500}, {err: expired}, {err: dialErr}} {
+		k.meter.set(s)
+		k.p.Poll(context.Background())
+		if b := k.p.Details().Backoff; b != 0 {
+			t.Errorf("après %v : %s, attendu 0", s.err, b)
+		}
+	}
+	k.meter.set(limited)
+	if wait := k.p.Poll(context.Background()); wait != 30*time.Minute || k.p.Details().Backoff != 30*time.Minute {
+		t.Errorf("429 suivant : attente %s, détail %s, attendu 30 min", wait, k.p.Details().Backoff)
+	}
+	k.meter.set(step{used: 0.4})
+	k.p.Poll(context.Background())
+	if b := k.p.Details().Backoff; b != 0 {
+		t.Errorf("après réussite : %s", b)
 	}
 }
 
@@ -454,7 +503,7 @@ func TestPollerStateRules(t *testing.T) {
 
 	// Attente après 429 reprise : respectée, puis doublée au 429 suivant.
 	writeState(t, path, `{"next_at":"2026-12-09T12:20:00Z","backoff_s":1200,`+
-		`"incident":{"at":"2026-12-09T11:40:00Z","text":"trop de requêtes (429)","retry_at":"2026-12-09T12:20:00Z"}}`)
+		`"incident":{"at":"2026-12-09T11:40:00Z","text":"trop de requêtes (429)","retry_at":"2026-12-09T12:20:00Z","rate_limited":true}}`)
 	k = newPoller(limited)
 	k.p.Configure(5*time.Minute, 0)
 	k.p.StatePath = path
@@ -463,12 +512,27 @@ func TestPollerStateRules(t *testing.T) {
 	if !d.NextAt.Equal(t0.Add(20*time.Minute)) || d.Backoff != 20*time.Minute {
 		t.Errorf("attente reprise : %+v", d)
 	}
-	wantInc := &Incident{At: t0.Add(-20 * time.Minute), Text: "trop de requêtes (429)", RetryAt: t0.Add(20 * time.Minute)}
+	wantInc := &Incident{At: t0.Add(-20 * time.Minute), Text: "trop de requêtes (429)",
+		RetryAt: t0.Add(20 * time.Minute), RateLimited: true}
 	if !reflect.DeepEqual(d.Incident, wantInc) {
 		t.Errorf("incident repris %+v", d.Incident)
 	}
 	if wait := k.p.Poll(context.Background()); wait != 30*time.Minute {
 		t.Errorf("429 après reprise : attente %s, attendu 30 min (20 doublé, plafonné)", wait)
+	}
+
+	// Attente gardée mais dernier incident autre qu'un 429 : pas d'attente
+	// en cours au détail, doublement repris au 429 suivant.
+	writeState(t, path, `{"next_at":"2026-12-09T12:05:00Z","backoff_s":1200,`+
+		`"incident":{"at":"2026-12-09T11:55:00Z","text":"mesure impossible : réponse HTTP 500 de GitHub","retry_at":"2026-12-09T12:05:00Z"}}`)
+	k = newPoller(limited)
+	k.p.StatePath = path
+	k.p.loadState()
+	if d := k.p.Details(); d.Backoff != 0 || !d.NextAt.Equal(t0.Add(5*time.Minute)) {
+		t.Errorf("après un 500 gardé : %+v", d)
+	}
+	if wait := k.p.Poll(context.Background()); wait != 30*time.Minute {
+		t.Errorf("429 après reprise d'un 500 : attente %s, attendu 30 min", wait)
 	}
 
 	// Fichier absent : mesure immédiate, sans avertissement.
@@ -571,9 +635,6 @@ func TestPollerIntervalChangeKeepsBackoff(t *testing.T) {
 	if got := k.p.Details().NextAt; got.After(t0.Add(5 * time.Minute)) {
 		t.Errorf("échéance %v, attendu au plus maintenant + 5 min", got)
 	}
-	if q := k.pub.last(t); !q.NextAt.Equal(k.p.Details().NextAt) {
-		t.Errorf("échéance publiée %v", q.NextAt)
-	}
 	// Intervalle allongé : l'échéance prévue ne recule pas.
 	k.p.Configure(15*time.Minute, 0)
 	if got := k.p.Details().NextAt; got.After(t0.Add(5 * time.Minute)) {
@@ -659,6 +720,7 @@ func TestPollerConcurrentAccess(t *testing.T) {
 	k := newPoller(step{used: 0.4}, step{err: err500}, limited, step{used: 0.5})
 	k.p.StatePath = filepath.Join(t.TempDir(), "copilot.json")
 	stop := runPoller(t, k.p)
+	eventually(t, "première mesure", func() bool { return k.meter.count() > 0 })
 	var wg sync.WaitGroup
 	for i := range 3 {
 		wg.Add(1)
