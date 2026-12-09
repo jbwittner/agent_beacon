@@ -146,3 +146,29 @@ Application à chaud dans `liveConfig` : désactiver arrête la goroutine (conte
 - Place de la fonction des graphes (`internal/charts` ou `internal/display`) et détails du dessin (marges, épaisseurs).
 - Forme exacte de l'interface entre la page et le détail des planificateurs.
 - Textes français exacts, en suivant ceux de `display.StatusTexts`.
+
+## Ajout : période des graphes au choix
+
+Demandé par l'auteur après la première version de l'onglet : les deux graphes montrent **la même période**, choisie par une rangée de boutons en haut de l'onglet Quotas : **35 j · 7 j · 48 h · 24 h · 3 h · 1 h**, **7 j par défaut** (sélectionné à l'ouverture).
+
+- Chaque bouton est un **lien** `/quotas?periode=<valeur>` (valeurs `35j`, `7j`, `48h`, `24h`, `3h`, `1h`) habillé en bouton ; le bouton de la période affichée est marqué (`aria-current="page"`). Changer de période recharge la page : le serveur ne dessine que la période choisie, l'adresse se garde en favori, aucun JavaScript de plus. Valeur absente ou inconnue : 7 j, sans erreur.
+- Le flux SSE de la page porte la période (`/events?periode=24h` sur l'onglet Quotas) pour que le morceau `quotas-detail` reste à la période choisie ; les autres onglets ne changent pas. Le lien « Quotas » de la barre ouvre 7 j.
+- Titres : « 35 derniers jours », « 7 derniers jours », « 48 dernières heures », « 24 dernières heures », « 3 dernières heures », « Dernière heure ».
+- Graduations adaptées à la période : un pas pris dans une liste fixe (10 min, 15 min, 30 min, 1 h, 3 h, 6 h, 12 h, 1 jour, 2 jours, 7 jours), le plus petit qui laisse au moins 44 px entre deux étiquettes, aligné sur l'horloge locale ; étiquettes « 14:00 » sous la journée (« mer. 03 » sur un minuit), « mer. 03 » par jour jusqu'à 7 j, « 03/12 » au-delà. Remplace le booléen `Daily`.
+- Le reste ne change pas : 600 points au plus, trous au-delà de 45 min, seuils, légende à la dernière mesure. Sur 1 h, Claude n'a qu'environ 6 points (une mesure toutes les 10 min) : c'est attendu.
+
+## Ajout : tous les quotas dans le menu de l'icône
+
+Demandé par l'auteur : le menu de l'icône ne montrait que l'alerte (le quota le plus proche de sa limite, donc parfois Copilot seul). Il montre maintenant **tous les quotas**, chaque fenêtre de chaque fournisseur suivi :
+
+```
+Quotas
+  Claude · 5 h : 31 %
+  Claude · 7 jours : 70 %
+  ⚠ Copilot · crédits du mois : 83 % (4 980 / 6 000)
+```
+
+- Les textes sont calculés par le serveur (règles `internal/display`, comme la page) et publiés dans `/api/etat` sous `quota_lines` : `[{"provider","text","level"}]`, dans l'ordre Claude, Copilot, puis les autres. L'icône ne recalcule rien.
+- Une fenêtre en attention ou critique est précédée de « ⚠ » ; une mesure périmée finit par « (périmé) » ; un fournisseur illisible ou désactivé a une seule ligne avec son message (« Claude : jeton expiré, ouvre Claude Code », « Copilot : désactivé ») ; données de test : « (test) ».
+- La ligne d'alerte à part disparaît (elle doublait une des lignes) ; l'alerte garde la couleur de l'icône et la bulle d'aide.
+- Le menu a un nombre fixe d'entrées créées au démarrage (systray) : 8 lignes de quota au plus, les autres cachées.
