@@ -167,3 +167,60 @@ func TestHistoryMemory(t *testing.T) {
 		t.Error("h nil doit rendre nil")
 	}
 }
+
+// Un point toutes les 10 min pendant 50 jours : le fichier n'est réécrit en
+// entier qu'au plus une fois par jour, et garde toujours au moins 35 jours.
+func TestHistoryRewriteAtMostDaily(t *testing.T) {
+	path := filepath.Join(t.TempDir(), HistoryFile)
+	h := openHistory(t, path, h0, nil)
+	perDay := map[int]int{}
+	for i := range 50 * 144 {
+		at := h0.Add(time.Duration(i) * 10 * time.Minute)
+		before := h.rewrites
+		h.Record(Claude, at, claudeWindows(float64(i%2)/10, 0.1))
+		if h.rewrites != before {
+			perDay[i/144]++
+		}
+	}
+	total := 0
+	for day, n := range perDay {
+		total += n
+		if n > 1 {
+			t.Errorf("jour %d : %d réécritures", day, n)
+		}
+	}
+	if total == 0 || total > 15 {
+		t.Errorf("%d réécritures en 50 jours", total)
+	}
+	end := h0.Add(50*24*time.Hour - 10*time.Minute)
+	got := h.Since(Claude, time.Time{})
+	if len(got) == 0 || got[0].At.After(end.Add(-HistoryKeep)) || got[0].At.Before(end.Add(-HistoryKeep-24*time.Hour)) {
+		t.Fatalf("plus ancien point : %v (fin %v)", got[0].At, end)
+	}
+}
+
+// Une ligne de plus de 64 Kio est une ligne illisible : sautée, comptée, et le
+// fichier réécrit sans elle ; l'historique n'est pas perdu.
+func TestHistoryLongLine(t *testing.T) {
+	path := filepath.Join(t.TempDir(), HistoryFile)
+	good := `{"at":"2026-12-09T12:00:00Z","provider":"claude","windows":{"five_hour":{"used":0.5}}}`
+	later := `{"at":"2026-12-09T12:10:00Z","provider":"claude","windows":{"five_hour":{"used":0.6}}}`
+	long := `{"at":"2026-12-09T12:05:00Z","provider":"` + strings.Repeat("x", 200<<10) + `","windows":{}}`
+	if err := os.WriteFile(path, []byte(good+"\n"+long+"\n"+later+"\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	var logs bytes.Buffer
+	h, err := OpenHistory(path, h0, log.New(&logs, "", 0))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := h.Since(Claude, time.Time{}); len(got) != 2 || got[1].Windows[core.WindowFiveHour].Used != 0.6 {
+		t.Errorf("points : %+v", got)
+	}
+	if !strings.Contains(logs.String(), "1 ligne(s) illisible(s)") {
+		t.Errorf("journal : %q", logs.String())
+	}
+	if data, _ := os.ReadFile(path); len(data) > 1024 || strings.Count(string(data), "\n") != 2 {
+		t.Errorf("fichier non réécrit : %d octets", len(data))
+	}
+}

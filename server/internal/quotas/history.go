@@ -51,13 +51,15 @@ type History struct {
 	path string
 	log  *log.Logger
 
-	mu      sync.Mutex
-	points  []Point // dans l'ordre des dates, fournisseurs mêlés
-	lastErr string
+	mu       sync.Mutex
+	points   []Point // dans l'ordre des dates, fournisseurs mêlés
+	lastErr  string
+	rewrites int // réécritures complètes réussies (vues par les tests)
 }
 
 // OpenHistory relit le fichier `path` (absent : historique vide) et oublie les
-// mesures de plus de HistoryKeep. Une ligne illisible est sautée. `path` vide :
+// mesures de plus de HistoryKeep. Une ligne illisible ou de plus de 64 Kio est
+// sautée (comptée, fichier réécrit). `path` vide :
 // en mémoire seulement. `log` nil : rien n'est journalisé.
 func OpenHistory(path string, now time.Time, logger *log.Logger) (*History, error) {
 	if logger == nil {
@@ -75,19 +77,22 @@ func OpenHistory(path string, now time.Time, logger *log.Logger) (*History, erro
 		return nil, fmt.Errorf("historique illisible : %w", err)
 	}
 	defer file.Close()
-	scanner := bufio.NewScanner(file)
-	scanner.Buffer(make([]byte, 0, 4096), 1<<16)
+	reader := bufio.NewReaderSize(file, historyMaxLine)
 	skipped := 0
-	for scanner.Scan() {
+	for {
+		line, tooLong, err := readLine(reader)
+		if err == io.EOF {
+			break
+		}
+		if err != nil {
+			return nil, fmt.Errorf("historique illisible : %w", err)
+		}
 		var p Point
-		if json.Unmarshal(scanner.Bytes(), &p) != nil || p.At.IsZero() || p.Provider == "" {
+		if tooLong || json.Unmarshal(line, &p) != nil || p.At.IsZero() || p.Provider == "" {
 			skipped++
 			continue
 		}
 		h.points = append(h.points, p)
-	}
-	if err := scanner.Err(); err != nil {
-		return nil, fmt.Errorf("historique illisible : %w", err)
 	}
 	slices.SortStableFunc(h.points, func(a, b Point) int { return a.At.Compare(b.At) })
 	if skipped > 0 {
@@ -129,7 +134,11 @@ func (h *History) Record(provider string, at time.Time, windows []core.QuotaWind
 	// Rangée à sa date : chaque fournisseur est mesuré à son rythme.
 	i := sort.Search(len(h.points), func(i int) bool { return h.points[i].At.After(p.At) })
 	h.points = slices.Insert(h.points, i, p)
-	if h.prune(p.At.Add(-24 * time.Hour)) { // au plus une réécriture par jour
+	// Au plus une réécriture par jour : seulement quand le plus ancien point a
+	// dépassé HistoryKeep d'un jour, puis coupe à HistoryKeep (couper au
+	// déclencheur réécrirait à chaque point suivant).
+	if h.points[0].At.Before(p.At.Add(-HistoryKeep - 24*time.Hour)) {
+		h.prune(p.At)
 		h.report(h.rewrite())
 		return
 	}
@@ -233,7 +242,11 @@ func (h *History) rewrite() error {
 	if err := errors.Join(writer.Flush(), tmp.Chmod(0o600), tmp.Close()); err != nil {
 		return err
 	}
-	return os.Rename(tmp.Name(), h.path)
+	if err := os.Rename(tmp.Name(), h.path); err != nil {
+		return err
+	}
+	h.rewrites++
+	return nil
 }
 
 // report journalise une erreur d'écriture la première fois, puis le retour à
@@ -251,4 +264,26 @@ func (h *History) report(err error) {
 		h.log.Print("historique : écriture rétablie")
 	}
 	h.lastErr = text
+}
+
+// historyMaxLine : au-delà, une ligne est illisible (sautée sans être gardée
+// en mémoire).
+const historyMaxLine = 64 << 10
+
+// readLine lit une ligne sans sa fin ; trop longue, elle est lue jusqu'au bout
+// sans être gardée et `tooLong` est vrai. io.EOF seulement quand il n'y a plus
+// rien (une dernière ligne sans fin est rendue).
+func readLine(r *bufio.Reader) (line []byte, tooLong bool, err error) {
+	line, isPrefix, err := r.ReadLine()
+	for isPrefix && err == nil {
+		tooLong = true
+		_, isPrefix, err = r.ReadLine()
+	}
+	if tooLong {
+		if err == io.EOF {
+			err = nil
+		}
+		return nil, true, err
+	}
+	return line, false, err
 }
