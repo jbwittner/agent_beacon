@@ -14,9 +14,12 @@ import (
 // Onglet Quotas (/quotas) et lignes des planificateurs de l'onglet Statut.
 //
 // Rendu à chaque changement du cœur et toutes les 15 s, comme le reste de la
-// page : il ne lit que le cœur et Server.Quotas, jamais la configuration
-// (l'enregistrement des réglages tient son verrou pendant qu'un
-// planificateur publie peut-être un quota : interblocage). Les dates sont à
+// page : il ne lit que le cœur et Server.Quotas
+// (le code des Quotas n'ajoute aucune lecture de la configuration, et
+// QuotaDetails ne doit jamais attendre liveConfig : l'enregistrement des
+// réglages tient son verrou pendant qu'un planificateur publie peut-être un
+// quota ; core.notify ne bloquant jamais, le Config.Form() existant de
+// view() ne peut pas s'interbloquer). Les dates sont à
 // la minute près, et les graphes s'arrêtent à la minute : le morceau n'est
 // renvoyé que si la minute ou les données changent.
 
@@ -160,6 +163,11 @@ func quotaLines(details []quotas.Details, now time.Time) []quotaLine {
 		l := quotaLine{Name: display.ProviderName(d.Provider), Running: d.Enabled}
 		if !d.Enabled {
 			l.Text = "arrêtée : " + d.Stopped
+			out = append(out, l)
+			continue
+		}
+		if d.Origin == quotas.DemoOrigin {
+			l.Text = "données de test, aucune mesure"
 			out = append(out, l)
 			continue
 		}

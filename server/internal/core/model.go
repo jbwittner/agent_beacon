@@ -297,8 +297,8 @@ type QuotaWindow struct {
 }
 
 // Quota : les quotas d'un fournisseur, tels que sa source les a mesurés.
-// Les sources de quotas arrivent à l'étape 7 ; le modèle et ses règles
-// d'affichage existent dès maintenant (données de test).
+// Mesures du serveur (internal/quotas) ; Test marque les données de test de
+// -demo.
 type Quota struct {
 	Provider string        `json:"provider"` // « claude », « copilot »
 	Status   QuotaStatus   `json:"status"`

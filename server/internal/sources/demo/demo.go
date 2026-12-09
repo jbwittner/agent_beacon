@@ -149,7 +149,7 @@ func (s *Source) quotas(i int) {
 			{Name: core.WindowFiveHour, Known: true, Used: 0.31, ResetAt: t.Add(2*time.Hour + 15*time.Minute)},
 			{Name: core.WindowSevenDay, Known: true, Used: used, ResetAt: t.Add(3*24*time.Hour + 4*time.Hour)},
 		}})
-	s.Quotas(core.Quota{Provider: "copilot", Status: core.QuotaOK, Test: true, MeasuredAt: t, NextAt: t.Add(10 * time.Minute),
+	s.Quotas(core.Quota{Provider: "copilot", Status: core.QuotaOK, Test: true, MeasuredAt: t, NextAt: t.Add(2 * time.Minute),
 		Windows: []core.QuotaWindow{
 			{Name: core.WindowMonth, Known: true, Used: 0.395, Count: 2371, Limit: 6000, ResetAt: t.Add(12 * 24 * time.Hour)},
 		}})

@@ -128,6 +128,21 @@ func TestQuotasTab(t *testing.T) {
 	}
 }
 
+func TestQuotasTabBackoff(t *testing.T) {
+	s, f, _ := quotaSetup(t)
+	f.details[0].Backoff = 20 * time.Minute
+	f.details[0].NextAt = t0.Add(15 * time.Minute)
+	body := get(t, s, "GET", "127.0.0.1:7342", "/quotas").Body.String()
+	for _, want := range []string{"en attente après 429", "jusqu'à", ">10:15:00</time>"} {
+		if !strings.Contains(cardOf(t, body, "claude"), want) {
+			t.Errorf("carte Claude sans %q", want)
+		}
+	}
+	if strings.Contains(cardOf(t, body, "copilot"), "en attente après 429") {
+		t.Error("attente inventée pour Copilot")
+	}
+}
+
 func TestQuotasTabStatusText(t *testing.T) {
 	s, f, c := quotaSetup(t)
 	c.SetQuota(core.Quota{Provider: "claude", Status: core.QuotaTokenExpired, MeasuredAt: t0.Add(-time.Hour)})
@@ -267,5 +282,18 @@ func TestActivityQuotasLink(t *testing.T) {
 	}
 	if strings.Contains(body, "étape 7") {
 		t.Error("texte « étape 7 » resté")
+	}
+}
+
+func TestStatusQuotaLinesDemo(t *testing.T) {
+	s, f, _ := quotaSetup(t)
+	f.details[0].Origin = quotas.DemoOrigin
+	f.details[0].NextAt = time.Time{}
+	body := get(t, s, "GET", "127.0.0.1:7342", "/statut").Body.String()
+	if !strings.Contains(body, "données de test, aucune mesure") {
+		t.Error("ligne de démo absente")
+	}
+	if strings.Contains(body, "Claude</th><td>mesure toutes") {
+		t.Error("démo : « mesure toutes les » alors qu'aucune mesure ne tourne")
 	}
 }
