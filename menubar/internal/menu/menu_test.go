@@ -26,7 +26,7 @@ func TestLabels(t *testing.T) {
 		}},
 		{"vide", feed.Update{Connected: true}, Labels{
 			Tooltip: "Agent Beacon : aucune demande en attente", Requests: "Aucune demande en attente",
-			Sessions: "Aucune session suivie", Sources: "Aucune source", Pause: PauseOn,
+			Sessions: "Aucune session suivie", Sources: "Aucune source", Displays: "Aucun afficheur relié", Pause: PauseOn,
 		}},
 		{"une", feed.Update{Connected: true, Snap: feed.Snapshot{
 			Sources:  []feed.Source{source("demo", "ok")},
@@ -34,7 +34,7 @@ func TestLabels(t *testing.T) {
 			Requests: []feed.Request{{ID: "r"}},
 		}}, Labels{
 			Title: "1", Tooltip: "Agent Beacon : 1 demande en attente", Requests: "1 demande en attente",
-			Sessions: "1 session suivie", Sources: "Sources : demo branchée", Pause: PauseOn,
+			Sessions: "1 session suivie", Sources: "Sources : demo branchée", Displays: "Aucun afficheur relié", Pause: PauseOn,
 		}},
 		{"plusieurs, pause", feed.Update{Connected: true, Snap: feed.Snapshot{
 			Paused:   true,
@@ -43,20 +43,20 @@ func TestLabels(t *testing.T) {
 			Requests: []feed.Request{{ID: "r"}, {ID: "q"}},
 		}}, Labels{
 			Title: "2", Tooltip: "Agent Beacon : 2 demandes en attente", Requests: "2 demandes en attente",
-			Sessions: "3 sessions suivies", Sources: "Sources : claude-code en erreur, opencode arrêtée", Paused: true, Pause: PauseOff,
+			Sessions: "3 sessions suivies", Sources: "Sources : claude-code en erreur, opencode arrêtée", Displays: "Aucun afficheur relié", Paused: true, Pause: PauseOff,
 		}},
 		{"alerte de quota", feed.Update{Connected: true, Snap: feed.Snapshot{
 			QuotaAlert: &feed.QuotaAlert{Level: "critical", Text: "Claude · 7 jours : 96 %", Test: true},
 		}}, Labels{
 			Tooltip: "Agent Beacon : aucune demande en attente · quota Claude · 7 jours : 96 %", Requests: "Aucune demande en attente",
-			Sessions: "Aucune session suivie", Sources: "Aucune source", Pause: PauseOn,
+			Sessions: "Aucune session suivie", Sources: "Aucune source", Displays: "Aucun afficheur relié", Pause: PauseOn,
 			AlertLevel: "critical",
 		}},
 		{"niveau inconnu ignoré", feed.Update{Connected: true, Snap: feed.Snapshot{
 			QuotaAlert: &feed.QuotaAlert{Level: "stale", Text: "x"},
 		}}, Labels{
 			Tooltip: "Agent Beacon : aucune demande en attente", Requests: "Aucune demande en attente",
-			Sessions: "Aucune session suivie", Sources: "Aucune source", Pause: PauseOn,
+			Sessions: "Aucune session suivie", Sources: "Aucune source", Displays: "Aucun afficheur relié", Pause: PauseOn,
 		}},
 	} {
 		if got := For(c.in); !reflect.DeepEqual(got, c.want) {
@@ -100,5 +100,30 @@ func TestQuotaMenu(t *testing.T) {
 	}
 	if l := For(feed.Update{Connected: true}); len(l.Quotas) != 0 {
 		t.Errorf("sans quota : %q", l.Quotas)
+	}
+}
+
+func TestDisplaysLine(t *testing.T) {
+	d := func(name, state string) feed.Display { return feed.Display{ID: "id-" + name, Name: name, State: state} }
+	for _, c := range []struct {
+		name string
+		list []feed.Display
+		want string
+	}{
+		{"aucun", nil, "Aucun afficheur relié"},
+		{"un", []feed.Display{d("Rond du bureau", "relié")}, "Afficheur : Rond du bureau relié"},
+		{"deux", []feed.Display{d("A", "relié"), d("B", "relié")}, "Afficheurs : 2 reliés (A, B)"},
+		{"libéré ou figé pas compté", []feed.Display{d("A", "libéré"), d("B", "relié"), d("C", "figé, nouvel essai à 10:00:00")}, "Afficheur : B relié"},
+		{"seulement libérés", []feed.Display{d("A", "libéré")}, "Aucun afficheur relié"},
+		{"sans nom : l'identifiant", []feed.Display{{ID: "rond-1", State: "relié"}}, "Afficheur : rond-1 relié"},
+	} {
+		got := For(feed.Update{Connected: true, Snap: feed.Snapshot{Displays: c.list}}).Displays
+		if got != c.want {
+			t.Errorf("%s : %q, attendu %q", c.name, got, c.want)
+		}
+	}
+	// Serveur injoignable : la ligne est cachée (vide).
+	if got := For(feed.Update{Err: errors.New("refusé")}).Displays; got != "" {
+		t.Errorf("injoignable : %q", got)
 	}
 }

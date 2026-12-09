@@ -26,6 +26,16 @@ type Snapshot struct {
 	// QuotaLines : une ligne par fenêtre de quota de chaque fournisseur, texte
 	// et niveau calculés par le serveur ; l'icône les montre telles quelles.
 	QuotaLines []QuotaLine `json:"quota_lines"`
+	// Displays : les écrans connus sur un port ; seuls ceux dont l'état est
+	// « relié » comptent.
+	Displays []Display `json:"displays"`
+}
+
+// Display : un écran vu sur un port (/api/etat du serveur).
+type Display struct {
+	ID    string `json:"id"`
+	Name  string `json:"name"`
+	State string `json:"state"`
 }
 
 // QuotaAlert : alerte de quota donnée par le serveur.

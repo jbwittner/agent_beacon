@@ -30,14 +30,15 @@ const opencodeOff = "désactivée (opencode.enabled = false)"
 // liveConfig : la configuration du serveur en marche, vue et modifiée par
 // l'onglet Réglages (web.ConfigEditor).
 type liveConfig struct {
-	path    string
-	core    *core.Core
-	logw    *logfile.Writer
-	log     *log.Logger
-	icon    *iconControl
-	timeout *atomic.Int64 // délai des demandes en nanosecondes (hooks, bouton)
-	hooks   func() web.Check
-	quotas  *quotas.Manager // nil avec -demo : les quotas de test ne se règlent pas
+	path     string
+	core     *core.Core
+	logw     *logfile.Writer
+	log      *log.Logger
+	icon     *iconControl
+	timeout  *atomic.Int64 // délai des demandes en nanosecondes (hooks, bouton)
+	hooks    func() web.Check
+	quotas   *quotas.Manager               // nil avec -demo : les quotas de test ne se règlent pas
+	displays interface{ SetEnabled(bool) } // liaisons USB des afficheurs ; nil : rien à régler
 
 	mu      sync.Mutex
 	applied config.Config // ce qui tourne
@@ -155,6 +156,10 @@ func (l *liveConfig) apply(key string, c config.Config) string {
 	case "opencode.enabled":
 		if err := l.core.SetEnabled("opencode", c.Opencode.Enabled, opencodeOff); err != nil {
 			return err.Error()
+		}
+	case "displays.enabled":
+		if l.displays != nil {
+			l.displays.SetEnabled(c.Displays.Enabled)
 		}
 	case "quotas.claude.enabled", "quotas.claude.interval_min", "quotas.copilot.enabled", "quotas.copilot.interval_min", "quotas.stale_min":
 		if l.quotas == nil {

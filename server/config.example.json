@@ -21,6 +21,9 @@
   "opencode": {
     "enabled": true
   },
+  "displays": {
+    "enabled": true
+  },
   "quotas": {
     "claude": {
       "enabled": true,

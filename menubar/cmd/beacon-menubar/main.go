@@ -54,8 +54,8 @@ func main() {
 
 // items : les entrées du menu mises à jour par le flux.
 type items struct {
-	requests, sessions, sources, paused, quotasTitle, pause *systray.MenuItem
-	quotas                                                  [menu.MaxQuotaLines]*systray.MenuItem
+	requests, sessions, sources, displays, paused, quotasTitle, pause *systray.MenuItem
+	quotas                                                            [menu.MaxQuotaLines]*systray.MenuItem
 }
 
 // ready : construit l'icône et le menu, puis suit le serveur.
@@ -68,6 +68,7 @@ func ready(ctx context.Context, url string, parent int, accessPath string) {
 		requests: systray.AddMenuItem("Connexion au serveur…", ""),
 		sessions: systray.AddMenuItem("", ""),
 		sources:  systray.AddMenuItem("", ""),
+		displays: systray.AddMenuItem("", ""),
 		paused:   systray.AddMenuItem("En pause : aucune décision acceptée", ""),
 	}
 	// Une barre sépare les quotas de l'état du serveur au-dessus. Les entrées
@@ -80,11 +81,12 @@ func ready(ctx context.Context, url string, parent int, accessPath string) {
 		it.quotas[i].Disable()
 		it.quotas[i].Hide()
 	}
-	for _, m := range []*systray.MenuItem{it.requests, it.sessions, it.sources, it.paused, it.quotasTitle} {
+	for _, m := range []*systray.MenuItem{it.requests, it.sessions, it.sources, it.displays, it.paused, it.quotasTitle} {
 		m.Disable()
 	}
 	it.sessions.Hide()
 	it.sources.Hide()
+	it.displays.Hide()
 	it.paused.Hide()
 	it.quotasTitle.Hide()
 	systray.AddSeparator()
@@ -179,6 +181,7 @@ func show(l menu.Labels, it items, canPause bool) {
 	it.sessions.SetTitle(l.Sessions)
 	it.sessions.Show()
 	toggle(it.sources, l.Sources)
+	toggle(it.displays, l.Displays)
 	if len(l.Quotas) > 0 {
 		it.quotasTitle.Show()
 	} else {

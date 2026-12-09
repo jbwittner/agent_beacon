@@ -65,6 +65,7 @@ var infos = map[string]fieldInfo{
 	"notifications.failed":        {Help: "Notification quand un tour se termine en échec."},
 	"notifications.done":          {Help: "Notification quand un tour se termine."},
 	"opencode.enabled":            {Help: "Suivre le service local d'opencode (sessions et permissions)."},
+	"displays.enabled":            {Help: "Ouvrir les liaisons USB avec les afficheurs ; désactivé : aucun port ouvert, liaisons fermées. Les fiches sont dans afficheurs.json."},
 	"quotas.claude.enabled":       {Help: "Mesurer les quotas Claude ; désactivé : aucune requête, aucun identifiant lu."},
 	"quotas.claude.interval_min":  {Help: "Minutes entre deux mesures des quotas Claude ; plus court risque des refus (429) d'Anthropic.", Min: MinClaudeIntervalMin, Max: MaxIntervalMin, Unit: "min"},
 	"quotas.copilot.enabled":      {Help: "Mesurer les quotas Copilot ; désactivé : aucune requête, aucun identifiant lu."},
@@ -80,6 +81,7 @@ var SectionNames = map[string]string{
 	"menubar":       "Icône de barre des menus",
 	"notifications": "Notifications",
 	"opencode":      "opencode",
+	"displays":      "Afficheurs",
 	"quotas":        "Quotas",
 }
 

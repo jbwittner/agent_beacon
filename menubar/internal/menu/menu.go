@@ -18,6 +18,9 @@ type Labels struct {
 	Requests string // ligne d'état des demandes
 	Sessions string
 	Sources  string
+	// Displays : ligne des afficheurs reliés (« Afficheur : Rond relié ») ; vide :
+	// serveur injoignable, ligne cachée.
+	Displays string
 	Paused   bool // ligne « En pause » visible
 	// Quotas : une ligne par fenêtre de quota, telle que le serveur l'a
 	// écrite (au plus MaxQuotaLines) ; vide : la section est cachée.
@@ -55,6 +58,7 @@ func For(u feed.Update) Labels {
 		Requests: count(n, "Aucune demande en attente", "demande en attente", "demandes en attente"),
 		Sessions: count(len(s.Sessions), "Aucune session suivie", "session suivie", "sessions suivies"),
 		Sources:  sources(s.Sources),
+		Displays: displays(s.Displays),
 		Paused:   s.Paused,
 		Pause:    PauseOn,
 	}
@@ -73,6 +77,30 @@ func For(u feed.Update) Labels {
 		l.Tooltip += " · quota " + a.Text
 	}
 	return l
+}
+
+// StateLinked : l'état d'un écran relié dans /api/etat.
+const StateLinked = "relié"
+
+// displays : la ligne des afficheurs reliés, par nom (l'identifiant à défaut).
+func displays(list []feed.Display) string {
+	var names []string
+	for _, d := range list {
+		if d.State != StateLinked {
+			continue
+		}
+		if d.Name == "" {
+			d.Name = d.ID
+		}
+		names = append(names, d.Name)
+	}
+	switch len(names) {
+	case 0:
+		return "Aucun afficheur relié"
+	case 1:
+		return "Afficheur : " + names[0] + " relié"
+	}
+	return fmt.Sprintf("Afficheurs : %d reliés (%s)", len(names), strings.Join(names, ", "))
 }
 
 func count(n int, none, one, many string) string {

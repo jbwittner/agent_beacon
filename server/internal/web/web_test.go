@@ -20,6 +20,7 @@ import (
 	"time"
 
 	"github.com/jbwittner/agent_beacon/server/internal/core"
+	"github.com/jbwittner/agent_beacon/server/internal/link"
 	"github.com/jbwittner/agent_beacon/server/internal/ressources"
 	"github.com/jbwittner/agent_beacon/server/internal/sources/claude"
 	"github.com/jbwittner/agent_beacon/server/internal/sources/fake"
@@ -1137,5 +1138,35 @@ func TestEventsOnlyWhenChanged(t *testing.T) {
 	}
 	if slices.Contains(names, "demandes") {
 		t.Errorf("demandes renvoyées sans changement : %v", names)
+	}
+}
+
+type fakeLinks []link.Status
+
+func (f fakeLinks) Status() []link.Status { return f }
+
+func TestAPIStateDisplays(t *testing.T) {
+	s, _, _ := setup(t)
+	var st struct {
+		Displays []DisplayState `json:"displays"`
+	}
+	body := func() string {
+		w := get(t, s, "GET", "127.0.0.1:7342", "/api/etat")
+		if err := json.Unmarshal(w.Body.Bytes(), &st); err != nil {
+			t.Fatal(err)
+		}
+		return w.Body.String()
+	}
+	if b := body(); !strings.Contains(b, `"displays":[]`) {
+		t.Errorf("sans liaison, displays doit être [] : %s", b)
+	}
+	s.Links = fakeLinks{
+		{Port: "/dev/cu.usbmodem1", ID: "rond-1", Name: "Rond du bureau", Model: "round-s3", State: link.StateLinked},
+		{Port: "/dev/cu.usbserial2", State: link.StateUnknown}, // jamais annoncé : pas un écran
+	}
+	body()
+	want := []DisplayState{{ID: "rond-1", Name: "Rond du bureau", Model: "round-s3", State: "relié", Port: "/dev/cu.usbmodem1"}}
+	if !slices.Equal(st.Displays, want) {
+		t.Errorf("displays = %+v", st.Displays)
 	}
 }

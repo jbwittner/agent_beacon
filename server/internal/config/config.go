@@ -41,6 +41,8 @@ type Config struct {
 	Notifications Notifications `json:"notifications"`
 	// Opencode : source opencode (service local d'opencode).
 	Opencode Opencode `json:"opencode"`
+	// Displays : liaisons USB avec les afficheurs.
+	Displays Displays `json:"displays"`
 	// Quotas : mesure des quotas Claude et Copilot.
 	Quotas Quotas `json:"quotas"`
 }
@@ -94,6 +96,13 @@ type Opencode struct {
 	Enabled bool `json:"enabled"`
 }
 
+// Displays : liaisons USB avec les afficheurs. Désactivées : aucun port
+// n'est ouvert, les liaisons sont fermées. Les fiches des écrans sont dans
+// afficheurs.json (voir docs/serveur.md).
+type Displays struct {
+	Enabled bool `json:"enabled"`
+}
+
 // Quotas : mesure des quotas par fournisseur (intervalle entre deux mesures,
 // désactivation) et âge au-delà duquel une mesure est montrée périmée.
 // Un fournisseur désactivé ne fait aucune requête et ne lit aucun identifiant.
@@ -138,6 +147,7 @@ func Default() Config {
 		Menubar:       Menubar{Enabled: true},
 		Notifications: Notifications{Permission: true, Question: true, Failed: true, Done: true},
 		Opencode:      Opencode{Enabled: true},
+		Displays:      Displays{Enabled: true},
 		Quotas:        Quotas{Claude: QuotaProvider{Enabled: true, IntervalMin: 10}, Copilot: QuotaProvider{Enabled: true, IntervalMin: 2}, StaleMin: 20},
 	}
 }

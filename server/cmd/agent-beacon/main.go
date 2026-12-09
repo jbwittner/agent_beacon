@@ -37,6 +37,8 @@ import (
 	"github.com/jbwittner/agent_beacon/server/internal/access"
 	"github.com/jbwittner/agent_beacon/server/internal/config"
 	"github.com/jbwittner/agent_beacon/server/internal/core"
+	"github.com/jbwittner/agent_beacon/server/internal/displays"
+	"github.com/jbwittner/agent_beacon/server/internal/link"
 	"github.com/jbwittner/agent_beacon/server/internal/logfile"
 	"github.com/jbwittner/agent_beacon/server/internal/menubar"
 	"github.com/jbwittner/agent_beacon/server/internal/paths"
@@ -270,6 +272,18 @@ func serve(args []string) error {
 	// ouvrir aucun.
 	ports := &usb.Watcher{}
 
+	// Liaisons USB : fiches des écrans dans afficheurs.json (dossier de
+	// configuration), une liaison par port candidat ; displays.enabled = false
+	// ne laisse rien ouvert.
+	cfgDir, err := paths.ConfigDir()
+	if err != nil {
+		return err
+	}
+	links := &link.Manager{Core: c, Store: displays.Open(filepath.Join(cfgDir, displays.FileName)), Version: version, Log: logger}
+	if !cfg.Displays.Enabled {
+		links.SetEnabled(false)
+	}
+
 	// Consommation du serveur et de l'icône (ps toutes les 10 s, moyenne sur
 	// 5 min).
 	usage := &ressources.Monitor{}
@@ -289,10 +303,13 @@ func serve(args []string) error {
 	if err != nil {
 		return err
 	}
-	live := &liveConfig{path: cfg.Path, core: c, logw: file, log: logger, icon: icon, timeout: &liveTimeout, hooks: hooksCheck, applied: cfg.Config, quotas: quotaManager}
+	live := &liveConfig{path: cfg.Path, core: c, logw: file, log: logger, icon: icon, timeout: &liveTimeout, hooks: hooksCheck, applied: cfg.Config, quotas: quotaManager, displays: links}
 	page := &web.Server{Core: c, Version: version, Port: cfg.Web.Port, Log: logger, Info: info, Usage: usage, Token: token, Claude: claudeSrc, Hooks: hooksCheck,
-		PageToken: pageToken, Reprise: reprise, HooksAction: hooksAction(currentTimeout), Journal: recent, USB: ports, Config: live, IconStatus: icon.Status, Quotas: quotaDetails}
-	ports.OnChange = page.Refresh
+		PageToken: pageToken, Reprise: reprise, HooksAction: hooksAction(currentTimeout), Journal: recent, USB: ports, Config: live, IconStatus: icon.Status, Quotas: quotaDetails, Links: links}
+	ports.OnChange = func() {
+		links.Ports(portsNow(ports))
+		page.Refresh()
+	}
 	accessWritten := ""
 	var ln net.Listener
 	if cfg.Web.Port == 0 {
@@ -316,6 +333,11 @@ func serve(args []string) error {
 	logger.Printf("cœur : %d source(s), délai des demandes %v", len(c.Snapshot().Sources), timeout)
 	done := make(chan error, 1)
 	go func() { done <- c.Run(ctx) }()
+	linksDone := make(chan struct{})
+	go func() {
+		links.Run(ctx)
+		close(linksDone)
+	}()
 	quotasDone := make(chan struct{})
 	if quotaManager != nil {
 		go func() {
@@ -339,8 +361,12 @@ func serve(args []string) error {
 	icon.Set(cfg.Menubar.Enabled)
 	if cfg.Web.Port != 0 {
 		go usage.Run(ctx) // montrée par la page seulement
-		go ports.Run(ctx)
 	}
+	// Le relevé USB et les liaisons tournent avec ou sans page : le gestionnaire
+	// rouvre les ports perdus et relit afficheurs.json à chaque relevé, toutes
+	// les 10 s, qu'il y ait eu un changement ou non.
+	go ports.Run(ctx)
+	go watchLinks(ctx, links, ports, page.Refresh)
 
 	stop := make(chan os.Signal, 1)
 	signal.Notify(stop, os.Interrupt, syscall.SIGTERM)
@@ -348,6 +374,7 @@ func serve(args []string) error {
 	logger.Printf("arrêt (%v)", sig)
 	cancel()
 	err = <-done
+	<-linksDone  // ports fermés (fermeture bornée à quelques secondes)
 	<-quotasDone // planificateurs arrêtés, une mesure en cours abandonnée
 	icon.Stop()  // l'icône est arrêtée avant de sortir
 	return err
@@ -463,4 +490,28 @@ func logReprise(cache, quotaDir string, h *quotas.History, logger *log.Logger) {
 	}
 	logger.Printf("reprise de beacon-host : historique %d ligne(s) lue(s), %d reprise(s), %d écartée(s), %d illisible(s) ; état claude : %s, copilot : %s",
 		r.History.Read, r.History.Imported, r.History.Skipped, r.History.Unreadable, r.State[quotas.Claude], r.State[quotas.Copilot])
+}
+
+// portsNow : le dernier relevé USB ; en erreur (ioreg illisible), aucun port,
+// donc aucune liaison ouverte ni conservée.
+func portsNow(w *usb.Watcher) []usb.Port {
+	ports, _, _ := w.Ports()
+	return ports
+}
+
+// watchLinks passe le relevé USB au gestionnaire toutes les 10 s, qu'il ait
+// changé ou non : les ports perdus sont rouverts et afficheurs.json relu
+// (une modification à la main est adoptée) seulement par cet appel.
+func watchLinks(ctx context.Context, links *link.Manager, w *usb.Watcher, changed func()) {
+	t := time.NewTicker(usb.DefaultEvery)
+	defer t.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-t.C:
+			links.Ports(portsNow(w))
+			changed()
+		}
+	}
 }

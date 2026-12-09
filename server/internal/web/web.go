@@ -39,6 +39,7 @@ import (
 	"github.com/jbwittner/agent_beacon/server/internal/access"
 	"github.com/jbwittner/agent_beacon/server/internal/core"
 	"github.com/jbwittner/agent_beacon/server/internal/display"
+	"github.com/jbwittner/agent_beacon/server/internal/link"
 	"github.com/jbwittner/agent_beacon/server/internal/logfile"
 	"github.com/jbwittner/agent_beacon/server/internal/protocol"
 	"github.com/jbwittner/agent_beacon/server/internal/quotas"
@@ -103,6 +104,9 @@ type Server struct {
 	// montrés.
 	Journal *logfile.Recent
 	USB     *usb.Watcher
+	// Links : liaisons USB avec les afficheurs (état des ports, `displays` de
+	// /api/etat) ; nil : aucun afficheur.
+	Links interface{ Status() []link.Status }
 	// Config : réglages modifiables depuis l'onglet Réglages ; nil : onglet
 	// en lecture seule (Info.Settings).
 	Config ConfigEditor
@@ -590,10 +594,13 @@ type apiState struct {
 	// QuotaLines : une ligne par fenêtre de quota de chaque fournisseur, textes
 	// et niveaux des règles d'affichage ; le menu de l'icône les montre tels quels.
 	QuotaLines []display.QuotaLine `json:"quota_lines"`
+	// Displays : les écrans connus sur un port (reliés ou non), pour l'icône ;
+	// jamais null.
+	Displays []DisplayState `json:"displays"`
 }
 
 func (s *Server) apiState(snap core.Snapshot) apiState {
-	st := apiState{Snapshot: snap, QuotaLines: display.QuotaLines(snap.Quotas, s.now())}
+	st := apiState{Snapshot: snap, QuotaLines: display.QuotaLines(snap.Quotas, s.now()), Displays: s.displayStates()}
 	if a, ok := display.QuotaAlert(snap.Quotas, s.now()); ok {
 		st.QuotaAlert = &a
 	}
@@ -601,4 +608,30 @@ func (s *Server) apiState(snap core.Snapshot) apiState {
 		st.Resources = s.Usage.Stats()
 	}
 	return st
+}
+
+// DisplayState : un écran vu sur un port, dans /api/etat. State : l'état du
+// port en français (« relié », « libéré », « figé, nouvel essai à … »…).
+type DisplayState struct {
+	ID    string `json:"id"`
+	Name  string `json:"name"`
+	Model string `json:"model"`
+	State string `json:"state"`
+	Port  string `json:"port"`
+}
+
+// displayStates : les ports où un écran s'est annoncé (hello), triés par
+// chemin ; une liste vide, jamais nil.
+func (s *Server) displayStates() []DisplayState {
+	out := []DisplayState{}
+	if s.Links == nil {
+		return out
+	}
+	for _, st := range s.Links.Status() {
+		if st.ID == "" {
+			continue
+		}
+		out = append(out, DisplayState{ID: st.ID, Name: st.Name, Model: st.Model, State: st.State, Port: st.Port})
+	}
+	return out
 }

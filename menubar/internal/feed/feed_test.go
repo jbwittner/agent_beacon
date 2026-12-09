@@ -2,6 +2,7 @@ package feed
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
@@ -86,5 +87,16 @@ func TestRefusedResponse(t *testing.T) {
 	Follow(ctx, srv.URL, func(u Update) { got = u; cancel() })
 	if got.Connected || got.Err == nil {
 		t.Errorf("réponse refusée : %+v", got)
+	}
+}
+
+func TestSnapshotDecodesDisplays(t *testing.T) {
+	var s Snapshot
+	in := `{"displays":[{"id":"rond-1","name":"Rond du bureau","model":"round-s3","state":"relié","port":"/dev/cu.usbmodem1"}]}`
+	if err := json.Unmarshal([]byte(in), &s); err != nil {
+		t.Fatal(err)
+	}
+	if len(s.Displays) != 1 || s.Displays[0] != (Display{ID: "rond-1", Name: "Rond du bureau", State: "relié"}) {
+		t.Errorf("displays : %+v", s.Displays)
 	}
 }

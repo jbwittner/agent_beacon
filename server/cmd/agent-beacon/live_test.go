@@ -219,3 +219,34 @@ func TestQuotaStartupJournalOnly(t *testing.T) {
 		}
 	}
 }
+
+type fakeToggle struct{ calls []bool }
+
+func (f *fakeToggle) SetEnabled(on bool) { f.calls = append(f.calls, on) }
+
+func TestLiveConfigDisplaysEnabled(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "config.json")
+	c := core.New(core.Options{})
+	tog := &fakeToggle{}
+	l := &liveConfig{path: path, core: c, log: log.New(io.Discard, "", 0), timeout: new(atomic.Int64), applied: config.Default(), displays: tog}
+	form := l.Form()
+	v := formOf(config.Default())
+	v.Del("displays.enabled")
+	res, err := l.Save(v, form.Version)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !slices.Equal(res.Changed, []string{"displays.enabled"}) || len(res.Notes) != 0 {
+		t.Fatalf("Changed %v, Notes %v", res.Changed, res.Notes)
+	}
+	if !slices.Equal(tog.calls, []bool{false}) {
+		t.Fatalf("SetEnabled : %v", tog.calls)
+	}
+	v = formOf(config.Default())
+	if _, err := l.Save(v, res.Version); err != nil {
+		t.Fatal(err)
+	}
+	if !slices.Equal(tog.calls, []bool{false, true}) {
+		t.Fatalf("SetEnabled : %v", tog.calls)
+	}
+}
