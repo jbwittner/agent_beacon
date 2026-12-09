@@ -86,3 +86,15 @@ Exemple, sans « Terminé » :
 | `opencode.enabled` | `true` | `true` ou `false` | Le serveur suit le service local d'opencode (sessions de la TUI et d'opencode Desktop, permissions et questions) et y exécute les décisions. `false` : la source n'est pas lancée et rien n'est lu, pas même `service.json`. |
 
 **À chaud** : passée à `false`, la source est arrêtée, ses sessions et ses demandes oubliées sans aucune décision (le dialogue d'opencode reste seul juge) ; à `true`, elle est relancée tout de suite. Service opencode arrêté : la source est en erreur dans l'onglet Statut, avec la raison, et réessaie seule (1 s à 30 s d'attente). Voir [docs/sources.md](sources.md#opencode).
+
+### `quotas` : mesure des quotas Claude et Copilot
+
+| Clé | Défaut | Bornes | Effet |
+| --- | --- | --- | --- |
+| `quotas.claude.enabled` | `true` | `true` ou `false` | Mesure des quotas Claude. `false` : planificateur arrêté, aucun identifiant lu, aucune requête ; le quota est publié `disabled`. |
+| `quotas.claude.interval_min` | `10` | 5 à 15 min | Minutes entre deux mesures des quotas Claude. Plus court, Anthropic risque de refuser (429) ; au-delà de 15, une mesure saine risquerait de passer pour périmée. |
+| `quotas.copilot.enabled` | `true` | `true` ou `false` | Mesure des quotas Copilot, mêmes règles que Claude. |
+| `quotas.copilot.interval_min` | `2` | 1 à 15 min | Minutes entre deux mesures des quotas Copilot. |
+| `quotas.stale_min` | `20` | 20 à 120 min | Âge au-delà duquel une mesure est montrée périmée (grisée, avec son âge) et ne compte plus dans l'alerte de quota ; commun aux deux fournisseurs. La borne basse (20) reste au-dessus de 15 × 1,1 : jamais de contradiction avec l'intervalle le plus long. |
+
+**À chaud** : désactiver un fournisseur arrête sa mesure (une mesure en cours est abandonnée sans rien changer) ; le réactiver la relance, en respectant l'échéance déjà connue. Changer `stale_min` republie les deux quotas avec le nouveau seuil ; changer un intervalle ramène l'échéance au plus à « maintenant + nouvel intervalle », sans jamais écourter une attente consécutive à un 429. Le serveur de test e2e désactive les deux fournisseurs : aucune requête réelle en CI.

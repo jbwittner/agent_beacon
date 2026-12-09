@@ -130,3 +130,39 @@ func TestSettingsCoverEveryKey(t *testing.T) {
 		t.Errorf("valeurs : %v", values)
 	}
 }
+
+func TestQuotasDefaults(t *testing.T) {
+	want := Quotas{Claude: QuotaProvider{true, 10}, Copilot: QuotaProvider{true, 2}, StaleMin: 20}
+	if got := Default().Quotas; got != want {
+		t.Errorf("quotas par défaut = %+v, attendu %+v", got, want)
+	}
+}
+
+func TestQuotasBounds(t *testing.T) {
+	for _, c := range []struct {
+		data, key string
+		ok        bool
+	}{
+		{`{"quotas":{"claude":{"interval_min":4}}}`, "quotas.claude.interval_min", false},
+		{`{"quotas":{"claude":{"interval_min":16}}}`, "quotas.claude.interval_min", false},
+		{`{"quotas":{"claude":{"interval_min":5}}}`, "", true},
+		{`{"quotas":{"claude":{"interval_min":15}}}`, "", true},
+		{`{"quotas":{"copilot":{"interval_min":0}}}`, "quotas.copilot.interval_min", false},
+		{`{"quotas":{"copilot":{"interval_min":16}}}`, "quotas.copilot.interval_min", false},
+		{`{"quotas":{"copilot":{"interval_min":1}}}`, "", true},
+		{`{"quotas":{"stale_min":19}}`, "quotas.stale_min", false},
+		{`{"quotas":{"stale_min":121}}`, "quotas.stale_min", false},
+		{`{"quotas":{"stale_min":20}}`, "", true},
+		{`{"quotas":{"stale_min":120}}`, "", true},
+	} {
+		_, err := Parse([]byte(c.data))
+		switch {
+		case c.ok && err != nil:
+			t.Errorf("%s refusé : %v", c.data, err)
+		case !c.ok && err == nil:
+			t.Errorf("%s accepté", c.data)
+		case !c.ok && !strings.Contains(err.Error(), c.key):
+			t.Errorf("%s : erreur sans la clé %s : %v", c.data, c.key, err)
+		}
+	}
+}

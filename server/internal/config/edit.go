@@ -55,16 +55,21 @@ type fieldInfo struct {
 
 // infos : une entrée par clé (un test vérifie qu'aucune ne manque).
 var infos = map[string]fieldInfo{
-	"logs.max_size_mb":         {Help: "Taille d'un fichier du journal avant rotation.", Min: MinLogSizeMB, Max: MaxLogSizeMB, Unit: "Mo"},
-	"logs.keep":                {Help: "Anciens fichiers du journal gardés après rotation.", Min: MinLogKeep, Max: MaxLogKeep},
-	"requests.timeout_s":       {Help: "Délai d'une demande sans décision : au-delà, l'outil garde son dialogue, jamais d'autorisation. Les hooks de Claude Code sont à réinstaller ensuite (onglet Statut).", Min: MinTimeoutS, Max: MaxTimeoutS, Unit: "s"},
-	"web.port":                 {Help: "Port de la page de suivi et des hooks sur 127.0.0.1 ; 0 : page fermée (et plus de hooks ni d'icône).", Min: 0, Max: MaxWebPort, Restart: true},
-	"menubar.enabled":          {Help: "Icône dans la barre des menus (macOS)."},
-	"notifications.permission": {Help: "Notification pour une permission en attente."},
-	"notifications.question":   {Help: "Notification pour une question de l'agent."},
-	"notifications.failed":     {Help: "Notification quand un tour se termine en échec."},
-	"notifications.done":       {Help: "Notification quand un tour se termine."},
-	"opencode.enabled":         {Help: "Suivre le service local d'opencode (sessions et permissions)."},
+	"logs.max_size_mb":            {Help: "Taille d'un fichier du journal avant rotation.", Min: MinLogSizeMB, Max: MaxLogSizeMB, Unit: "Mo"},
+	"logs.keep":                   {Help: "Anciens fichiers du journal gardés après rotation.", Min: MinLogKeep, Max: MaxLogKeep},
+	"requests.timeout_s":          {Help: "Délai d'une demande sans décision : au-delà, l'outil garde son dialogue, jamais d'autorisation. Les hooks de Claude Code sont à réinstaller ensuite (onglet Statut).", Min: MinTimeoutS, Max: MaxTimeoutS, Unit: "s"},
+	"web.port":                    {Help: "Port de la page de suivi et des hooks sur 127.0.0.1 ; 0 : page fermée (et plus de hooks ni d'icône).", Min: 0, Max: MaxWebPort, Restart: true},
+	"menubar.enabled":             {Help: "Icône dans la barre des menus (macOS)."},
+	"notifications.permission":    {Help: "Notification pour une permission en attente."},
+	"notifications.question":      {Help: "Notification pour une question de l'agent."},
+	"notifications.failed":        {Help: "Notification quand un tour se termine en échec."},
+	"notifications.done":          {Help: "Notification quand un tour se termine."},
+	"opencode.enabled":            {Help: "Suivre le service local d'opencode (sessions et permissions)."},
+	"quotas.claude.enabled":       {Help: "Mesurer les quotas Claude ; désactivé : aucune requête, aucun identifiant lu."},
+	"quotas.claude.interval_min":  {Help: "Minutes entre deux mesures des quotas Claude ; plus court risque des refus (429) d'Anthropic.", Min: MinClaudeIntervalMin, Max: MaxIntervalMin, Unit: "min"},
+	"quotas.copilot.enabled":      {Help: "Mesurer les quotas Copilot ; désactivé : aucune requête, aucun identifiant lu."},
+	"quotas.copilot.interval_min": {Help: "Minutes entre deux mesures des quotas Copilot.", Min: MinCopilotIntervalMin, Max: MaxIntervalMin, Unit: "min"},
+	"quotas.stale_min":            {Help: "Âge au-delà duquel une mesure de quota est montrée périmée et ne compte plus dans l'alerte.", Min: MinStaleMin, Max: MaxStaleMin, Unit: "min"},
 }
 
 // SectionNames : titre de chaque section dans le formulaire.
@@ -75,6 +80,7 @@ var SectionNames = map[string]string{
 	"menubar":       "Icône de barre des menus",
 	"notifications": "Notifications",
 	"opencode":      "opencode",
+	"quotas":        "Quotas",
 }
 
 // Fields : toutes les clés, dans l'ordre du fichier.

@@ -20,5 +20,16 @@
   },
   "opencode": {
     "enabled": true
+  },
+  "quotas": {
+    "claude": {
+      "enabled": true,
+      "interval_min": 10
+    },
+    "copilot": {
+      "enabled": true,
+      "interval_min": 2
+    },
+    "stale_min": 20
   }
 }

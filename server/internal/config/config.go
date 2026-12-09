@@ -41,6 +41,8 @@ type Config struct {
 	Notifications Notifications `json:"notifications"`
 	// Opencode : source opencode (service local d'opencode).
 	Opencode Opencode `json:"opencode"`
+	// Quotas : mesure des quotas Claude et Copilot.
+	Quotas Quotas `json:"quotas"`
 }
 
 // Logs : taille du journal du serveur. Au-delà de MaxSizeMB, le fichier
@@ -92,6 +94,21 @@ type Opencode struct {
 	Enabled bool `json:"enabled"`
 }
 
+// Quotas : mesure des quotas par fournisseur (intervalle entre deux mesures,
+// désactivation) et âge au-delà duquel une mesure est montrée périmée.
+// Un fournisseur désactivé ne fait aucune requête et ne lit aucun identifiant.
+type Quotas struct {
+	Claude   QuotaProvider `json:"claude"`
+	Copilot  QuotaProvider `json:"copilot"`
+	StaleMin int           `json:"stale_min"`
+}
+
+// QuotaProvider : réglages de mesure d'un fournisseur.
+type QuotaProvider struct {
+	Enabled     bool `json:"enabled"`
+	IntervalMin int  `json:"interval_min"`
+}
+
 // Bornes des réglages.
 const (
 	MinLogSizeMB = 1
@@ -102,6 +119,14 @@ const (
 	MaxTimeoutS  = 540
 	MinWebPort   = 1024
 	MaxWebPort   = 65535
+
+	// Quotas : au-delà de 15 min, une mesure saine risquerait de passer pour
+	// périmée ; la borne basse de stale_min (20) reste au-dessus de 15 × 1,1.
+	MinClaudeIntervalMin  = 5
+	MaxIntervalMin        = 15
+	MinCopilotIntervalMin = 1
+	MinStaleMin           = 20
+	MaxStaleMin           = 120
 )
 
 // Default : les réglages sans fichier.
@@ -113,6 +138,7 @@ func Default() Config {
 		Menubar:       Menubar{Enabled: true},
 		Notifications: Notifications{Permission: true, Question: true, Failed: true, Done: true},
 		Opencode:      Opencode{Enabled: true},
+		Quotas:        Quotas{Claude: QuotaProvider{Enabled: true, IntervalMin: 10}, Copilot: QuotaProvider{Enabled: true, IntervalMin: 2}, StaleMin: 20},
 	}
 }
 
@@ -173,6 +199,15 @@ func (c Config) Validate() error {
 	}
 	if p := c.Web.Port; p != 0 && (p < MinWebPort || p > MaxWebPort) {
 		return fmt.Errorf("web.port : %d hors de %d à %d (0 : page fermée)", p, MinWebPort, MaxWebPort)
+	}
+	if m := c.Quotas.Claude.IntervalMin; m < MinClaudeIntervalMin || m > MaxIntervalMin {
+		return fmt.Errorf("quotas.claude.interval_min : %d hors de %d à %d", m, MinClaudeIntervalMin, MaxIntervalMin)
+	}
+	if m := c.Quotas.Copilot.IntervalMin; m < MinCopilotIntervalMin || m > MaxIntervalMin {
+		return fmt.Errorf("quotas.copilot.interval_min : %d hors de %d à %d", m, MinCopilotIntervalMin, MaxIntervalMin)
+	}
+	if m := c.Quotas.StaleMin; m < MinStaleMin || m > MaxStaleMin {
+		return fmt.Errorf("quotas.stale_min : %d hors de %d à %d", m, MinStaleMin, MaxStaleMin)
 	}
 	return nil
 }
