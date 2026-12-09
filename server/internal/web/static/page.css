@@ -275,26 +275,25 @@ table[data-tableau="sessions"] th:nth-child(6), table[data-tableau="repos"] th:n
 table[data-tableau="sessions"] th:nth-child(7), table[data-tableau="repos"] th:nth-child(7) { width: 10%; }
 table[data-tableau="sessions"] td, table[data-tableau="repos"] td { overflow-wrap: anywhere; }
 
-/* Onglet Quotas (S27) : une carte par fournisseur, détail à gauche, graphe
-   à droite (dessous sur un écran étroit). Graphes SVG de internal/charts :
+/* Onglet Quotas (S27) : une carte par fournisseur, détail en haut, graphe
+   dessous, sur toute la largeur de la carte. Graphes SVG de internal/charts :
    aucun style en ligne, tout est ici. */
 section h2 a { color: inherit; text-decoration: none; }
 section h2 a:hover { color: var(--bleu); text-decoration: underline; }
-.quota-colonnes { display: grid; grid-template-columns: minmax(300px, 1fr) minmax(420px, 2fr); gap: 16px; align-items: start; }
-@media (max-width: 1000px) { .quota-colonnes { grid-template-columns: 1fr; } }
+.quota-colonnes { display: grid; grid-template-columns: 1fr; gap: 16px; align-items: start; }
 .quota-infos table.infos th { width: 130px; }
 .quota-infos .fenetre .ligne span { color: var(--doux); font-size: 12px; }
 .quota-infos > p.desc { margin: 0 0 8px; }
 .quota-graphe { min-width: 0; }
-svg.graphe { display: block; width: 100%; height: auto; max-width: 900px; font: 11px -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; }
-svg.graphe .titre-graphe { fill: var(--texte); font-size: 12px; font-weight: 600; }
+svg.graphe { display: block; width: 100%; height: auto; font: 12px -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; }
+svg.graphe .titre-graphe { fill: var(--texte); font-size: 14px; font-weight: 600; }
 svg.graphe .grille { stroke: var(--trait); stroke-width: 1; }
 svg.graphe .graduation-x { stroke: var(--trait); stroke-width: 1; stroke-dasharray: 2 3; }
 svg.graphe .etiquette-y, svg.graphe .etiquette-x, svg.graphe .legende-texte { fill: var(--doux); }
-svg.graphe .aucune-mesure { fill: var(--doux); font-size: 13px; }
-svg.graphe .seuil-attention { stroke: var(--orange); stroke-width: 1; stroke-dasharray: 5 4; opacity: 0.8; }
-svg.graphe .seuil-critique { stroke: var(--rouge); stroke-width: 1; stroke-dasharray: 5 4; opacity: 0.8; }
-svg.graphe .serie, svg.graphe .legende-trait { fill: none; stroke-width: 2; stroke-linejoin: round; stroke-linecap: round; }
+svg.graphe .aucune-mesure { fill: var(--doux); font-size: 15px; }
+svg.graphe .seuil-attention { stroke: var(--orange); stroke-width: 1.5; stroke-dasharray: 5 4; opacity: 0.8; }
+svg.graphe .seuil-critique { stroke: var(--rouge); stroke-width: 1.5; stroke-dasharray: 5 4; opacity: 0.8; }
+svg.graphe .serie, svg.graphe .legende-trait { fill: none; stroke-width: 2.5; stroke-linejoin: round; stroke-linecap: round; }
 svg.graphe .serie-point { stroke: none; }
 /* Une couleur par fenêtre, distincte des niveaux (vert, orange, rouge). */
 :root { --serie-5h: #7c3aed; --serie-7j: #0e7490; --serie-mois: #2563eb; }

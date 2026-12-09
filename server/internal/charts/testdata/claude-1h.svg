@@ -1,33 +1,33 @@
-<svg class="graphe" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 720 220" role="img" aria-label="Dernière heure">
-<text class="titre-graphe" x="44" y="16">Dernière heure</text>
-<line class="grille" x1="44" y1="170" x2="708" y2="170"/>
-<text class="etiquette-y" x="38" y="174" text-anchor="end">0</text>
-<line class="grille" x1="44" y1="142" x2="708" y2="142"/>
-<text class="etiquette-y" x="38" y="146" text-anchor="end">20</text>
-<line class="grille" x1="44" y1="114" x2="708" y2="114"/>
-<text class="etiquette-y" x="38" y="118" text-anchor="end">40</text>
-<line class="grille" x1="44" y1="86" x2="708" y2="86"/>
-<text class="etiquette-y" x="38" y="90" text-anchor="end">60</text>
-<line class="grille" x1="44" y1="58" x2="708" y2="58"/>
-<text class="etiquette-y" x="38" y="62" text-anchor="end">80</text>
-<line class="grille" x1="44" y1="30" x2="708" y2="30"/>
-<text class="etiquette-y" x="38" y="34" text-anchor="end">100</text>
-<line class="graduation-x" x1="132.5" y1="30" x2="132.5" y2="170"/>
-<text class="etiquette-x" x="132.5" y="186" text-anchor="middle">13:40</text>
-<line class="graduation-x" x1="243.2" y1="30" x2="243.2" y2="170"/>
-<text class="etiquette-x" x="243.2" y="186" text-anchor="middle">13:50</text>
-<line class="graduation-x" x1="353.9" y1="30" x2="353.9" y2="170"/>
-<text class="etiquette-x" x="353.9" y="186" text-anchor="middle">14:00</text>
-<line class="graduation-x" x1="464.5" y1="30" x2="464.5" y2="170"/>
-<text class="etiquette-x" x="464.5" y="186" text-anchor="middle">14:10</text>
-<line class="graduation-x" x1="575.2" y1="30" x2="575.2" y2="170"/>
-<text class="etiquette-x" x="575.2" y="186" text-anchor="middle">14:20</text>
-<line class="graduation-x" x1="685.9" y1="30" x2="685.9" y2="170"/>
-<text class="etiquette-x" x="685.9" y="186" text-anchor="middle">14:30</text>
-<line class="seuil-attention" x1="44" y1="58" x2="708" y2="58"/>
-<line class="seuil-critique" x1="44" y1="37" x2="708" y2="37"/>
-<path class="serie serie-five_hour" fill="none" d="M44 105.6 L154.7 104.2 L265.3 101.4 L376 100 L486.7 98.6 L597.3 97.2 L708 95.8"><title>5 h</title></path>
-<path class="serie serie-seven_day" fill="none" d="M44 83.2 L154.7 83.2 L265.3 83.2 L376 83.2 L486.7 83.2 L597.3 83.2 L708 83.2"><title>7 jours</title></path>
-<g class="legende"><title>5 h · 53 %</title><line class="legende-trait serie-five_hour" x1="44" y1="206" x2="62" y2="206"/><text class="legende-texte" x="68" y="210">5 h · 53 %</text></g>
-<g class="legende"><title>7 jours · 62 %</title><line class="legende-trait serie-seven_day" x1="160" y1="206" x2="178" y2="206"/><text class="legende-texte" x="184" y="210">7 jours · 62 %</text></g>
+<svg class="graphe" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 340" role="img" aria-label="Dernière heure">
+<text class="titre-graphe" x="52" y="20">Dernière heure</text>
+<line class="grille" x1="52" y1="290" x2="1180" y2="290"/>
+<text class="etiquette-y" x="44" y="294" text-anchor="end">0</text>
+<line class="grille" x1="52" y1="239.2" x2="1180" y2="239.2"/>
+<text class="etiquette-y" x="44" y="243.2" text-anchor="end">20</text>
+<line class="grille" x1="52" y1="188.4" x2="1180" y2="188.4"/>
+<text class="etiquette-y" x="44" y="192.4" text-anchor="end">40</text>
+<line class="grille" x1="52" y1="137.6" x2="1180" y2="137.6"/>
+<text class="etiquette-y" x="44" y="141.6" text-anchor="end">60</text>
+<line class="grille" x1="52" y1="86.8" x2="1180" y2="86.8"/>
+<text class="etiquette-y" x="44" y="90.8" text-anchor="end">80</text>
+<line class="grille" x1="52" y1="36" x2="1180" y2="36"/>
+<text class="etiquette-y" x="44" y="40" text-anchor="end">100</text>
+<line class="graduation-x" x1="202.4" y1="36" x2="202.4" y2="290"/>
+<text class="etiquette-x" x="202.4" y="312" text-anchor="middle">13:40</text>
+<line class="graduation-x" x1="390.4" y1="36" x2="390.4" y2="290"/>
+<text class="etiquette-x" x="390.4" y="312" text-anchor="middle">13:50</text>
+<line class="graduation-x" x1="578.4" y1="36" x2="578.4" y2="290"/>
+<text class="etiquette-x" x="578.4" y="312" text-anchor="middle">14:00</text>
+<line class="graduation-x" x1="766.4" y1="36" x2="766.4" y2="290"/>
+<text class="etiquette-x" x="766.4" y="312" text-anchor="middle">14:10</text>
+<line class="graduation-x" x1="954.4" y1="36" x2="954.4" y2="290"/>
+<text class="etiquette-x" x="954.4" y="312" text-anchor="middle">14:20</text>
+<line class="graduation-x" x1="1142.4" y1="36" x2="1142.4" y2="290"/>
+<text class="etiquette-x" x="1142.4" y="312" text-anchor="middle">14:30</text>
+<line class="seuil-attention" x1="52" y1="86.8" x2="1180" y2="86.8"/>
+<line class="seuil-critique" x1="52" y1="48.7" x2="1180" y2="48.7"/>
+<path class="serie serie-five_hour" fill="none" d="M52 173.2 L240 170.6 L428 165.5 L616 163 L804 160.5 L992 157.9 L1180 155.4"><title>5 h</title></path>
+<path class="serie serie-seven_day" fill="none" d="M52 132.5 L240 132.5 L428 132.5 L616 132.5 L804 132.5 L992 132.5 L1180 132.5"><title>7 jours</title></path>
+<g class="legende"><title>5 h · 53 %</title><line class="legende-trait serie-five_hour" x1="52" y1="324" x2="74" y2="324"/><text class="legende-texte" x="80" y="329">5 h · 53 %</text></g>
+<g class="legende"><title>7 jours · 62 %</title><line class="legende-trait serie-seven_day" x1="178" y1="324" x2="200" y2="324"/><text class="legende-texte" x="206" y="329">7 jours · 62 %</text></g>
 </svg>

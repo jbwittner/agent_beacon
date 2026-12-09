@@ -41,12 +41,12 @@ const (
 	MaxPoints = 600
 )
 
-// Dessin : viewBox fixe 720 × 220.
+// Dessin : viewBox fixe 1200 × 340 (pleine largeur de la carte).
 const (
-	width, height = 720, 220
-	left, right   = 44.0, 708.0
-	top, bottom   = 30.0, 170.0
-	minTickGap    = 66.0 // px entre deux graduations du temps : une étiquette (« mer. 03 », ~45 px) et un blanc
+	width, height = 1200, 340
+	left, right   = 52.0, 1180.0
+	top, bottom   = 36.0, 290.0
+	minTickGap    = 112.0 // px entre deux graduations du temps : une étiquette (« mer. 03 », ~50 px) et un blanc
 	noData        = "aucune mesure sur cette période"
 )
 
@@ -116,7 +116,7 @@ func SVG(c Chart) string {
 
 	w(`<svg class="graphe" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 `, itoa(width), " ", itoa(height),
 		`" role="img" aria-label="`, esc(c.Title), `">`, "\n")
-	w(`<text class="titre-graphe" x="`, num(left), `" y="16">`, esc(c.Title), "</text>\n")
+	w(`<text class="titre-graphe" x="`, num(left), `" y="20">`, esc(c.Title), "</text>\n")
 
 	// Grille horizontale et étiquettes de l'axe vertical.
 	step := 20.0
@@ -125,17 +125,17 @@ func SVG(c Chart) string {
 	}
 	for v := 0.0; v <= axisMax; v += step {
 		w(`<line class="grille" x1="`, num(left), `" y1="`, num(y(v)), `" x2="`, num(right), `" y2="`, num(y(v)), `"/>`, "\n")
-		w(`<text class="etiquette-y" x="`, num(left-6), `" y="`, num(y(v)+4), `" text-anchor="end">`, itoa(int(v)), "</text>\n")
+		w(`<text class="etiquette-y" x="`, num(left-8), `" y="`, num(y(v)+4), `" text-anchor="end">`, itoa(int(v)), "</text>\n")
 	}
 	if axisMax != math.Floor(axisMax/step)*step {
-		w(`<text class="etiquette-y" x="`, num(left-6), `" y="`, num(y(axisMax)+4), `" text-anchor="end">`, itoa(int(axisMax)), "</text>\n")
+		w(`<text class="etiquette-y" x="`, num(left-8), `" y="`, num(y(axisMax)+4), `" text-anchor="end">`, itoa(int(axisMax)), "</text>\n")
 	}
 
 	// Graduations du temps (minuits).
 	for _, t := range ticks(c, loc) {
 		px := x(t)
 		w(`<line class="graduation-x" x1="`, num(px), `" y1="`, num(top), `" x2="`, num(px), `" y2="`, num(bottom), `"/>`, "\n")
-		w(`<text class="etiquette-x" x="`, num(px), `" y="`, num(bottom+16), `" text-anchor="middle">`, esc(tickLabel(t, span, loc)), "</text>\n")
+		w(`<text class="etiquette-x" x="`, num(px), `" y="`, num(bottom+22), `" text-anchor="middle">`, esc(tickLabel(t, span, loc)), "</text>\n")
 	}
 
 	// Seuils.
@@ -184,9 +184,9 @@ func SVG(c Chart) string {
 		}
 		class := "serie-" + esc(s.Key)
 		w(`<g class="legende"><title>`, esc(text), "</title>")
-		w(`<line class="legende-trait `, class, `" x1="`, num(lx), `" y1="206" x2="`, num(lx+18), `" y2="206"/>`)
-		w(`<text class="legende-texte" x="`, num(lx+24), `" y="210">`, esc(text), "</text></g>\n")
-		lx += 24 + 7.2*float64(len([]rune(text))) + 20
+		w(`<line class="legende-trait `, class, `" x1="`, num(lx), `" y1="324" x2="`, num(lx+22), `" y2="324"/>`)
+		w(`<text class="legende-texte" x="`, num(lx+28), `" y="329">`, esc(text), "</text></g>\n")
+		lx += 28 + 7.8*float64(len([]rune(text))) + 20
 	}
 	w("</svg>\n")
 	return b.String()

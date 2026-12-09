@@ -132,7 +132,7 @@ func TestSVGStructure(t *testing.T) {
 }
 
 // Pas des graduations selon la durée, étiquettes, alignement sur l'horloge
-// locale, et jamais deux étiquettes à moins de 66 px (minTickGap).
+// locale, et jamais deux étiquettes à moins de 112 px (minTickGap).
 func TestTickSteps(t *testing.T) {
 	for _, tc := range []struct {
 		span     time.Duration
@@ -175,7 +175,7 @@ func TestTickSteps(t *testing.T) {
 				}
 			}
 			for i := 1; i < len(xs); i++ {
-				if xs[i]-xs[i-1] < 66 {
+				if xs[i]-xs[i-1] < 112 {
 					t.Errorf("étiquettes %q et %q à %.1f px", labels[i-1], labels[i], xs[i]-xs[i-1])
 				}
 			}
@@ -212,8 +212,8 @@ func xLabels(svg string) ([]string, []float64) {
 func TestSVGPeakKept(t *testing.T) {
 	c := cases()["pic"]
 	s := SVG(c)
-	// 97 % sur l'axe 0-100 (hauteur de tracé 140 px) : y = 30 + 140*(1-0,97) = 34,2
-	if !strings.Contains(s, " 34.2") {
+	// 97 % sur l'axe 0-100 (hauteur de tracé 254 px) : y = 36 + 254*(1-0,97) = 43,6
+	if !strings.Contains(s, " 43.6") {
 		t.Error("le pic à 97 % a disparu")
 	}
 	if n := countPoints(s); n > MaxPoints {
@@ -304,8 +304,8 @@ func TestSVGLastValueIsLatest(t *testing.T) {
 		t.Error("légende : 0 % attendu")
 	}
 	d := pathData(s)
-	if len(d) != 1 || !strings.HasSuffix(d[0], " 170") {
-		t.Errorf("la courbe doit finir à y=170 (0 pour cent) : %v", d)
+	if len(d) != 1 || !strings.HasSuffix(d[0], " 290") {
+		t.Errorf("la courbe doit finir à y=290 (0 pour cent) : %v", d)
 	}
 }
 
