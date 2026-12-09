@@ -47,14 +47,14 @@ func TestActiveAndIdleSessions(t *testing.T) {
 	s, src, _ := setup(t)
 	sink := src.Sink()
 	sink.Session(core.Session{ID: "a", Project: "proj-travaille", State: core.Running, Provider: "claude"})
-	sink.Session(core.Session{ID: "b", Project: "proj-attend", State: core.Waiting, Provider: "claude"})
+	sink.Session(core.Session{ID: "b", Project: "proj-attend", State: core.Waiting, Provider: "copilot", Tool: "opencode", Model: "claude-opus-5.5"})
 	sink.Session(core.Session{ID: "c", Project: "proj-fini", State: core.Done})
 	sink.Session(core.Session{ID: "d", Project: "proj-rate", State: core.Failed})
 	body := get(t, s, "GET", "127.0.0.1:7342", "/etat").Body.String()
 	active := body[strings.Index(body, `<section class="actives">`):strings.Index(body, `<section class="repos">`)]
 	idle := body[strings.Index(body, `<section class="repos">`):]
 	idle = idle[:strings.Index(idle, `<p class="maj">`)]
-	for _, want := range []string{"proj-travaille", "proj-attend", `data-tableau="sessions"`, `<span class="nb actif">2</span>`, `title="agents actifs`} {
+	for _, want := range []string{"proj-travaille", "proj-attend", `data-tableau="sessions"`, `<span class="nb actif">2</span>`, "Agents par abonnement", "via Copilot", "via Claude"} {
 		if !strings.Contains(active, want) {
 			t.Errorf("sessions en cours sans %q", want)
 		}
@@ -70,5 +70,32 @@ func TestActiveAndIdleSessions(t *testing.T) {
 	notices := body[strings.Index(body, "<h2>Notifications"):strings.Index(body, "<h2>Demandes")]
 	if strings.Contains(notices, "pastille") {
 		t.Error("pastilles d'agents encore avec les notifications")
+	}
+}
+
+// Abonnements selon l'usage : rien d'office ; ceux des sessions suivies et
+// des mesures, y compris un fournisseur autre que Claude et Copilot.
+func TestProvidersByUsage(t *testing.T) {
+	s, src, _ := setup(t)
+	body := get(t, s, "GET", "127.0.0.1:7342", "/").Body.String()
+	if strings.Contains(body, "Agents par abonnement") || strings.Contains(body, "<h3>Copilot") || !strings.Contains(body, "Aucun abonnement utilisé ni mesuré") {
+		t.Error("abonnements montrés sans usage")
+	}
+	sink := src.Sink()
+	sink.Session(core.Session{ID: "a", Tool: "opencode", Provider: "openai", Model: "gpt-6", State: core.Running})
+	sink.Session(core.Session{ID: "b", Tool: "claude-code", Provider: "claude", State: core.Done})
+	body = get(t, s, "GET", "127.0.0.1:7342", "/").Body.String()
+	for _, want := range []string{"Agents par abonnement : Claude", "OpenAI <span class=\"pastille\">1</span>", "via OpenAI", "En attente de données"} {
+		if !strings.Contains(body, want) {
+			t.Errorf("page sans %q", want)
+		}
+	}
+	if strings.Contains(body, "<h3>Copilot") || strings.Contains(body, "Copilot <span class=\"pastille") {
+		t.Error("Copilot montré sans session ni mesure")
+	}
+	// OpenAI n'a pas de mesure de quota prévue : pas de carte.
+	quotas := body[strings.Index(body, "<h2>Quotas</h2>"):strings.Index(body, `<section class="actives">`)]
+	if strings.Contains(quotas, "OpenAI") || !strings.Contains(quotas, "Claude") {
+		t.Errorf("cartes de quota : %s", quotas)
 	}
 }

@@ -131,6 +131,9 @@
 {{define "quotas"}}
 <section>
   <h2>Quotas</h2>
+  {{- if not .Quotas}}
+  <p class="vide">Aucun abonnement utilisé ni mesuré pour l'instant : une carte apparaît dès qu'une session utilise Claude ou Copilot (mesures à l'étape 7 ; <code>-demo</code> publie des données de test).</p>
+  {{- end}}
   <div class="quotas">
   {{- range .Quotas}}
     <div class="quota">
@@ -157,7 +160,7 @@
      les pastilles d'agents, qui comptent les mêmes), puis celles au repos. */}}
 {{define "encours"}}
 <section class="actives">
-  <h2>Sessions en cours <span class="nb{{if .Active}} actif{{end}}">{{len .Active}}</span><span class="agents">{{range $i, $a := .Agents}}{{if $i}} · {{end}}{{$a.Name}} <span class="pastille{{if not $a.Badge}} vide{{end}}" title="agents actifs : sessions qui travaillent ou attendent une réponse">{{if $a.Badge}}{{$a.Badge}}{{else}}0{{end}}</span>{{end}}</span>{{if .Active}}{{template "filtre" "sessions"}}{{end}}</h2>
+  <h2>Sessions en cours <span class="nb{{if .Active}} actif{{end}}">{{len .Active}}</span>{{if .Agents}}<span class="agents" title="sessions en cours par abonnement qui paie le modèle (Claude : quota Claude ; Copilot : crédits GitHub Copilot, quel que soit le modèle choisi)">Agents par abonnement : {{range $i, $a := .Agents}}{{if $i}} · {{end}}{{$a.Name}} <span class="pastille{{if not $a.Badge}} vide{{end}}">{{if $a.Badge}}{{$a.Badge}}{{else}}0{{end}}</span>{{end}}</span>{{end}}{{if .Active}}{{template "filtre" "sessions"}}{{end}}</h2>
   {{- if .Active}}
   {{template "tableau-sessions" .ActiveTable}}
   {{- else if .Sources}}
@@ -183,9 +186,9 @@
     {{- range .Lignes}}
       <tr>
         <td>{{if .Name}}{{.Name}}{{else}}<code>{{.ID}}</code>{{end}}</td>
-        <td>{{.Label}}{{if .Autonomous}} <span class="fournisseur" title="personne devant la session : pas de notification « terminé »">autonome</span>{{end}}{{if .Provider}} <span class="fournisseur">{{.Provider}}</span>{{end}}</td>
+        <td>{{.Label}}{{if .Autonomous}} <span class="fournisseur" title="personne devant la session : pas de notification « terminé »">autonome</span>{{end}}</td>
         <td><span class="badge {{.State}}">{{.StateLabel}}</span></td>
-        <td><code>{{.Model}}</code></td>
+        <td><code>{{.Model}}</code>{{if .ProviderName}}<div class="desc" title="abonnement qui paie ce modèle, celui dont le quota baisse">via {{.ProviderName}}</div>{{end}}</td>
         <td><code>{{.Branch}}</code></td>
         <td data-tri="{{.ContextTokens}}">{{.Context}}</td>
         <td data-tri="{{.Started.Unix}}">{{template "date" .Started}}{{if .Duration}}<div class="desc">depuis {{.Duration}}</div>{{end}}</td>

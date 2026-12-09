@@ -352,7 +352,7 @@ func TestEvents(t *testing.T) {
 	f.send("session.created", at(1), map[string]any{"sessionID": "ses_a", "slug": "x", "version": "2.4.6", "projectID": "p", "location": map[string]any{"directory": dir}, "title": "Corriger l'API", "model": map[string]any{"id": "gpt-6", "providerID": "openai"}}, dir)
 	f.send("session.execution.started", at(2), map[string]any{"sessionID": "ses_a"}, "")
 	s := r.waitFor(t, "travaille", func(s core.Snapshot) bool { x, ok := sessionOf(s, "ses_a"); return ok && x.State == core.Running })
-	if x, _ := sessionOf(s, "ses_a"); x.Provider != "" || x.Project != "api" || x.Model != "gpt-6" {
+	if x, _ := sessionOf(s, "ses_a"); x.Provider != "openai" || x.Project != "api" || x.Model != "gpt-6" {
 		t.Errorf("session : %+v", x)
 	}
 

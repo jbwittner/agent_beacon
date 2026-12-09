@@ -199,7 +199,7 @@ func TestAPIPause(t *testing.T) {
 }
 
 func TestQuotaAlert(t *testing.T) {
-	s, _, c := setup(t)
+	s, src, c := setup(t)
 	if body := get(t, s, "GET", "127.0.0.1:7342", "/api/etat").Body.String(); strings.Contains(body, "quota_alert") {
 		t.Fatal("alerte sans quota")
 	}
@@ -215,6 +215,11 @@ func TestQuotaAlert(t *testing.T) {
 	if st.QuotaAlert.Level != "critical" || st.QuotaAlert.Text != "Claude · 7 jours : 96 %" || !st.QuotaAlert.Test {
 		t.Fatalf("alerte : %+v", st.QuotaAlert)
 	}
+	if page := get(t, s, "GET", "127.0.0.1:7342", "/").Body.String(); strings.Contains(page, "<h3>Copilot") {
+		t.Error("Copilot montré sans session ni mesure")
+	}
+	// Une session Copilot : sa carte apparaît, en attente de mesure.
+	src.Sink().Session(core.Session{ID: "o1", Tool: "opencode", Provider: "copilot", State: core.Done})
 	page := get(t, s, "GET", "127.0.0.1:7342", "/").Body.String()
 	for _, want := range []string{`class="quota-alerte critical"`, `<progress class="jauge" max="100" value="96"`, "données de test", "Copilot", "En attente de données"} {
 		if !strings.Contains(page, want) {

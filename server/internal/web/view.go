@@ -115,6 +115,9 @@ type sessionView struct {
 	Activity     when
 	ActivityAgo  string
 	ActivitySeen bool
+	// ProviderName : abonnement qui paie le modèle (« Claude », « Copilot ») ;
+	// vide : inconnu.
+	ProviderName string
 }
 
 // sessionTable : un tableau de sessions ; Nom : clé du tri et du filtre
@@ -196,18 +199,19 @@ func (s *Server) view(snap core.Snapshot) view {
 			v.Journal = append(v.Journal, journalEntry(lines[i]))
 		}
 	}
-	for _, p := range []string{"claude", "copilot"} {
+	// Abonnements selon l'usage : ceux d'une session suivie ou d'une mesure
+	// de quota. Une carte de quota pour chacun qui a une mesure, ou dont la
+	// mesure est prévue (Claude, Copilot : « En attente de données »).
+	used := usedProviders(snap)
+	for _, p := range used {
 		var q *core.Quota
 		for i := range snap.Quotas {
 			if snap.Quotas[i].Provider == p {
 				q = &snap.Quotas[i]
 			}
 		}
-		v.Quotas = append(v.Quotas, display.Quota(p, q, now))
-	}
-	for i := range snap.Quotas {
-		if p := snap.Quotas[i].Provider; p != "claude" && p != "copilot" {
-			v.Quotas = append(v.Quotas, display.Quota(p, &snap.Quotas[i], now))
+		if q != nil || measured[p] {
+			v.Quotas = append(v.Quotas, display.Quota(p, q, now))
 		}
 	}
 	if a, ok := display.QuotaAlert(snap.Quotas, now); ok {
@@ -217,6 +221,9 @@ func (s *Server) view(snap core.Snapshot) view {
 	a := display.Build(snap, now)
 	for _, x := range a.Sessions {
 		sv := sessionView{SessionView: x, Started: stamp(x.Session.Started, now), Updated: stamp(x.Session.Updated, now)}
+		if p := x.Session.Provider; p != "" {
+			sv.ProviderName = display.ProviderName(p)
+		}
 		act := x.Session.Activity
 		if act.IsZero() {
 			act, sv.ActivitySeen = x.Session.Updated, true
@@ -241,16 +248,8 @@ func (s *Server) view(snap core.Snapshot) view {
 		v.Dismissed = append(v.Dismissed, noticeView{NoticeView: x, Since: stamp(x.Notification.Since, now)})
 	}
 	v.More = a.More
-	// Fournisseurs connus toujours montrés (pastille vide à zéro), puis les
-	// autres qui ont des agents.
-	providers := []string{"claude", "copilot"}
-	for p := range a.Agents {
-		if p != "claude" && p != "copilot" {
-			providers = append(providers, p)
-		}
-	}
-	slices.Sort(providers[2:])
-	for _, p := range providers {
+	// Pastilles : chaque abonnement utilisé (pastille vide à zéro).
+	for _, p := range used {
 		v.Agents = append(v.Agents, agentView{Name: display.ProviderName(p), Count: a.Agents[p], Badge: display.Badge(a.Agents[p])})
 	}
 	v.Displays = s.displays(snap, now)
@@ -431,4 +430,36 @@ func fieldID(prefix, id string) string {
 		}
 	}
 	return b.String()
+}
+
+// measured : abonnements dont les quotas seront mesurés (étape 7) : sans
+// mesure encore, leur carte dit « En attente de données ».
+var measured = map[string]bool{"claude": true, "copilot": true}
+
+// usedProviders : les abonnements d'une session suivie (quel que soit son
+// état) ou d'une mesure de quota, Claude puis Copilot puis les autres par
+// nom ; aucun n'est affiché d'office.
+func usedProviders(snap core.Snapshot) []string {
+	seen := map[string]bool{}
+	for _, s := range snap.Sessions {
+		if s.Provider != "" {
+			seen[s.Provider] = true
+		}
+	}
+	for _, q := range snap.Quotas {
+		seen[q.Provider] = true
+	}
+	var out []string
+	for _, p := range []string{"claude", "copilot"} {
+		if seen[p] {
+			out = append(out, p)
+			delete(seen, p)
+		}
+	}
+	rest := make([]string, 0, len(seen))
+	for p := range seen {
+		rest = append(rest, p)
+	}
+	slices.Sort(rest)
+	return append(out, rest...)
 }

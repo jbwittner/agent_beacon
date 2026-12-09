@@ -131,7 +131,7 @@ func TestStateShowsCore(t *testing.T) {
 	sink := src.Sink()
 	sink.Health(core.Health{State: core.Error, Reason: "outil absent"})
 	sink.Session(core.Session{ID: "s1", Tool: "claude-code", Origin: "Desktop", Project: "beacon", Title: "Refonte",
-		Model: "claude-opus-5-5", Branch: "main", State: core.Waiting, ContextTokens: 42000})
+		Model: "claude-opus-5-5", Branch: "main", State: core.Waiting, ContextTokens: 42000, Provider: "claude"})
 	sink.Request(core.Request{ID: "r1", SessionID: "s1", Kind: core.Permission, Text: "rm -rf <build>", Description: "Nettoyer"})
 	c.SetPaused(true)
 
@@ -140,7 +140,7 @@ func TestStateShowsCore(t *testing.T) {
 		"<code>essai</code>", "outil absent", // source
 		"beacon · Refonte", "rm -rf &lt;build&gt;", "Nettoyer", "<code>allow_once</code> · <code>deny</code>", "300 s", // demande
 		"Claude · Desktop", "claude-opus-5-5", "42 000 tokens", `badge waiting">Attend une réponse`, // session
-		`badge permission">Autorisation demandée`, "à l&#39;instant", "Sessions en cours", `title="agents actifs`, // file, pastilles avec les sessions
+		`badge permission">Autorisation demandée`, "à l&#39;instant", "Sessions en cours", "Agents par abonnement", // file, pastilles avec les sessions
 		"En pause", "10:00:00",
 	} {
 		if !strings.Contains(body, want) {

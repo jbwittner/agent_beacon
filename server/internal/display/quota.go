@@ -81,13 +81,22 @@ type QuotaView struct {
 	Test    bool `json:"test"`
 }
 
-// ProviderName : « Claude », « Copilot », sinon le nom tel quel.
+// providerNames : nom affiché des abonnements connus.
+var providerNames = map[string]string{
+	"claude":     "Claude",
+	"copilot":    "Copilot",
+	"openai":     "OpenAI",
+	"google":     "Gemini",
+	"xai":        "xAI",
+	"mistral":    "Mistral",
+	"openrouter": "OpenRouter",
+	"ollama":     "Ollama",
+}
+
+// ProviderName : « Claude », « Copilot », « OpenAI »…, sinon le nom tel quel.
 func ProviderName(p string) string {
-	switch p {
-	case "claude":
-		return "Claude"
-	case "copilot":
-		return "Copilot"
+	if n, ok := providerNames[p]; ok {
+		return n
 	}
 	return p
 }

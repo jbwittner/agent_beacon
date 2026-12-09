@@ -239,7 +239,7 @@ sequenceDiagram
 | exécution en cours | `running` |
 | dernière exécution `failed` | `failed` |
 | sinon (`succeeded`, `interrupted`, jamais lancée) | `done` ; `interrupted` : marquée `interrupted`, sans notification « terminé » |
-| `model.id`, `model.providerID` | modèle ; fournisseur `github-copilot` → `copilot`, `anthropic` → `claude`, autre : aucun (non compté dans les pastilles) |
+| `model.id`, `model.providerID` | modèle ; abonnement : `github-copilot` → `copilot`, `anthropic` → `claude`, tout autre gardé sous son nom (`openai`, `google`… : montré « via OpenAI », « via Gemini », compté dans ses propres pastilles) |
 | `location.directory` | projet (dernier dossier), branche de ce dossier |
 | tokens de la dernière étape (entrée + cache lu + cache écrit) | contexte |
 | `time.created` | début |

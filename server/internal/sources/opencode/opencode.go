@@ -686,11 +686,21 @@ func (s *Source) followed() []string {
 	return out
 }
 
-// providers : fournisseur d'opencode → fournisseur du compteur d'agents.
-// Un fournisseur absent d'ici n'est compté nulle part.
+// providers : fournisseur d'opencode → abonnement du compteur d'agents et
+// des quotas, quand ils diffèrent ; tout autre fournisseur (openai, google…)
+// est gardé sous son nom (voir provider).
 var providers = map[string]string{
 	"github-copilot": "copilot",
 	"anthropic":      "claude",
+}
+
+// provider : l'abonnement qui paie le modèle d'une session ; vide si
+// opencode ne le dit pas.
+func provider(id string) string {
+	if p, ok := providers[id]; ok {
+		return p
+	}
+	return id
 }
 
 // derive : la session vue du cœur. Verrou pris.
@@ -726,7 +736,7 @@ func (s *Source) derive(id string) core.Session {
 		}
 	}
 	return core.Session{
-		ID: id, Tool: Name, Provider: providers[x.model.ProviderID],
+		ID: id, Tool: Name, Provider: provider(x.model.ProviderID),
 		Project: project, Title: x.title, Model: x.model.ID, Branch: s.branches[x.dir],
 		State: state, Interrupted: state == core.Done && x.outcome == "interrupted",
 		ContextTokens: x.context, Started: x.created, Activity: activity,
