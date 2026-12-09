@@ -304,6 +304,21 @@
   <p class="desc">Un planificateur par fournisseur ; détail et graphes dans l'onglet <a href="/quotas">Quotas</a>.</p>
 </section>
 {{- end}}
+{{- with .Reprise}}
+<section>
+  <h2>Reprise de beacon-host</h2>
+  <table class="infos">
+    <tbody>
+      <tr><th>Faite le</th><td>{{template "date" .At}}</td></tr>
+      <tr><th>Historique</th><td>{{.Imported}} mesures reprises</td></tr>
+      {{- range .States}}
+      <tr><th>État</th><td>{{.}}</td></tr>
+      {{- end}}
+    </tbody>
+  </table>
+  <p class="desc">Une seule fois, au premier démarrage : l'historique et le dernier état des quotas laissés par l'ancien beacon-host.</p>
+</section>
+{{- end}}
 <p class="maj">Mis à jour à {{.Updated}}</p>
 {{end}}
 

@@ -71,6 +71,9 @@ type view struct {
 	QuotaCards []quotaCard
 	QuotaLines []quotaLine
 	QuotasTo   string
+	// Reprise : bilan de la reprise de beacon-host (onglet Statut) ; nil : aucune.
+	Reprise *repriseView
+
 	// Period : période des graphes (/quotas?periode=, flux /events?periode=) ;
 	// Periods : sa rangée de boutons (vide sans Server.Quotas : pas de graphe).
 	Period  period
@@ -233,6 +236,7 @@ func (s *Server) view(snap core.Snapshot, per period) view {
 		}
 		v.QuotaLines = quotaLines(ds, now)
 	}
+	v.Reprise = s.repriseView(now)
 	v.QuotaCards = s.quotaCards(snap, details, per, now)
 	if s.Quotas != nil {
 		for _, p := range periods {

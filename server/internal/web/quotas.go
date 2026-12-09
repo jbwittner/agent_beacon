@@ -337,3 +337,29 @@ const incidentMaxAge = 24 * time.Hour
 func oldIncident(i quotas.Incident, q *core.Quota, now time.Time) bool {
 	return now.Sub(i.At) > incidentMaxAge && q != nil && i.At.Before(q.MeasuredAt)
 }
+
+// repriseView : la ligne « Reprise de beacon-host » de l'onglet Statut.
+type repriseView struct {
+	At       when
+	Imported int
+	States   []string // « Claude : repris », « Copilot : absent »
+}
+
+// repriseView lit le témoin de la reprise ; absent, illisible ou sans dossier
+// des quotas : nil (la page ne montre rien).
+func (s *Server) repriseView(now time.Time) *repriseView {
+	if s.QuotaDir == "" {
+		return nil
+	}
+	r, err := quotas.ReadReprise(s.QuotaDir)
+	if err != nil || r == nil {
+		return nil
+	}
+	v := &repriseView{At: stamp(r.At, now), Imported: r.History.Imported}
+	for _, p := range []string{quotas.Claude, quotas.Copilot} {
+		if st, ok := r.State[p]; ok {
+			v.States = append(v.States, display.ProviderName(p)+" : "+st)
+		}
+	}
+	return v
+}

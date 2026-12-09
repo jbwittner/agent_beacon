@@ -156,8 +156,8 @@ Le passage sur la carte (S26) peut se faire dès que le simulateur est validé :
 
 - [x] **Sources de quotas** reprises de `v1.4.0` (Claude, Copilot, ordonnanceur, 429, état persistant, statuts d'erreur), réglables par fournisseur dans la config (F21, F24, F25). Fait en S27 : paquet `internal/quotas` (mesureurs, planificateur par fournisseur, état dans `<cache>/quotas/`, gestionnaire réglable à chaud par `quotas.*`).
 - [x] **Historique** et graphes SVG générés en Go dans l'interface (F26). Fait en S27 : historique de 35 jours sur disque, `internal/charts`, onglet Quotas (période des graphes au choix, 35 j à 1 h, 7 j par défaut).
-- [ ] **Import** (S28 : reste à faire) de ce que beacon-host a laissé dans `~/Library/Caches/agent-beacon` : prochaine mesure, attente après 429, 35 jours d'historique ; sa config, s'il en reste une, traduite dans la nouvelle (F47).
-- [ ] Vérification de la **parité** avec `v1.4.0` (liste dans la conception).
+- [x] **Import** de ce que beacon-host a laissé dans `~/Library/Caches/agent-beacon` : prochaine mesure, attente après 429, 35 jours d'historique (F47). Fait en S28 : `quotas.ReprendreBeaconHost`, une seule fois au démarrage (témoin `reprise-beacon-host.json`, anciens fichiers jamais touchés), ligne de journal et bloc « Reprise de beacon-host » dans Statut ; aucune config à traduire (beacon-host n'en avait plus à reprendre).
+- [ ] Vérification de la **parité** avec `v1.4.0` (liste dans la conception) : attend les afficheurs (après S26).
 - [ ] Doc : décisions encore valables de `docs/decisions-v1.md` reprises dans le nouveau `docs/decisions.md` (puis l'archive supprimée), `docs/installation.md` final.
 
 **Terminé quand** : aucune requête de quota en trop au premier démarrage après import, les deux écrans et l'interface couvrent tout ce que faisait `v1.4.0`.

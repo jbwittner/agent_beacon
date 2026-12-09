@@ -113,6 +113,10 @@ type Server struct {
 	// graphe (cartes du cœur seulement). Lu à chaque rendu : ne doit jamais
 	// attendre la configuration (voir quotas.go).
 	Quotas QuotaDetails
+	// QuotaDir : dossier des quotas, où se lit le témoin de la reprise de
+	// beacon-host (ligne de l'onglet Statut, relu à chaque rendu : un petit
+	// fichier) ; vide : pas de ligne.
+	QuotaDir string
 
 	kmu   sync.Mutex
 	kicks map[chan struct{}]struct{}
