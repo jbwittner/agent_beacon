@@ -176,9 +176,12 @@ func TestDisplayCards(t *testing.T) {
 		"Aperçu de l'instantané", "8 192 octets au plus", `"type": "snapshot"`)
 	wantNotIn(t, "fiche reliée", rond, "Nouvel écran", `"op":"reprendre"`)
 
-	// Non relié : dernière vue, rubriques hors fiche grisées.
+	// Non relié : dernière vue, rubriques hors fiche grisées. La page montre
+	// l'heure locale : « vu » (18:30 à Paris) dépend du fuseau du poste (UTC
+	// en CI).
 	crow := card(t, body, "crow-2")
-	wantIn(t, "fiche non reliée", crow, `value="CrowPanel salon"`, "non relié", "vu ", "27 nov. 18:30",
+	seen := time.Date(2026, 11, 27, 18, 30, 0, 0, time.FixedZone("", 3600)).Local()
+	wantIn(t, "fiche non reliée", crow, `value="CrowPanel salon"`, "non relié", "vu ", seen.Format("2")+" nov. "+seen.Format("15:04"),
 		`name="rubrique" value="quotas" checked`, `name="rubrique" value="agents">`,
 		`name="rubrique" value="requests" disabled>`, `name="proposee" value="agents"`)
 	wantNotIn(t, "fiche non reliée", crow, `name="proposee" value="requests"`, `"op":"liberer"`, "Dernier instantané")
