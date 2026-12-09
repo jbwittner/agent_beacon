@@ -39,7 +39,7 @@ Repères `F…` pour le plan. ✅ = v1, ⏳ = plus tard.
 | F7 | Demande répondue ailleurs (dialogue Desktop, terminal) retirée automatiquement | ✅ |
 | F8 | Installation et retrait des hooks Claude Code (commande + bouton) | ✅ |
 | F9 | Autre outil d'agent ajouté par une nouvelle source | ⏳ |
-| F52 | Source Hermes Agent (hook shell `pre_tool_call` + binaire Go, webhooks), après un essai | ⏳ |
+| F52 | Source Hermes Agent (cliente de l'API du serveur Hermes utilisée par la GUI ; repli : hook shell `pre_tool_call`), après un essai | ⏳ |
 
 ### Actions sur les agents
 
@@ -124,7 +124,7 @@ Repères `F…` pour le plan. ✅ = v1, ⏳ = plus tard.
 - CI GitHub Actions, firmwares publiés en Release, page de flashage GitHub Pages (ESP Web Tools).
 - Linux. Windows n'est pas envisagé.
 - Message libre ou réponse vocale vers une session (possible seulement côté opencode).
-- Source **Hermes Agent** : pas d'API documentée pour répondre à sa propre validation (trois modes fixes : manuel, intelligent, désactivé) ; la voie envisagée est une barrière à nous, un hook shell `pre_tool_call` qui appelle un binaire Go attendant la décision du serveur (sans réponse : aucune décision), plus les webhooks sortants pour les états. Points à vérifier par un essai : où tourne Hermes (le serveur reste local), double validation avec la sienne.
+- Source **Hermes Agent** : Hermes tourne sur un serveur du réseau perso de l'auteur, piloté surtout par Hermes Desktop (GUI) qui s'y connecte, parfois par Discord (passerelle) ; les sessions sont partagées entre les modes. Voie envisagée : agent-beacon client de la même API que la GUI, comme pour opencode — connexion sortante du Mac, rien installé sur le serveur Hermes, l'écoute d'agent-beacon reste sur `127.0.0.1` ; sessions GUI et Discord suivies au même endroit ; décisions envoyées par la voie de la GUI si l'API le permet (première réponse gagnante, demande retirée quand Hermes la dit réglée ailleurs ; sans réponse de notre part Hermes attend : jamais d'autorisation implicite). Première source vers une machine distante : clés `hermes.enabled` / `hermes.url`, secret hors `config.json` (trousseau macOS ou fichier 0600, jamais journalisé), HTTP en clair sur le réseau perso à accepter ou non par l'auteur. À établir par un essai : protocole, authentification, flux d'événements, forme des validations et moyen d'y répondre (l'ancienne note « pas d'API documentée pour répondre à sa validation » est à revérifier contre l'API de la GUI), visibilité des sessions Discord, origine GUI / Discord. Repli si l'API ne suffit pas : hook shell `pre_tool_call` appelant un binaire Go qui attend la décision (sans réponse : aucune décision), avec une liaison serveur Hermes → Mac à sécuriser (tunnel SSH inversé ou Tailscale, jeton propre à Hermes) et la double validation avec celle de Hermes à régler.
 - Réponse aux **questions** depuis un afficheur (elles sont montrées, on y répond sur le PC).
 - Nouvelle source de quotas (fenêtres Claude Max, etc.) au-delà de ce que mesure déjà beacon-host.
 - Fenêtre d'application native (Wails ou autre) : l'interface web le permettra sans réécriture.
