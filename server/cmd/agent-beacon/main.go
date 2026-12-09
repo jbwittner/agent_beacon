@@ -236,21 +236,21 @@ func serve(args []string) error {
 	// quotaDetails : onglet Quotas de la page, jamais un *quotas.Manager nil
 	// (interface non nulle qui planterait au premier rendu).
 	var quotaDetails web.QuotaDetails
-	// reprisedDir : dossier du témoin de la reprise, vide avec -demo (rien repris).
-	var reprisedDir string
+	// reprise : bilan de la reprise de beacon-host, lu une fois ici ; nil avec -demo ou sans témoin.
+	var reprise *quotas.Reprise
 	quotaSettings := settingsFrom(cfg.Quotas)
 	if withDemo {
 		logger.Print("quotas : données de test (-demo), aucune mesure")
 		quotaDetails = quotas.NewDemo(time.Now()) // historique de test en mémoire, jamais écrit
 	} else {
 		quotaDir := filepath.Join(cache, "quotas")
-		reprisedDir = quotaDir
 		history, err := quotas.OpenHistory(filepath.Join(quotaDir, quotas.HistoryFile), time.Now(), logger)
 		if err != nil {
 			logger.Printf("quotas : %v ; courbes vides jusqu'au prochain démarrage", err)
 			history = nil
 		}
 		logReprise(cache, quotaDir, history, logger)
+		reprise, _ = quotas.ReadReprise(quotaDir)
 		quotaManager = &quotas.Manager{Dir: quotaDir, Meters: quotaMeters(), History: history, Log: logger,
 			Publish: func(q core.Quota) { c.SetQuota(q) }, Clear: c.ClearQuota}
 		quotaDetails = quotaManager
@@ -291,7 +291,7 @@ func serve(args []string) error {
 	}
 	live := &liveConfig{path: cfg.Path, core: c, logw: file, log: logger, icon: icon, timeout: &liveTimeout, hooks: hooksCheck, applied: cfg.Config, quotas: quotaManager}
 	page := &web.Server{Core: c, Version: version, Port: cfg.Web.Port, Log: logger, Info: info, Usage: usage, Token: token, Claude: claudeSrc, Hooks: hooksCheck,
-		PageToken: pageToken, QuotaDir: reprisedDir, HooksAction: hooksAction(currentTimeout), Journal: recent, USB: ports, Config: live, IconStatus: icon.Status, Quotas: quotaDetails}
+		PageToken: pageToken, Reprise: reprise, HooksAction: hooksAction(currentTimeout), Journal: recent, USB: ports, Config: live, IconStatus: icon.Status, Quotas: quotaDetails}
 	ports.OnChange = page.Refresh
 	accessWritten := ""
 	var ln net.Listener

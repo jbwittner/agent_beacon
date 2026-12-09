@@ -73,7 +73,6 @@ type view struct {
 	QuotasTo   string
 	// Reprise : bilan de la reprise de beacon-host (onglet Statut) ; nil : aucune.
 	Reprise *repriseView
-
 	// Period : période des graphes (/quotas?periode=, flux /events?periode=) ;
 	// Periods : sa rangée de boutons (vide sans Server.Quotas : pas de graphe).
 	Period  period

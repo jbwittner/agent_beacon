@@ -360,3 +360,28 @@ func TestRepriseHistoriqueNonOuvert(t *testing.T) {
 		t.Errorf("sans historique : %v %v", r, err)
 	}
 }
+
+// Un ancien état illisible à côté d'un nouvel état déjà là : « déjà présent »,
+// pas « illisible » (le nouvel état n'est pas touché).
+func TestRepriseEtatIllisibleNouveauPresent(t *testing.T) {
+	cache, quotaDir := oldCache(t, "")
+	if err := os.WriteFile(filepath.Join(cache, "claude-state.json"), []byte("{pas du json"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Remove(filepath.Join(cache, "history.jsonl")); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(quotaDir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(quotaDir, "claude.json"), []byte("{}"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	r, err := ReprendreBeaconHost(cache, quotaDir, nil, h0)
+	if err != nil || r == nil {
+		t.Fatalf("reprise : %v %v", r, err)
+	}
+	if r.State["claude"] != StatePresent {
+		t.Errorf("état : %v", r.State)
+	}
+}

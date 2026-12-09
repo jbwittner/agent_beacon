@@ -41,6 +41,7 @@ import (
 	"github.com/jbwittner/agent_beacon/server/internal/display"
 	"github.com/jbwittner/agent_beacon/server/internal/logfile"
 	"github.com/jbwittner/agent_beacon/server/internal/protocol"
+	"github.com/jbwittner/agent_beacon/server/internal/quotas"
 	"github.com/jbwittner/agent_beacon/server/internal/ressources"
 	"github.com/jbwittner/agent_beacon/server/internal/usb"
 )
@@ -113,10 +114,9 @@ type Server struct {
 	// graphe (cartes du cœur seulement). Lu à chaque rendu : ne doit jamais
 	// attendre la configuration (voir quotas.go).
 	Quotas QuotaDetails
-	// QuotaDir : dossier des quotas, où se lit le témoin de la reprise de
-	// beacon-host (ligne de l'onglet Statut, relu à chaque rendu : un petit
-	// fichier) ; vide : pas de ligne.
-	QuotaDir string
+	// Reprise : bilan de la reprise de beacon-host lu au démarrage (ligne de
+	// l'onglet Statut) ; nil : pas de ligne.
+	Reprise *quotas.Reprise
 
 	kmu   sync.Mutex
 	kicks map[chan struct{}]struct{}

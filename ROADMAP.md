@@ -5,7 +5,7 @@ Suivi de la refonte décrite dans [la conception](docs/superpowers/specs/2026-12
 Règles pour toutes les étapes :
 
 - **Fonctionnalité terminée = code + tests + doc à jour** dans le même changement.
-- L'ancien système (beacon-host, firmware Arduino du rond) est **supprimé du dépôt au début du socle** : son dernier état est le tag `v1.4.0`, référence pour la parité et pour reprendre le code éprouvé (`git show v1.4.0:host/…`). Plus aucune cohabitation à gérer : depuis S27 le serveur mesure les quotas (l'import de l'état de beacon-host reste S28), et le rond, resté sur l'ancien firmware, affiche « Déconnecté » jusqu'à son nouveau firmware (S26).
+- L'ancien système (beacon-host, firmware Arduino du rond) est **supprimé du dépôt au début du socle** : son dernier état est le tag `v1.4.0`, référence pour la parité et pour reprendre le code éprouvé (`git show v1.4.0:host/…`). Plus aucune cohabitation à gérer : depuis S27 le serveur mesure les quotas (et S28 a repris l'état et l'historique de beacon-host), et le rond, resté sur l'ancien firmware, affiche « Déconnecté » jusqu'à son nouveau firmware (S26).
 - Rien n'est écrit sur un port série avant un `hello` reconnu, et les ports exclus dans la config ne sont jamais ouverts (d'autres cartes ESP32 peuvent être branchées).
 - Validation au simulateur avant la carte ; captures d'écran pour la doc.
 - **La page de suivi grandit avec le serveur** : dès S7, chaque session qui ajoute une information (source, notification, quota, afficheur, instantané) la montre aussi sur la page, pour voir l'avancée sur le PC avant les écrans.

@@ -214,16 +214,14 @@ func reprendreEtat(from, to string) (string, error) {
 	if errors.Is(err, fs.ErrNotExist) {
 		return StateAbsent, nil
 	}
-	if err != nil {
-		return StateBroken, nil
-	}
+	readErr := err
 	if _, err := os.Stat(to); err == nil {
 		return StatePresent, nil
 	} else if !errors.Is(err, fs.ErrNotExist) {
 		return "", err
 	}
 	var old oldState
-	if json.Unmarshal(data, &old) != nil {
+	if readErr != nil || json.Unmarshal(data, &old) != nil {
 		return StateBroken, nil
 	}
 	st := savedState{NextAt: old.NextAt, BackoffS: max(old.BackoffS, 0)}

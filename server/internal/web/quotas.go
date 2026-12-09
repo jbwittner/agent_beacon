@@ -341,21 +341,17 @@ func oldIncident(i quotas.Incident, q *core.Quota, now time.Time) bool {
 // repriseView : la ligne « Reprise de beacon-host » de l'onglet Statut.
 type repriseView struct {
 	At       when
-	Imported int
+	Imported string   // « 6 011 mesures reprises »
 	States   []string // « Claude : repris », « Copilot : absent »
 }
 
-// repriseView lit le témoin de la reprise ; absent, illisible ou sans dossier
-// des quotas : nil (la page ne montre rien).
+// repriseView : le bilan lu au démarrage ; sans témoin : nil (la page ne montre rien).
 func (s *Server) repriseView(now time.Time) *repriseView {
-	if s.QuotaDir == "" {
+	r := s.Reprise
+	if r == nil {
 		return nil
 	}
-	r, err := quotas.ReadReprise(s.QuotaDir)
-	if err != nil || r == nil {
-		return nil
-	}
-	v := &repriseView{At: stamp(r.At, now), Imported: r.History.Imported}
+	v := &repriseView{At: stamp(r.At, now), Imported: display.Thousands(r.History.Imported) + " mesures reprises"}
 	for _, p := range []string{quotas.Claude, quotas.Copilot} {
 		if st, ok := r.State[p]; ok {
 			v.States = append(v.States, display.ProviderName(p)+" : "+st)
