@@ -1,0 +1,183 @@
+package charts
+
+import (
+	"flag"
+	"math"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+)
+
+// update : go test ./internal/charts -update réécrit les fichiers de référence
+var update = flag.Bool("update", false, "réécrire les fichiers de référence des graphes")
+
+var (
+	cet = time.FixedZone("CET", 3600)
+	now = time.Date(2026, 12, 9, 14, 32, 0, 0, cet)
+)
+
+// série régulière : un point par `step` entre from et to, valeur donnée par f(i).
+func regular(from, to time.Time, step time.Duration, f func(i int) float64) []Point {
+	var out []Point
+	for i, t := 0, from; !t.After(to); i, t = i+1, t.Add(step) {
+		out = append(out, Point{At: t, Value: f(i)})
+	}
+	return out
+}
+
+func claude7j() Chart {
+	from := now.Add(-7 * 24 * time.Hour)
+	return Chart{
+		Title: "7 derniers jours", From: from, To: now, Daily: true, Loc: cet,
+		Series: []Series{
+			{Key: "five_hour", Caption: "5 h", Points: regular(from, now, 10*time.Minute, func(i int) float64 {
+				return math.Round(50 + 45*math.Sin(float64(i)/40))
+			})},
+			{Key: "seven_day", Caption: "7 jours", Points: regular(from, now, 10*time.Minute, func(i int) float64 {
+				return math.Min(62, float64(i)/16)
+			})},
+		},
+	}
+}
+
+func cases() map[string]Chart {
+	from := now.Add(-7 * 24 * time.Hour)
+	trou := Chart{Title: "7 derniers jours", From: from, To: now, Daily: true, Loc: cet,
+		Series: []Series{{Key: "five_hour", Caption: "5 h", Points: append(
+			regular(now.Add(-6*time.Hour), now.Add(-4*time.Hour), 10*time.Minute, func(i int) float64 { return float64(20 + i) }),
+			regular(now.Add(-2*time.Hour), now, 10*time.Minute, func(i int) float64 { return float64(40 + i) })...)}}}
+
+	picPoints := regular(from, now, 5*time.Minute+3*time.Second, func(i int) float64 { return float64(i % 40) })
+	picPoints[1234].Value = 97
+	pic := Chart{Title: "7 derniers jours", From: from, To: now, Daily: true, Loc: cet,
+		Series: []Series{{Key: "five_hour", Caption: "5 h", Points: picPoints}}}
+
+	one := func(v float64) Chart {
+		return Chart{Title: "7 derniers jours", From: from, To: now, Daily: true, Loc: cet,
+			Series: []Series{{Key: "five_hour", Caption: "5 h", Points: []Point{{At: now.Add(-3 * time.Hour), Value: v}}}}}
+	}
+	from30 := now.Add(-30 * 24 * time.Hour)
+	return map[string]Chart{
+		"claude-7j": claude7j(),
+		"trou":      trou,
+		"pic":       pic,
+		"vide": {Title: "7 derniers jours", From: from, To: now, Daily: true, Loc: cet,
+			Series: []Series{{Key: "five_hour", Caption: "5 h"}, {Key: "seven_day", Caption: "7 jours"}}},
+		"un-point": one(35),
+		"zero":     one(0),
+		"depassement": {Title: "7 derniers jours", From: from, To: now, Daily: true, Loc: cet,
+			Series: []Series{{Key: "seven_day", Caption: "7 jours", Points: regular(from, now, 10*time.Minute, func(i int) float64 {
+				return math.Min(112, float64(i)*0.12)
+			})}}},
+		"copilot-30j": {Title: "30 derniers jours", From: from30, To: now, Daily: false, Loc: cet,
+			Series: []Series{{Key: "month", Caption: "crédits du mois", Points: regular(from30, now, 15*time.Minute, func(i int) float64 {
+				return math.Mod(float64(i)/20, 100) // remise à zéro en cours de période
+			})}}},
+	}
+}
+
+func TestSVGGolden(t *testing.T) {
+	for name, c := range cases() {
+		t.Run(name, func(t *testing.T) {
+			got := SVG(c)
+			path := filepath.Join("testdata", name+".svg")
+			if *update {
+				if err := os.WriteFile(path, []byte(got), 0o644); err != nil {
+					t.Fatal(err)
+				}
+				return
+			}
+			want, err := os.ReadFile(path)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got != string(want) {
+				t.Errorf("%s : diffère (go test ./internal/charts -update pour le réécrire)", path)
+			}
+		})
+	}
+}
+
+func TestSVGStructure(t *testing.T) {
+	cs := cases()
+	if n := strings.Count(SVG(cs["trou"]), "<path"); n != 2 {
+		t.Errorf("trou : %d <path>, attendu 2", n)
+	}
+	if !strings.Contains(SVG(cs["vide"]), "aucune mesure sur cette période") {
+		t.Error("vide : texte d'absence de mesure manquant")
+	}
+	if !strings.Contains(SVG(cs["depassement"]), ">120<") {
+		t.Error("depassement : axe à 120 attendu")
+	}
+	if !strings.Contains(SVG(cs["claude-7j"]), "mer. 09") {
+		t.Error("claude-7j : graduation « mer. 09 » attendue")
+	}
+	if !strings.Contains(SVG(cs["copilot-30j"]), ">09/12<") {
+		t.Error("copilot-30j : graduation « 09/12 » attendue")
+	}
+	if !strings.Contains(SVG(cs["un-point"]), "5 h · 35 %") {
+		t.Error("un-point : légende « 5 h · 35 % » attendue")
+	}
+}
+
+// Le pic de 97 % survit au sous-échantillonnage, et la courbe garde au plus MaxPoints points.
+func TestSVGPeakKept(t *testing.T) {
+	c := cases()["pic"]
+	s := SVG(c)
+	// 97 % sur l'axe 0-100 (hauteur de tracé 140 px) : y = 30 + 140*(1-0,97) = 34,2
+	if !strings.Contains(s, " 34.2") {
+		t.Error("le pic à 97 % a disparu")
+	}
+	if n := countPoints(s); n > MaxPoints {
+		t.Errorf("%d points, plus de %d", n, MaxPoints)
+	}
+	if n := countPoints(s); n < 100 {
+		t.Errorf("%d points : sous-échantillonnage trop agressif", n)
+	}
+}
+
+func countPoints(svg string) int {
+	i := strings.Index(svg, `<path class="serie`)
+	if i < 0 {
+		return 0
+	}
+	j := strings.Index(svg[i:], `d="`)
+	k := strings.Index(svg[i+j+3:], `"`)
+	d := svg[i+j+3 : i+j+3+k]
+	return strings.Count(d, "M") + strings.Count(d, "L")
+}
+
+func TestSVGEscapes(t *testing.T) {
+	c := cases()["un-point"]
+	c.Title = "<script>alert(1)</script>"
+	c.Series[0].Caption = "<script>"
+	s := SVG(c)
+	if strings.Contains(s, "<script") {
+		t.Error("<script non échappé")
+	}
+	if !strings.Contains(s, "&lt;script&gt;") {
+		t.Error("&lt;script&gt; attendu")
+	}
+}
+
+func TestSVGNoStyle(t *testing.T) {
+	for name, c := range cases() {
+		s := SVG(c)
+		if strings.Contains(s, "style=") || strings.Contains(s, "<script") {
+			t.Errorf("%s : style= ou <script dans la sortie", name)
+		}
+		if !strings.HasPrefix(s, "<svg ") || !strings.HasSuffix(s, "</svg>\n") {
+			t.Errorf("%s : <svg> incomplet", name)
+		}
+	}
+}
+
+func TestSVGZeroLocUsesLocal(t *testing.T) {
+	c := cases()["un-point"]
+	c.Loc = nil
+	if SVG(c) == "" {
+		t.Fatal("sortie vide")
+	}
+}
