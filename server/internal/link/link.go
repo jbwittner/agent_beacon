@@ -149,6 +149,9 @@ func (l *link) serve(ctx context.Context) end {
 	l.port = port
 	l.opened = l.m.now()
 	l.m.logf("afficheur %s : port ouvert, attente du hello (rien n'est écrit avant)", l.path)
+	if u, ok := port.(interface{ LinesUnset() bool }); ok && u.LinesUnset() {
+		l.m.logf("afficheur %s : lignes de contrôle non réglées (DTR et RTS refusés par le pilote)", l.path)
+	}
 
 	l.quit = make(chan struct{})
 	defer close(l.quit)

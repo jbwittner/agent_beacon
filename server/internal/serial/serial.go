@@ -7,7 +7,9 @@
 // fermeture ne les relève pas ; mode brut, 115 200 bauds (sans effet sur
 // l'USB natif de l'ESP32-S3, utile au pont CH340 du CrowPanel). Sous macOS,
 // open() lève brièvement DTR et RTS avant qu'on puisse les baisser : limite
-// connue, comme en v1.4.0.
+// connue, comme en v1.4.0. Le port est ouvert en exclusivité (flock et
+// TIOCEXCL) : esptool, idf.py monitor ou un second serveur échouent
+// franchement au lieu de lire à moitié, et l'inverse donne ErrBusy.
 package serial
 
 import (
@@ -43,6 +45,10 @@ const CloseTimeout = 2 * time.Second
 // jumeau /dev/tty.* attend la porteuse et peut bloquer à l'ouverture.
 var ErrNotCallout = errors.New("seuls les ports /dev/cu.* sont ouverts")
 
+// ErrBusy : le port est déjà tenu (esptool ou idf.py monitor pendant un
+// flashage, un second serveur) ; Open n'insiste pas.
+var ErrBusy = errors.New("port occupé (flashage ?)")
+
 // ErrUnsupported : système sans port série connu de ce paquet.
 var ErrUnsupported = errors.New("port série non pris en charge sur ce système")
 
@@ -57,9 +63,11 @@ type Port interface {
 	Close() error
 }
 
-// Open ouvre le port série path (sous macOS, un /dev/cu.* seulement). Un
-// port sans lignes de contrôle (pseudo-terminal) est ouvert sans régler DTR
-// et RTS.
+// Open ouvre le port série path (sous macOS, un /dev/cu.* seulement), en
+// exclusivité (ErrBusy s'il est déjà tenu). Un port sans lignes de contrôle
+// (pseudo-terminal) est ouvert sans régler DTR et RTS ; un pilote qui refuse
+// de les régler (EINVAL, ENODEV) aussi, mais le port le dit
+// (LinesUnset() bool, hors de l'interface Port).
 func Open(path string) (Port, error) {
 	if runtime.GOOS == "darwin" && !isCallout(path) {
 		return nil, ErrNotCallout

@@ -21,3 +21,7 @@ func flushOutput(fd uintptr) error {
 	which := int32(fwrite)
 	return ioctlPtr(fd, syscall.TIOCFLUSH, unsafe.Pointer(&which))
 }
+
+// dtrFlow : CDTR_IFLOW | CDSR_OFLOW (sys/termios.h), contrôle de flux par
+// DTR/DSR propre à macOS.
+const dtrFlow = 0x00040000 | 0x00080000

@@ -22,3 +22,6 @@ func setSpeed(t *syscall.Termios) {
 func flushOutput(fd uintptr) error {
 	return ioctlVal(fd, tcflsh, tcoflush)
 }
+
+// dtrFlow : pas de contrôle de flux DTR/DSR sous Linux.
+const dtrFlow = 0

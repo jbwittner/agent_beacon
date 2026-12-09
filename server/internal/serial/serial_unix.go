@@ -15,10 +15,18 @@ func open(path string) (Port, error) {
 	// Non bloquant : l'ouverture n'attend pas la porteuse, et os.File passe
 	// par le poller (délais d'écriture, lecture débloquée par Close).
 	fd, err := syscall.Open(path, syscall.O_RDWR|syscall.O_NOCTTY|syscall.O_NONBLOCK|syscall.O_CLOEXEC, 0)
+	if err == syscall.EBUSY {
+		err = ErrBusy // tenu en exclusivité (TIOCEXCL) par un autre programme
+	}
 	if err != nil {
 		return nil, fmt.Errorf("ouverture de %s : %w", path, err)
 	}
-	if err := setup(uintptr(fd)); err != nil {
+	if err := exclusive(uintptr(fd)); err != nil {
+		syscall.Close(fd)
+		return nil, fmt.Errorf("ouverture de %s : %w", path, err)
+	}
+	unset, err := setup(uintptr(fd))
+	if err != nil {
 		syscall.Close(fd)
 		return nil, fmt.Errorf("réglage de %s : %w", path, err)
 	}
@@ -27,23 +35,43 @@ func open(path string) (Port, error) {
 		f.Close()
 		return nil, fmt.Errorf("%s : écriture avec délai impossible : %w", path, err)
 	}
-	return &port{f: f, closeFile: f.Close}, nil
+	p := &port{f: f, closeFile: f.Close, linesUnset: unset}
+	p.flushOut = p.flush
+	return p, nil
 }
 
-// setup baisse DTR et RTS, puis passe en mode brut sans HUPCL.
-func setup(fd uintptr) error {
-	if err := lowerLines(fd); err != nil && !noControlLines(err) {
-		return fmt.Errorf("DTR et RTS : %w", err)
+// exclusive : le port est à nous seuls. flock (LOCK_EX | LOCK_NB) écarte un
+// second serveur ou un outil qui verrouille aussi ; TIOCEXCL fait échouer
+// toute autre ouverture (esptool, idf.py monitor, écran série), sauf root.
+// Un verrou déjà pris = ErrBusy.
+func exclusive(fd uintptr) error {
+	if err := syscall.Flock(int(fd), syscall.LOCK_EX|syscall.LOCK_NB); err == syscall.EWOULDBLOCK {
+		return ErrBusy
+	} else if err != nil {
+		return fmt.Errorf("verrou : %w", err)
+	}
+	if err := ioctlVal(fd, syscall.TIOCEXCL, 0); err != nil {
+		return fmt.Errorf("ouverture exclusive : %w", err)
+	}
+	return nil
+}
+
+// setup baisse DTR et RTS, puis passe en mode brut sans HUPCL. unset : le
+// pilote a refusé de régler DTR et RTS (voir linesResult).
+func setup(fd uintptr) (unset bool, err error) {
+	unset, err = linesResult(lowerLines(fd))
+	if err != nil {
+		return false, fmt.Errorf("DTR et RTS : %w", err)
 	}
 	var t syscall.Termios
 	if err := ioctlPtr(fd, ioctlGetAttr, unsafe.Pointer(&t)); err != nil {
-		return fmt.Errorf("lecture du mode : %w", err)
+		return false, fmt.Errorf("lecture du mode : %w", err)
 	}
 	makeRaw(&t)
 	if err := ioctlPtr(fd, ioctlSetAttr, unsafe.Pointer(&t)); err != nil {
-		return fmt.Errorf("mode brut : %w", err)
+		return false, fmt.Errorf("mode brut : %w", err)
 	}
-	return nil
+	return unset, nil
 }
 
 func lowerLines(fd uintptr) error {
@@ -51,20 +79,30 @@ func lowerLines(fd uintptr) error {
 	return ioctlPtr(fd, syscall.TIOCMBIC, unsafe.Pointer(&lines))
 }
 
-// noControlLines : erreur d'un port qui n'a pas de lignes de contrôle
-// (pseudo-terminal), pas d'un port en panne.
-func noControlLines(err error) bool {
-	return err == syscall.ENOTTY || err == syscall.EINVAL || err == syscall.ENODEV
+// linesResult : ce que vaut l'erreur du réglage de DTR et RTS. ENOTTY : port
+// sans lignes de contrôle (pseudo-terminal), rien à régler ni à signaler.
+// EINVAL, ENODEV : pilote qui refuse le réglage ; le port est ouvert quand
+// même, mais signalé (unset, Port.LinesUnset) pour que la liaison le
+// journalise. Toute autre erreur : port en panne, refusé (fail).
+func linesResult(err error) (unset bool, fail error) {
+	switch err {
+	case nil, syscall.ENOTTY:
+		return false, nil
+	case syscall.EINVAL, syscall.ENODEV:
+		return true, nil
+	}
+	return false, err
 }
 
-// makeRaw : comme cfmakeraw, plus 8N1 sans contrôle de flux, lignes locales,
-// HUPCL retiré, lecture dès un octet reçu.
+// makeRaw : comme cfmakeraw, plus 8N1 sans contrôle de flux (ni RTS/CTS, ni
+// DTR/DSR sous macOS), lignes locales, HUPCL retiré, lecture dès un octet
+// reçu.
 func makeRaw(t *syscall.Termios) {
 	t.Iflag &^= syscall.IGNBRK | syscall.BRKINT | syscall.PARMRK | syscall.ISTRIP |
 		syscall.INLCR | syscall.IGNCR | syscall.ICRNL | syscall.IXON | syscall.IXOFF | syscall.IXANY
 	t.Oflag &^= syscall.OPOST
 	t.Lflag &^= syscall.ECHO | syscall.ECHONL | syscall.ICANON | syscall.ISIG | syscall.IEXTEN
-	t.Cflag &^= syscall.CSIZE | syscall.PARENB | syscall.HUPCL | crtscts
+	t.Cflag &^= syscall.CSIZE | syscall.PARENB | syscall.HUPCL | crtscts | dtrFlow
 	t.Cflag |= syscall.CS8 | syscall.CLOCAL | syscall.CREAD
 	t.Cc[syscall.VMIN] = 1
 	t.Cc[syscall.VTIME] = 0
@@ -72,8 +110,10 @@ func makeRaw(t *syscall.Termios) {
 }
 
 type port struct {
-	f         *os.File
-	closeFile func() error // f.Close ; remplacé par les tests
+	f          *os.File
+	closeFile  func() error // f.Close ; remplacé par les tests
+	flushOut   func()       // p.flush ; remplacé par les tests
+	linesUnset bool         // DTR et RTS refusés par le pilote (linesResult)
 
 	mu       sync.Mutex
 	deadline time.Time // posé par l'appelant ; zéro = WriteTimeoutFor(len(b)) par écriture
@@ -108,14 +148,26 @@ func (p *port) Close() error {
 	return p.closeErr
 }
 
-func (p *port) close() error {
-	// Vider la file de sortie : sinon la fermeture attend qu'elle parte.
-	// Pas f.Fd(), qui repasserait le descripteur en mode bloquant.
+// LinesUnset : le pilote a refusé de baisser DTR et RTS (EINVAL, ENODEV) ;
+// le port est ouvert quand même, la liaison le journalise.
+func (p *port) LinesUnset() bool { return p.linesUnset }
+
+// flush vide la file de sortie : sinon la fermeture attend qu'elle parte.
+// Pas f.Fd(), qui repasserait le descripteur en mode bloquant.
+func (p *port) flush() {
 	if rc, err := p.f.SyscallConn(); err == nil {
 		rc.Control(func(fd uintptr) { flushOutput(fd) }) // débranché : erreur sans conséquence
 	}
+}
+
+func (p *port) close() error {
+	// Vidage et fermeture dans une goroutine bornée : l'un comme l'autre
+	// peut bloquer sur une carte qui ne lit plus.
 	done := make(chan error, 1)
-	go func() { done <- p.closeFile() }()
+	go func() {
+		p.flushOut()
+		done <- p.closeFile()
+	}()
 	select {
 	case err := <-done:
 		return err

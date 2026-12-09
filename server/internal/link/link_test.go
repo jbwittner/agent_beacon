@@ -856,3 +856,27 @@ func TestLinkNoOpenOnceStopped(t *testing.T) {
 		t.Errorf("%d ouvertures", opened)
 	}
 }
+
+// unsetPort : port dont le pilote a refusé DTR et RTS.
+type unsetPort struct{ serial.Port }
+
+func (unsetPort) LinesUnset() bool { return true }
+
+// Lignes de contrôle refusées par le pilote : le port sert quand même, une
+// ligne de journal le dit (une seule par ouverture).
+func TestLinkLinesUnsetLogged(t *testing.T) {
+	r := newRig(t, "")
+	r.m.Open = func(path string) (serial.Port, error) {
+		p, err := r.op.open(path)
+		if err != nil {
+			return nil, err
+		}
+		return unsetPort{p}, nil
+	}
+	d, _ := r.linked(pathA, "rond-1")
+	r.advance(protocol.Heartbeat)
+	d.snapshot()
+	if n := strings.Count(r.log.String(), "lignes de contrôle non réglées"); n != 1 {
+		t.Errorf("%d lignes de journal : %s", n, r.log)
+	}
+}

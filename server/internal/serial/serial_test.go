@@ -245,10 +245,15 @@ func TestNoControlLines(t *testing.T) {
 	if lineErr == nil {
 		t.Skip("ce système accepte DTR/RTS sur un pty")
 	}
-	if !noControlLines(lineErr) {
-		t.Fatalf("erreur %v non reconnue comme absence de lignes", lineErr)
+	if lineErr != syscall.ENOTTY {
+		t.Skipf("pty : %v plutôt que ENOTTY", lineErr)
 	}
-	ptyPort(t)
+	if unset, fail := linesResult(lineErr); unset || fail != nil {
+		t.Fatalf("erreur %v non reconnue comme absence de lignes (signalé %v, %v)", lineErr, unset, fail)
+	}
+	if _, p := ptyPort(t); p.(*port).LinesUnset() {
+		t.Error("pty signalé « lignes non réglées »")
+	}
 }
 
 func TestWriteTimeoutFor(t *testing.T) {
@@ -266,4 +271,82 @@ func TestWriteTimeoutFor(t *testing.T) {
 			t.Errorf("WriteTimeoutFor(%d) = %s, attendu %s", c.n, got, c.want)
 		}
 	}
+}
+
+func TestMakeRawNoFlowControl(t *testing.T) {
+	// Aucun contrôle de flux matériel, pas même DTR/DSR (macOS :
+	// CDTR_IFLOW, CDSR_OFLOW) : une ligne levée par la carte ne doit pas
+	// bloquer l'écriture.
+	tio := syscall.Termios{Cflag: ^syscall.Termios{}.Cflag}
+	makeRaw(&tio)
+	if tio.Cflag&(crtscts|dtrFlow) != 0 {
+		t.Errorf("contrôle de flux encore posé : cflag %#x", tio.Cflag)
+	}
+}
+
+func TestLinesResult(t *testing.T) {
+	// ENOTTY : pas de lignes (pty), rien à signaler ; EINVAL, ENODEV : pilote
+	// qui refuse, port ouvert mais signalé ; autre erreur : refusé.
+	for _, c := range []struct {
+		err   error
+		unset bool
+		fail  bool
+	}{
+		{nil, false, false},
+		{syscall.ENOTTY, false, false},
+		{syscall.EINVAL, true, false},
+		{syscall.ENODEV, true, false},
+		{syscall.EIO, false, true},
+	} {
+		unset, fail := linesResult(c.err)
+		if unset != c.unset || (fail != nil) != c.fail {
+			t.Errorf("%v : signalé %v, erreur %v", c.err, unset, fail)
+		}
+	}
+}
+
+func TestCloseFlushBounded(t *testing.T) {
+	t.Parallel()
+	// Le vidage de la file de sortie peut bloquer lui aussi : il est fait
+	// dans la goroutine bornée de la fermeture.
+	_, p := ptyPort(t)
+	pp := p.(*port)
+	release := make(chan struct{})
+	defer close(release)
+	pp.flushOut = func() { <-release }
+	start := time.Now()
+	if err := p.Close(); err == nil {
+		t.Fatal("fermeture bloquée sans erreur")
+	}
+	if took := time.Since(start); took > CloseTimeout+500*time.Millisecond {
+		t.Fatalf("Close revenu après %s", took)
+	}
+}
+
+func TestOpenExclusive(t *testing.T) {
+	// Port tenu : une seconde ouverture (esptool, idf.py monitor, un second
+	// serveur) échoue franchement ; libéré, il se rouvre.
+	master, slaveName, err := pty.Pair()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer master.Close()
+	p, err := open(slaveName)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if p2, err := open(slaveName); !errors.Is(err, ErrBusy) {
+		if p2 != nil {
+			p2.Close()
+		}
+		t.Fatalf("seconde ouverture : %v, attendu ErrBusy", err)
+	}
+	if err := p.Close(); err != nil {
+		t.Fatal(err)
+	}
+	p, err = open(slaveName)
+	if err != nil {
+		t.Fatalf("réouverture après fermeture : %v", err)
+	}
+	p.Close()
 }
