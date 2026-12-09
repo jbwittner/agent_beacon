@@ -93,7 +93,7 @@ Exemple, sans « Terminé » :
 | --- | --- | --- | --- |
 | `displays.enabled` | `true` | `true` ou `false` | Le serveur ouvre les ports USB des afficheurs connus et leur envoie l'état. `false` : aucun port n'est ouvert et les liaisons sont fermées. |
 
-**À chaud** : passée à `false`, les liaisons se ferment tout de suite ; à `true`, les ports candidats sont rouverts. Les fiches des écrans (nom, rubriques envoyées, ports exclus, `usb_en_plus`) ne sont pas dans `config.json` mais dans `afficheurs.json`, même dossier, réglées depuis l'onglet Afficheurs (voir [docs/serveur.md](serveur.md)). Le serveur de test e2e désactive les afficheurs : aucun port ouvert en CI.
+**À chaud** : passée à `false`, les liaisons se ferment tout de suite ; à `true`, les ports candidats sont rouverts. Les fiches des écrans (nom, rubriques envoyées, ports exclus, `usb_en_plus`) ne sont pas dans `config.json` mais dans `afficheurs.json`, même dossier, réglées depuis l'onglet Afficheurs (voir [docs/serveur.md](serveur.md#fiches-des-afficheurs)). Le serveur de test e2e désactive les afficheurs : aucun port ouvert en CI.
 
 ### `quotas` : mesure des quotas Claude et Copilot
 

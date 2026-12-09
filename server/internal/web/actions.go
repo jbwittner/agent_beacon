@@ -44,7 +44,7 @@ const (
 )
 
 // pageActions : routes POST de la page, derrière withPage.
-var pageActions = map[string]bool{ActionDecision: true, ActionDismiss: true, ActionPause: true, ActionHooks: true, ActionConfig: true}
+var pageActions = map[string]bool{ActionDecision: true, ActionDismiss: true, ActionPause: true, ActionHooks: true, ActionConfig: true, ActionDisplay: true}
 
 // maxForm : corps d'une action (le message de refus fait 1 000 caractères au
 // plus).

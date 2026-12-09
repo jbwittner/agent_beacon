@@ -353,3 +353,36 @@ func TestInvalidID(t *testing.T) {
 		t.Error("id de fiche invalide accepté")
 	}
 }
+
+// « Nouvel écran » : fiche créée par un hello depuis le démarrage, jusqu'à
+// son premier enregistrement depuis la page ou son oubli.
+func TestNew(t *testing.T) {
+	s, p := newStore(t)
+	mustHello(t, s, hello("a"))
+	mustHello(t, s, hello("b"))
+	if !s.New("a") || !s.New("b") || s.New("c") {
+		t.Fatalf("a %v b %v c %v", s.New("a"), s.New("b"), s.New("c"))
+	}
+	mustHello(t, s, hello("a")) // reconnexion : toujours nouvelle
+	if !s.New("a") {
+		t.Error("a n'est plus nouvelle après une reconnexion")
+	}
+	_, v := s.Snapshot()
+	if err := s.Update(v, "a", func(c *Card) { c.Name = "Rond" }); err != nil {
+		t.Fatal(err)
+	}
+	if s.New("a") {
+		t.Error("a encore nouvelle après enregistrement")
+	}
+	_, v = s.Snapshot()
+	if err := s.Forget(v, "b"); err != nil {
+		t.Fatal(err)
+	}
+	if s.New("b") {
+		t.Error("b encore nouvelle après oubli")
+	}
+	// Relue au démarrage : pas nouvelle.
+	if Open(p).New("a") {
+		t.Error("fiche relue marquée nouvelle")
+	}
+}

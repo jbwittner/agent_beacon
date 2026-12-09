@@ -16,6 +16,7 @@ flowchart LR
         CORE["cœur<br/>sessions · demandes · décisions<br/>file de notifications · pause"]
         DISP["règles d'affichage<br/>(paquet display)"]
         PROTO["protocole<br/>(paquet protocol)"]
+        LINK["liaisons USB<br/>(paquets link, displays, serial)<br/>fiches afficheurs.json"]
         WEB["page de suivi<br/>127.0.0.1:7342"]
     end
     subgraph Afficheurs
@@ -31,8 +32,10 @@ flowchart LR
     SO <--> CORE
     CORE --> DISP --> PROTO
     DISP --> WEB
-    PROTO -- "instantanés (USB, étape 4)" --> R & P
-    R & P -- "decision, dismiss" --> PROTO
+    LINK -- "instantanés (USB série)" --> R & P
+    R & P -- "hello, decision, dismiss" --> LINK
+    PROTO --> LINK
+    LINK <--> CORE
     WEB <--> NAV
     WEB -- "/api/events" --> M
 ```
@@ -44,7 +47,8 @@ flowchart LR
 | **Sources** (`internal/sources/…`) | Traduisent un outil en notions communes : sessions, demandes, santé ; exécutent une décision qu'on leur confie | Décider, garder une file, connaître un afficheur |
 | **Cœur** (`internal/core`) | Tient sessions et demandes, la file de notifications, la pause ; route une décision vers sa source (la première gagne), retire une demande à son délai | Connaître un outil ou un écran ; autoriser sans `Decision` explicite |
 | **Règles d'affichage** (`internal/display`) | Conclusions : niveaux de quota, textes français, durées, « +N », compteur d'agents, libellés | Lire autre chose que ce qu'on lui passe (paquet pur, heure comprise) |
-| **Protocole** (`internal/protocol`) | Messages serveur ↔ afficheurs, lecture tolérante, instantané limité aux rubriques de la fiche d'un écran et à la taille qu'il accepte ([spécification](../protocol/README.md)) | Ouvrir un port (la liaison USB arrive en S19) |
+| **Protocole** (`internal/protocol`) | Messages serveur ↔ afficheurs, lecture tolérante, instantané limité aux rubriques de la fiche d'un écran et à la taille qu'il accepte ([spécification](../protocol/README.md)) | Ouvrir un port (c'est la liaison) |
+| **Liaison USB** (`internal/link`, `internal/displays`, `internal/serial`) | Ouvre les ports candidats (DTR et RTS bas), attend un `hello` valide avant d'écrire, envoie les instantanés selon la fiche de chaque écran (`afficheurs.json`), contrôle ses gestes sur le dernier instantané envoyé, ferme une carte figée sans bloquer les autres | Ouvrir un port exclu ou inconnu ; écrire avant un `hello` ; décider à la place de l'écran |
 | **Page de suivi** (`internal/web`) | Mêmes conclusions en HTML (htmx, SSE), JSON pour les clients locaux, routes à jeton | Recopier une règle d'affichage dans le navigateur |
 | **Afficheurs** (`displays/…`, à venir) | Mise en page, sons, gestes (`decision`, `dismiss`) | Calculer un niveau, trier, garder un historique |
 
@@ -79,9 +83,11 @@ Aucun chemin ne produit d'autorisation sans une décision `allow_once` explicite
 
 ```mermaid
 flowchart TD
-    main["cmd/agent-beacon"] --> web & sources & core & config & paths & access & autres["logfile, single, presence, usb, menubar, ressources"]
+    main["cmd/agent-beacon"] --> web & sources & core & config & paths & access & lien & autres["logfile, single, presence, usb, menubar, ressources"]
     hook["cmd/beacon-hook"] --> access & paths & claude
-    web["internal/web"] --> protocol & display & core & access
+    web["internal/web"] --> protocol & display & core & access & lien & fiches
+    lien["internal/link"] --> protocol & fiches & serial["internal/serial"] & usb["internal/usb"] & core
+    fiches["internal/displays"] --> protocol
     protocol["internal/protocol"] --> display & core
     display["internal/display"] --> core
     sources["internal/sources/claude, opencode, demo, fake"] --> core
@@ -91,7 +97,7 @@ flowchart TD
 
 - `core` ne dépend d'aucun paquet du serveur. Les sources ne dépendent que de `core` : aucune ne connaît `display`, `protocol` ni `web`.
 - `display` est pur (aucune entrée-sortie) ; `protocol` ne fait que construire et lire des messages.
-- Seul `cmd/agent-beacon` assemble : configuration, sources, cœur, page.
+- Seul `cmd/agent-beacon` assemble : configuration, sources, cœur, liaisons USB, page.
 - Le serveur reste **sans cgo et sans dépendance externe** ; l'icône (`menubar/`, cgo) est un module et un binaire à part.
 
 ## Recettes

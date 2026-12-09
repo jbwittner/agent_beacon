@@ -432,6 +432,9 @@ func TestLinkHandshake(t *testing.T) {
 		s.MaxBytes != protocol.DefaultMaxBytes || s.LastBytes == 0 || !s.Since.Equal(t0) {
 		t.Errorf("état : %+v", s)
 	}
+	if s.Hello.ID != "rond-3c84a1f0" || len(s.Hello.Sections) == 0 {
+		t.Errorf("hello non gardé dans l'état (rubriques proposées de la page) : %+v", s.Hello)
+	}
 	f, _ := r.store.Snapshot()
 	if c, ok := f.Cards["rond-3c84a1f0"]; !ok || c.Firmware != "1.0.0" || !c.Seen.Equal(t0) {
 		t.Errorf("fiche : %+v", f.Cards)

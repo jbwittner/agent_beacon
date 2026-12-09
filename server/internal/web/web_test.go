@@ -1144,6 +1144,10 @@ func TestEventsOnlyWhenChanged(t *testing.T) {
 type fakeLinks []link.Status
 
 func (f fakeLinks) Status() []link.Status { return f }
+func (f fakeLinks) Release(string) error  { return nil }
+func (f fakeLinks) Resume(string) error   { return nil }
+func (f fakeLinks) Retry(string) error    { return nil }
+func (f fakeLinks) Settings(string)       {}
 
 func TestAPIStateDisplays(t *testing.T) {
 	s, _, _ := setup(t)

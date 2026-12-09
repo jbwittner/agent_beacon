@@ -6,8 +6,8 @@
 // routes à jeton local (POST /hook/claude, /api/decision, /api/dismiss,
 // /api/pause) exigent le jeton d'acces.json (paquet access), que seuls les
 // programmes de l'utilisateur peuvent lire ; les boutons de la page
-// (/action/…, actions.go, config.go) exigent l'origine de la page et son
-// propre jeton.
+// (/action/…, actions.go, config.go, afficheurs.go) exigent l'origine de
+// la page et son propre jeton.
 //
 // Sécurité : l'en-tête Host doit nommer la boucle locale et le port de la
 // page (un site tiers qui ferait pointer son nom sur 127.0.0.1 ne peut rien
@@ -39,9 +39,7 @@ import (
 	"github.com/jbwittner/agent_beacon/server/internal/access"
 	"github.com/jbwittner/agent_beacon/server/internal/core"
 	"github.com/jbwittner/agent_beacon/server/internal/display"
-	"github.com/jbwittner/agent_beacon/server/internal/link"
 	"github.com/jbwittner/agent_beacon/server/internal/logfile"
-	"github.com/jbwittner/agent_beacon/server/internal/protocol"
 	"github.com/jbwittner/agent_beacon/server/internal/quotas"
 	"github.com/jbwittner/agent_beacon/server/internal/ressources"
 	"github.com/jbwittner/agent_beacon/server/internal/usb"
@@ -105,8 +103,11 @@ type Server struct {
 	Journal *logfile.Recent
 	USB     *usb.Watcher
 	// Links : liaisons USB avec les afficheurs (état des ports, `displays` de
-	// /api/etat) ; nil : aucun afficheur.
-	Links interface{ Status() []link.Status }
+	// /api/etat, boutons Libérer / Reprendre / Réessayer) ; nil : aucun
+	// afficheur. Displays : leurs fiches (afficheurs.json), montrées et
+	// modifiées dans l'onglet Afficheurs ; nil : aucune fiche.
+	Links    DisplayLinks
+	Displays DisplayStore
 	// Config : réglages modifiables depuis l'onglet Réglages ; nil : onglet
 	// en lecture seule (Info.Settings).
 	Config ConfigEditor
@@ -215,6 +216,7 @@ func (s *Server) Handler() http.Handler {
 	mux.Handle("POST "+ActionPause, s.withPage(s.actionPause))
 	mux.Handle("POST "+ActionHooks, s.withPage(s.actionHooks))
 	mux.Handle("POST "+ActionConfig, s.withPage(s.actionConfig))
+	mux.Handle("POST "+ActionDisplay, s.withPage(s.actionDisplay))
 	return s.guard(mux)
 }
 
@@ -394,19 +396,6 @@ func (s *Server) serveJournal(w http.ResponseWriter, r *http.Request) {
 
 func (s *Server) serveConfig(w http.ResponseWriter, r *http.Request) {
 	s.render(w, r, "page.html", tabConfig)
-}
-
-// serveSnapshot : GET /api/instantane, l'instantané du protocole qu'un écran
-// recevrait en se branchant maintenant avec une fiche fictive « tout coché,
-// 16 Kio ».
-func (s *Server) serveSnapshot(w http.ResponseWriter, r *http.Request) {
-	data, err := protocol.Encode(protocol.Preview(s.protocolInput(s.Core.Snapshot(), s.now()), protocol.AllSettings()))
-	if err != nil {
-		http.Error(w, "erreur", http.StatusInternalServerError)
-		return
-	}
-	w.Header().Set("Content-Type", "application/json")
-	w.Write(data)
 }
 
 // serveState : tous les morceaux à la suite (débogage, tests).

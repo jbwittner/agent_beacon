@@ -1,8 +1,6 @@
 package web
 
 import (
-	"bytes"
-	"encoding/json"
 	"fmt"
 	"slices"
 	"strings"
@@ -49,15 +47,33 @@ type view struct {
 	More      string
 	Dismissed []noticeView
 	Agents    []agentView // pastille d'agents par fournisseur
-	// Displays : l'instantané que recevrait un écran avec une fiche fictive
-	// « tout coché, 16 Kio » (onglet Afficheurs).
-	Displays []displayView
-	// Ports : ports série USB relevés (afficheurs branchés) ; Plugged : ce
-	// qu'il en est, une phrase avec sa raison.
-	Ports     []portView
-	PortsErr  string
-	Plugged   string
-	PluggedOK bool // un afficheur probable est branché
+	// Afficheurs (S19, afficheurs.go) : une carte par fiche d'écran (reliée
+	// ou non) ; CardsVersion : version d'afficheurs.json que la page détient
+	// (409 si le fichier a changé à la main depuis) ; CardsBroken : le fichier
+	// est à corriger (rien n'est modifiable) ; CardsEdit : formulaires et
+	// boutons des fiches et des ports montrés ; LinkEdit : boutons Libérer /
+	// Reprendre / Réessayer montrés. Fictive : l'instantané d'une fiche
+	// fictive « tout coché, 16 Kio ». Excluded : ports exclus non branchés ;
+	// ExtraUSB : VID:PID essayés en plus des deux connus.
+	Cards        []cardView
+	CardsVersion string
+	CardsBroken  string
+	CardsEdit    bool
+	LinkEdit     bool
+	Fictive      *displayView
+	Excluded     []string
+	ExtraUSB     []string
+	KnownUSB     []string // VID:PID des modèles connus
+	// Linked : noms des écrans reliés (pastille de l'onglet) ; DisplaysLine :
+	// ligne « Afficheurs » de l'onglet Statut.
+	Linked       []string
+	DisplaysLine string
+	// Ports : ports série USB relevés, avec leur sort (liaison) ; Plugged :
+	// ce qu'il en est quand ils ne sont pas lisibles ou qu'aucun n'est d'un
+	// modèle connu, une phrase avec sa raison.
+	Ports    []portView
+	PortsErr string
+	Plugged  string
 	// Journal : dernières lignes, la plus récente d'abord.
 	Journal      []journalLine
 	JournalTotal uint64
@@ -97,9 +113,15 @@ type sourceView struct {
 	StateLabel string // « branchée », « en erreur »…
 }
 
-// portView : un port série USB et l'afficheur probable derrière.
+// portView : un port série USB, l'afficheur probable derrière et son sort
+// (état de la liaison, raison, depuis) avec les boutons qui s'y appliquent.
 type portView struct {
 	Path, ID, Product, Model string
+	State, Reason, Screen    string // Screen : écran relié ou dernier annoncé sur ce port
+	Since                    when
+	StateClass               string
+	Exclude, Allow, Try      bool // Ne jamais ouvrir, Autoriser, Essayer ce port
+	Retry                    bool // Réessayer
 }
 
 // journalLine : une ligne du journal, son heure à part.
@@ -279,7 +301,7 @@ func (s *Server) view(snap core.Snapshot, per period) view {
 	for _, p := range used {
 		v.Agents = append(v.Agents, agentView{Name: display.ProviderName(p), Count: a.Agents[p], Badge: display.Badge(a.Agents[p])})
 	}
-	v.Displays = s.displays(snap, now)
+	s.displaysView(&v, snap, now)
 	return v
 }
 
@@ -298,10 +320,10 @@ func healthLabel(st core.HealthState) string {
 	return string(st)
 }
 
-// ports : les ports série USB relevés et la phrase « afficheur branché ou
-// pas, pourquoi ». La liaison USB arrive à l'étape 4 (S19) : jusque-là le
-// serveur n'ouvre aucun port, il ne connaît ni le modèle prouvé ni la
-// version du firmware (donnés par le hello de l'afficheur).
+// ports : les ports série USB relevés et, quand aucun n'est d'un modèle
+// connu ou qu'ils sont illisibles, la phrase qui le dit. Le sort de chaque
+// port (liaison) est ajouté par displaysView ; le modèle et le firmware
+// prouvés viennent du hello de l'écran.
 func (s *Server) ports(v *view) {
 	if s.USB == nil {
 		return
@@ -325,15 +347,19 @@ func (s *Server) ports(v *view) {
 		}
 	}
 	if len(probable) == 0 {
-		known := make([]string, len(usb.Known))
-		for i, m := range usb.Known {
-			known[i] = fmt.Sprintf("%04X:%04X", m.VID, m.PID)
-		}
-		v.Plugged = "Aucun afficheur branché : aucun port série USB d'un modèle connu (" + strings.Join(known, ", ") + ")."
+		v.Plugged = "Aucun afficheur branché : aucun port série USB d'un modèle connu (" + strings.Join(knownIDs(), ", ") + ")."
 		return
 	}
-	v.PluggedOK = true
-	v.Plugged = "Afficheur probable : " + strings.Join(probable, ", ") + ". Pas encore relié : le serveur n'ouvre aucun port avant la liaison USB (étape 4) ; le modèle et la version du firmware viendront de son hello."
+	v.Plugged = "Afficheur probable : " + strings.Join(probable, ", ") + "."
+}
+
+// knownIDs : les VID:PID des modèles connus (« 303A:1001 »).
+func knownIDs() []string {
+	known := make([]string, len(usb.Known))
+	for i, m := range usb.Known {
+		known[i] = fmt.Sprintf("%04X:%04X", m.VID, m.PID)
+	}
+	return known
 }
 
 // journalEntry découpe une ligne du journal (« 2026/12/09 09:12:09 texte »).
@@ -397,28 +423,6 @@ func span(d time.Duration) string {
 // un fournisseur sans mesure est montré « en attente ».
 func (s *Server) protocolInput(snap core.Snapshot, now time.Time) protocol.Input {
 	return protocol.Input{Core: snap, Quotas: snap.Quotas, Server: s.Version, Now: now}
-}
-
-// displays : l'aperçu de l'onglet Afficheurs, pour une fiche fictive où tout
-// le catalogue est coché (protocol.AllSettings). Les fiches réelles viendront
-// avec la liaison USB.
-func (s *Server) displays(snap core.Snapshot, now time.Time) []displayView {
-	settings := protocol.AllSettings()
-	p := protocol.Preview(s.protocolInput(snap, now), settings)
-	var buf bytes.Buffer
-	enc := json.NewEncoder(&buf)
-	enc.SetEscapeHTML(false) // comme sur la liaison ; html/template échappe à l'affichage
-	enc.SetIndent("", "  ")
-	if err := enc.Encode(p); err != nil {
-		return nil
-	}
-	raw, _ := protocol.Encode(p)
-	return []displayView{{
-		Name: "Fiche fictive « tout coché, 16 Kio »", Settings: settingsText(settings), JSON: buf.String(),
-		Summary: fmt.Sprintf("Instantané : %d sessions (+%d), %d demandes (+%d), %d notifications (+%d), %s octets sur %s au plus.",
-			len(p.Sessions), p.SessionsMore, len(p.Requests), p.RequestsMore, len(p.Notifications), p.NotificationsMore,
-			display.Thousands(len(raw)), display.Thousands(settings.MaxBytes)),
-	}}
 }
 
 // settingsText : « rubriques quotas, agents, … · répond aux permissions ·

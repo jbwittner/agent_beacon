@@ -278,6 +278,7 @@ func (l *link) onHello(h protocol.Hello) *end {
 	}
 	l.m.update(l, func(s *Status) {
 		s.ID, s.Name, s.Model, s.Firmware = h.ID, l.name, h.Model, h.Firmware
+		s.Hello = h
 		s.MaxBytes = l.settings.MaxBytes
 		s.set(StateLinked, "", l.m.now())
 	})

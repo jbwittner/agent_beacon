@@ -312,3 +312,32 @@ nav.periodes { display: flex; flex-wrap: wrap; gap: 6px; margin: 16px 0 4px; }
 nav.periodes a.periode { font-size: 13px; padding: 4px 12px; border: 1px solid var(--trait); border-radius: 6px; background: var(--carte); color: var(--texte); text-decoration: none; white-space: nowrap; }
 nav.periodes a.periode:hover { border-color: var(--doux); }
 nav.periodes a.periode[aria-current="page"] { border-color: var(--bleu); color: var(--bleu); font-weight: 600; }
+
+/* Onglet Afficheurs (S19) : une carte par fiche d'écran. */
+.fiches { display: grid; grid-template-columns: repeat(auto-fill, minmax(340px, 1fr)); gap: 12px; }
+article.fiche { border: 1px solid var(--trait); border-radius: 8px; padding: 12px 14px; background: var(--fond); }
+article.fiche h3 { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; font-size: 14px; margin: 0; }
+article.fiche > p { margin: 6px 0 0; font-size: 13px; }
+form.fiche { display: flex; flex-direction: column; gap: 8px; margin-top: 10px; }
+form.fiche label.nom { display: flex; align-items: center; gap: 8px; font-size: 13px; }
+form.fiche input[type="text"] {
+  flex: 1;
+  font: inherit;
+  font-size: 13px;
+  padding: 4px 8px;
+  border: 1px solid var(--trait);
+  border-radius: 6px;
+  background: var(--carte);
+  color: var(--texte);
+}
+fieldset.rubriques { display: flex; flex-wrap: wrap; gap: 4px 14px; margin: 0; padding: 6px 10px 8px; border: 1px solid var(--trait); border-radius: 6px; font-size: 13px; }
+fieldset.rubriques legend { color: var(--doux); font-size: 12px; padding: 0 4px; }
+fieldset.rubriques input { margin: 0 4px 0 0; vertical-align: -1px; }
+.grisee { color: var(--gris); }
+form.fiche button { align-self: flex-start; }
+article.fiche p.boutons { display: flex; gap: 8px; }
+article.fiche p.boutons .refuser { margin-left: auto; }
+details.apercu { margin-top: 10px; }
+details.apercu summary { cursor: pointer; color: var(--doux); font-size: 12px; }
+section > p.retour.erreur { padding: 8px 12px; border: 1px solid var(--rouge); border-radius: 6px; color: var(--rouge); font-size: 13px; }
+td.boutons { white-space: nowrap; }

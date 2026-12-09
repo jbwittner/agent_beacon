@@ -59,16 +59,23 @@ func TestPluggedDisplays(t *testing.T) {
 	s.USB = &usb.Watcher{List: func() ([]usb.Port, error) { return ports, nil }}
 	s.USB.Refresh()
 	body := get(t, s, "GET", "127.0.0.1:7342", "/afficheurs").Body.String()
-	for _, want := range []string{"Afficheur probable : écran rond ESP32-S3 ? sur /dev/cu.usbmodem101", "Pas encore relié", "303A:1001", `class="branche"`} {
+	for _, want := range []string{"<code>/dev/cu.usbmodem101</code>", "écran rond ESP32-S3 ?", "303A:1001"} {
 		if !strings.Contains(body, want) {
 			t.Errorf("onglet Afficheurs sans %q", want)
 		}
+	}
+	if strings.Contains(body, `class="branche"`) {
+		t.Error("pastille « relié » sans écran relié")
+	}
+	s.Info.Started = t0
+	if status := get(t, s, "GET", "127.0.0.1:7342", "/statut").Body.String(); !strings.Contains(status, "aucun relié : Afficheur probable : écran rond ESP32-S3 ? sur /dev/cu.usbmodem101.") {
+		t.Error("onglet Statut sans l'afficheur probable")
 	}
 	ports = []usb.Port{{Path: "/dev/cu.autre", VID: 0x1234, PID: 0x5678}}
 	s.USB.Refresh()
 	s.Info.Started = t0
 	status := get(t, s, "GET", "127.0.0.1:7342", "/statut").Body.String()
-	for _, want := range []string{"Aucun afficheur branché : aucun port série USB", "modèle connu (303A:1001, 1A86:7522)", ">absent<"} {
+	for _, want := range []string{"Aucun afficheur branché : aucun port série USB", "modèle connu (303A:1001, 1A86:7522)", ">aucun<"} {
 		if !strings.Contains(status, want) {
 			t.Errorf("onglet Statut sans %q", want)
 		}

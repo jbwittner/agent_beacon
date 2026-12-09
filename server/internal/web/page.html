@@ -53,7 +53,7 @@
   <a href="/" class="onglet encours">En cours{{if .Requests}} <span class="nb attente">{{len .Requests}}</span>{{else if .Active}} <span class="nb actif">{{len .Active}}</span>{{end}}</a>
   <a href="/quotas" class="onglet quotas-detail">Quotas</a>
   <a href="/statut" class="onglet statut">Statut{{if .Alert}} <span class="alerte" title="à regarder">●</span>{{end}}</a>
-  <a href="/afficheurs" class="onglet afficheurs">Afficheurs{{if .PluggedOK}} <span class="branche" title="afficheur probable branché">●</span>{{end}}</a>
+  <a href="/afficheurs" class="onglet afficheurs">Afficheurs{{if .Linked}} <span class="branche" title="relié : {{range $i, $n := .Linked}}{{if $i}}, {{end}}{{$n}}{{end}}">●</span>{{end}}</a>
   <a href="/journal" class="onglet journal">Journal</a>
   <a href="/reglages" class="onglet reglages">Réglages</a>
   {{- if .QuotaAlert}}<span class="quota-alerte {{.QuotaAlert.Level}}" title="quota le plus proche de sa limite{{if .QuotaAlert.Test}} (données de test){{end}}">{{.QuotaAlert.Text}}</span>{{end}}
@@ -271,7 +271,7 @@
       {{- if .Icon}}<tr><th>Icône</th><td>{{.Icon}}</td></tr>{{end}}
       {{- if or .Usage .UsageErr}}<tr><th>Ressources</th><td>{{range .Usage}}<div>{{.}}</div>{{end}}{{if .UsageErr}}<div><span class="badge error">relevé impossible</span> {{.UsageErr}}</div>{{end}}</td></tr>{{end}}
       <tr><th>Pause</th><td>{{if $.Paused}}oui : aucune décision acceptée{{else}}non{{end}}</td></tr>
-      {{- if $.Plugged}}<tr><th>Afficheur</th><td><span class="badge {{if $.PluggedOK}}starting{{else}}stopped{{end}}">{{if $.PluggedOK}}branché, pas relié{{else}}absent{{end}}</span> {{$.Plugged}} <a href="/afficheurs">Afficheurs</a></td></tr>{{end}}
+      {{- if $.DisplaysLine}}<tr><th>Afficheurs</th><td><span class="badge {{if $.Linked}}ok{{else}}stopped{{end}}">{{if $.Linked}}relié{{else}}aucun{{end}}</span> {{$.DisplaysLine}} <a href="/afficheurs">Afficheurs</a></td></tr>{{end}}
     </tbody>
   </table>
 </section>
@@ -322,38 +322,115 @@
 <p class="maj">Mis à jour à {{.Updated}}</p>
 {{end}}
 
-{{/* Onglet « Afficheurs » : les ports USB, puis l'instantané du protocole
-     qu'un écran recevrait avec une fiche fictive « tout coché, 16 Kio »
-     (protocol/README.md). */}}
+{{/* Onglet « Afficheurs » (S19) : une carte par fiche d'écran
+     (afficheurs.json), puis les ports USB vus avec leur sort, puis
+     l'instantané d'une fiche fictive « tout coché, 16 Kio »
+     (protocol/README.md). Dans le flux : page.js ne remplace pas ce morceau
+     pendant qu'une fiche est en cours de modification. La version
+     d'afficheurs.json que la page détient est dans #afficheurs-version, jointe
+     à chaque action (hx-include) et remplacée après chaque action réussie. */}}
 {{define "afficheurs"}}
 <section>
-  <h2>Branchés</h2>
+  <h2>Écrans <span class="nb{{if .Linked}} actif{{end}}">{{len .Cards}}</span></h2>
+  <input type="hidden" name="version" id="afficheurs-version" value="{{.CardsVersion}}">
+  {{- if .CardsBroken}}
+  <p class="retour erreur">{{.CardsBroken}} : aucun port ouvert, liaisons fermées ; fiches et ports non modifiables depuis la page tant que le fichier n'est pas corrigé (relu toutes les 10 s).</p>
+  {{- end}}
+  {{- if .Cards}}
+  <div class="fiches">
+  {{- range .Cards}}
+  <article class="fiche" id="{{.FieldID}}">
+    <h3>{{.Name}} <span class="badge {{.StateClass}}">{{.State}}</span>{{if .New}} <span class="badge question" title="fiche créée à son premier hello, pas encore enregistrée depuis la page">Nouvel écran</span>{{end}}</h3>
+    <p class="desc">{{if .Model}}{{.Model}} · {{end}}<code>{{.ID}}</code>{{if .Firmware}} · firmware {{.Firmware}}{{end}}</p>
+    <p>{{if .Linked}}relié par <code>{{.Port}}</code> depuis {{template "date" .Since}}{{else if .Released}}libéré depuis {{template "date" .Since}} : <code>{{.Port}}</code> n'est pas rouvert avant « Reprendre » ou un rebranchement{{else}}{{if .PortState}}{{.PortState}} sur <code>{{.Port}}</code>{{if .Seen.Text}} · {{end}}{{end}}{{if .Seen.Text}}vu {{template "date" .Seen}}{{else if not .PortState}}jamais vu{{end}}{{end}}</p>
+    {{- if .Size}}<p class="desc">{{.Size}}</p>{{end}}
+    {{- if .NoCard}}
+    <p class="desc">Fiche oubliée : recréée au prochain hello de l'écran, avec les valeurs par défaut.</p>
+    {{- else if $.CardsEdit}}
+    <form class="fiche" hx-post="/action/afficheur" hx-target="#retour" hx-include="#afficheurs-version">
+      <input type="hidden" name="op" value="fiche"><input type="hidden" name="ecran" value="{{.ID}}">
+      <label class="nom">Nom <input type="text" name="nom" id="nom-{{.FieldID}}" value="{{.Name}}" maxlength="64" required></label>
+      <fieldset class="rubriques"><legend>Rubriques envoyées</legend>
+      {{- range .Sections}}
+        <label{{if not .Offered}} class="grisee" title="l'écran ne l'annonce pas"{{end}}><input type="checkbox" name="rubrique" value="{{.Name}}"{{if .Checked}} checked{{end}}{{if not .Offered}} disabled{{end}}> {{.Label}}</label>
+        {{- if .Offered}}<input type="hidden" name="proposee" value="{{.Name}}">{{end}}
+      {{- end}}
+      </fieldset>
+      <button type="submit" class="petit autoriser">Enregistrer</button>
+    </form>
+    {{- else}}
+    <p class="desc">Rubriques : {{range .Sections}}<span class="rubrique{{if not .Offered}} grisee{{end}}">{{if .Checked}}☑{{else}}☐{{end}} {{.Label}}</span> {{end}}</p>
+    {{- end}}
+    {{- if $.LinkEdit}}{{if or .Linked .Released (and $.CardsEdit (not .NoCard))}}
+    <p class="boutons">
+      {{- if .Linked}}<button type="button" class="petit" hx-post="/action/afficheur" hx-vals='{"op":"liberer","ecran":"{{.ID}}"}' hx-include="#afficheurs-version" hx-target="#retour" title="ferme la liaison ; le port n'est pas rouvert avant « Reprendre » ou un rebranchement (pour flasher sans arrêter le serveur)">Libérer</button>{{end}}
+      {{- if .Released}}<button type="button" class="petit" hx-post="/action/afficheur" hx-vals='{"op":"reprendre","ecran":"{{.ID}}"}' hx-include="#afficheurs-version" hx-target="#retour" title="rouvre le port">Reprendre</button>{{end}}
+      {{- if and $.CardsEdit (not .NoCard)}} <button type="button" class="petit refuser" hx-post="/action/afficheur" hx-vals='{"op":"oublier","ecran":"{{.ID}}"}' hx-include="#afficheurs-version" hx-target="#retour" hx-confirm="Oublier la fiche de {{.Name}} ? Elle sera recréée au prochain hello de l'écran, avec les valeurs par défaut.">Oublier</button>{{end}}
+    </p>
+    {{- end}}{{end}}
+    <details class="apercu" id="apercu-{{.FieldID}}">
+      <summary>Aperçu de l'instantané</summary>
+      <p class="desc">{{.Preview.Name}} : {{.Preview.Settings}}. {{.Preview.Summary}}</p>
+      <pre class="instantane">{{.Preview.JSON}}</pre>
+    </details>
+  </article>
+  {{- end}}
+  </div>
+  {{- else}}
+  <p class="vide">Aucune fiche : un écran a la sienne dès son premier hello, avec toutes les rubriques qu'il annonce cochées.</p>
+  {{- end}}
+  <p class="desc">Une rubrique est envoyée si elle est cochée ici et annoncée par l'écran (grisée sinon) ; une rubrique nouvellement annoncée par un firmware mis à jour reste décochée jusqu'à ce qu'on la coche. <code>GET /api/instantane?ecran=&lt;id&gt;</code> donne l'instantané d'un écran en JSON.</p>
+</section>
+<section>
+  <h2>Ports USB <span class="nb">{{len .Ports}}</span></h2>
   {{- if .Plugged}}
-  <p>{{.Plugged}}</p>
+  {{- if .PortsErr}}<p class="retour erreur">{{.Plugged}}</p>{{else if not .Ports}}<p class="vide">{{.Plugged}}</p>{{end}}
   {{- if .Ports}}
   <table data-tableau="ports">
-    <thead><tr><th class="triable">Port</th><th class="triable">VID:PID</th><th class="triable">Appareil</th><th class="triable">Modèle probable</th></tr></thead>
+    <thead><tr><th class="triable">Port</th><th class="triable">VID:PID</th><th class="triable">Appareil</th><th class="triable">Modèle probable</th><th class="triable">Sort</th><th class="triable">Depuis</th>{{if or $.CardsEdit $.LinkEdit}}<th></th>{{end}}</tr></thead>
     <tbody>
     {{- range .Ports}}
-      <tr><td><code>{{.Path}}</code></td><td><code>{{.ID}}</code></td><td>{{.Product}}</td><td>{{if .Model}}{{.Model}}{{else}}<span class="desc">inconnu</span>{{end}}</td></tr>
+      <tr data-port="{{.Path}}">
+        <td><code>{{.Path}}</code></td>
+        <td><code>{{.ID}}</code></td>
+        <td>{{.Product}}</td>
+        <td>{{if .Model}}{{.Model}}{{else}}<span class="desc">inconnu</span>{{end}}</td>
+        <td>{{if .State}}<span class="badge {{.StateClass}}">{{.State}}</span>{{if .Screen}} {{.Screen}}{{end}}{{if .Reason}}<div class="desc">{{.Reason}}</div>{{end}}{{else}}<span class="desc">—</span>{{end}}</td>
+        <td data-tri="{{.Since.Unix}}">{{template "date" .Since}}</td>
+        {{- if or $.CardsEdit $.LinkEdit}}
+        <td class="boutons">
+          {{- if .Retry}}<button type="button" class="petit" hx-post="/action/afficheur" hx-vals='{"op":"reessayer","port":"{{.Path}}"}' hx-include="#afficheurs-version" hx-target="#retour" title="nouvel essai sans attendre un rebranchement">Réessayer</button> {{end}}
+          {{- if .Exclude}}<button type="button" class="petit refuser" hx-post="/action/afficheur" hx-vals='{"op":"exclure","port":"{{.Path}}"}' hx-include="#afficheurs-version" hx-target="#retour" title="ajouté à ports_exclus : jamais ouvert (une autre carte ESP32, par exemple)">Ne jamais ouvrir</button>{{end}}
+          {{- if .Allow}}<button type="button" class="petit autoriser" hx-post="/action/afficheur" hx-vals='{"op":"autoriser","port":"{{.Path}}"}' hx-include="#afficheurs-version" hx-target="#retour" title="retiré de ports_exclus">Autoriser</button>{{end}}
+          {{- if .Try}}<button type="button" class="petit" hx-post="/action/afficheur" hx-vals='{"op":"essayer","usb":"{{.ID}}"}' hx-include="#afficheurs-version" hx-target="#retour" hx-confirm="Ajouter {{.ID}} à usb_en_plus ? Ses ports seront ouverts (DTR et RTS bas, rien écrit avant un hello valide).">Essayer ce port</button>{{end}}
+        </td>
+        {{- end}}
+      </tr>
     {{- end}}
     </tbody>
   </table>
   {{- end}}
-  <p class="desc">Ports relus toutes les 10 s dans le registre USB, sans jamais en ouvrir un. Le VID/PID ne prouve pas le modèle : seul le <code>hello</code> de l'afficheur le dira, avec la version de son firmware.</p>
+  {{- with .Excluded}}
+  <p>Exclus, pas branchés : {{range $i, $p := .}}{{if $i}} · {{end}}<code>{{$p}}</code>{{if $.CardsEdit}} <button type="button" class="petit autoriser" hx-post="/action/afficheur" hx-vals='{"op":"autoriser","port":"{{$p}}"}' hx-include="#afficheurs-version" hx-target="#retour">Autoriser</button>{{end}}{{end}}</p>
+  {{- end}}
+  <p class="desc">Ports relus toutes les 10 s dans le registre USB. Seuls les <code>/dev/cu.*</code> d'un modèle connu ({{range $i, $k := .KnownUSB}}{{if $i}}, {{end}}<code>{{$k}}</code>{{end}}){{with .ExtraUSB}} ou de <code>usb_en_plus</code> ({{range $i, $k := .}}{{if $i}}, {{end}}<code>{{$k}}</code>{{end}}){{end}} sont ouverts, DTR et RTS bas, et rien n'y est écrit avant un <code>hello</code> valide ; un port exclu ne l'est jamais. Sans hello en 15 s, le port n'est pas rouvert avant un rebranchement ou « Réessayer ».</p>
   {{- else}}
   <p class="vide">Ports USB non suivis.</p>
   {{- end}}
 </section>
-{{- range .Displays}}
+{{- with .Fictive}}
 <section>
   <h2>{{.Name}}</h2>
   <p class="desc">Réglages : {{.Settings}}. {{.Summary}}</p>
-  <pre class="instantane">{{.JSON}}</pre>
+  <details class="apercu" id="apercu-fictive">
+    <summary>Aperçu de l'instantané</summary>
+    <pre class="instantane">{{.JSON}}</pre>
+  </details>
 </section>
 {{- end}}
-<p class="maj">Instantané que recevrait un écran relié maintenant avec toutes les rubriques cochées (fiches des écrans et liaison USB à venir) ; <code>GET /api/instantane</code> le donne en JSON. Mis à jour à {{.Updated}}</p>
+<p class="maj">Instantané que recevrait un écran relié maintenant avec toutes les rubriques cochées ; <code>GET /api/instantane</code> le donne en JSON. Mis à jour à {{.Updated}}</p>
 {{end}}
+
 
 {{/* Onglet « Journal » : les dernières lignes du journal du serveur, la
      plus récente d'abord, poussées à chaque nouvelle ligne. */}}

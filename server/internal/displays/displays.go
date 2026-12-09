@@ -67,7 +67,8 @@ type Store struct {
 	disk    string // empreinte des octets du fichier tel que lu en dernier
 	version string // version rendue à la page : contenu éditable à la main (voir pageVersion)
 	loaded  bool
-	broken  error // nil ou ErrBroken enveloppée
+	broken  error           // nil ou ErrBroken enveloppée
+	fresh   map[string]bool // fiches créées par un hello depuis le démarrage, pas encore enregistrées depuis la page (New)
 }
 
 // Open lit path : absent = vide ; invalide = Broken().
@@ -283,7 +284,32 @@ func (s *Store) Hello(h protocol.Hello, now time.Time) (Card, bool, error) {
 		card.Sections = cloneSections(c.Sections)
 		return nil
 	})
+	if err == nil && created {
+		s.setFresh(h.ID, true)
+	}
 	return card, created, err
+}
+
+func (s *Store) setFresh(id string, on bool) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.fresh == nil {
+		s.fresh = map[string]bool{}
+	}
+	if on {
+		s.fresh[id] = true
+	} else {
+		delete(s.fresh, id)
+	}
+}
+
+// New : la fiche id a été créée par un hello depuis le démarrage du serveur
+// et pas encore enregistrée depuis la page (la page la signale « Nouvel
+// écran ») ; faux après Update ou Forget, et pour une fiche relue du fichier.
+func (s *Store) New(id string) bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.fresh[id]
 }
 
 func defaults(h protocol.Hello) map[protocol.Section]bool {
@@ -296,7 +322,7 @@ func defaults(h protocol.Hello) map[protocol.Section]bool {
 
 // Update : modifie la fiche id (nom, rubriques) d'après la version affichée.
 func (s *Store) Update(version, id string, edit func(*Card)) error {
-	return s.mutate(version, func(f *File) error {
+	err := s.mutate(version, func(f *File) error {
 		c, ok := f.Cards[id]
 		if !ok {
 			return ErrUnknown
@@ -308,17 +334,25 @@ func (s *Store) Update(version, id string, edit func(*Card)) error {
 		f.Cards[id] = c
 		return nil
 	})
+	if err == nil {
+		s.setFresh(id, false)
+	}
+	return err
 }
 
 // Forget : supprime la fiche id (recréée au prochain hello).
 func (s *Store) Forget(version, id string) error {
-	return s.mutate(version, func(f *File) error {
+	err := s.mutate(version, func(f *File) error {
 		if _, ok := f.Cards[id]; !ok {
 			return ErrUnknown
 		}
 		delete(f.Cards, id)
 		return nil
 	})
+	if err == nil {
+		s.setFresh(id, false)
+	}
+	return err
 }
 
 // SetExcluded : ajoute ou retire port des ports jamais ouverts.

@@ -51,6 +51,9 @@ type Status struct {
 	Since                        time.Time
 	Reason                       string // détail : erreur, délai…
 	LastBytes, MaxBytes, Dropped int    // dernier instantané : taille, maximum, éléments retirés
+	// Hello : le dernier hello de l'écran relié (rubriques proposées, réponses,
+	// sons, taille), gardé une fois libéré ; zéro avant le premier.
+	Hello protocol.Hello
 }
 
 // set : change l'état (Since seulement s'il change vraiment).

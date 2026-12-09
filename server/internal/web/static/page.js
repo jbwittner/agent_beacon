@@ -163,3 +163,42 @@ function remettreFiltres() {
 document.body.addEventListener("htmx:afterSwap", () => { remettreFiltres(); appliquer(); });
 document.body.addEventListener("htmx:sseMessage", appliquer);
 appliquer();
+
+// Onglet Afficheurs (S19) : le morceau arrive par le flux (états, tailles,
+// aperçus) mais n'est pas remplacé pendant qu'une fiche est en cours de
+// modification (case ou nom changés et pas encore enregistrés, ou curseur
+// dans un nom) : la saisie et la version d'afficheurs.json qu'elle suppose
+// restent. Il est remplacé au rendu suivant (15 s au plus) une fois la fiche
+// enregistrée ou refusée pour version périmée. Les aperçus ouverts restent
+// ouverts d'un rendu à l'autre.
+function ficheEnCours() {
+  const el = document.activeElement;
+  return !!document.querySelector("form.fiche[data-modifiee]") ||
+    !!(el && el.matches && el.matches("form.fiche input[type=text]"));
+}
+document.body.addEventListener("htmx:sseBeforeMessage", (ev) => {
+  if (ev.target.id === "afficheurs" && ficheEnCours()) ev.preventDefault();
+});
+for (const type of ["input", "change"]) {
+  document.body.addEventListener(type, (ev) => {
+    const f = ev.target.closest && ev.target.closest("form.fiche");
+    if (f) f.dataset.modifiee = "1";
+  });
+}
+document.body.addEventListener("htmx:afterRequest", (ev) => {
+  const f = ev.detail.elt && ev.detail.elt.closest && ev.detail.elt.closest("form.fiche");
+  const code = ev.detail.xhr ? ev.detail.xhr.status : 0;
+  if (f && (ev.detail.successful || code === 409)) delete f.dataset.modifiee;
+});
+const apercus = new Set();
+document.addEventListener("toggle", (ev) => {
+  const d = ev.target;
+  if (!d.matches || !d.matches("details.apercu") || !d.id) return;
+  if (d.open) apercus.add(d.id); else apercus.delete(d.id);
+}, true);
+document.body.addEventListener("htmx:sseMessage", () => {
+  for (const id of apercus) {
+    const d = document.getElementById(id);
+    if (d && !d.open) d.open = true;
+  }
+});

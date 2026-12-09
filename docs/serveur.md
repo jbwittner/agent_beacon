@@ -44,7 +44,7 @@ Tous les dossiers portent le nom `agent-beacon` (module `paths`). La variable `A
 
 | Quoi | macOS | Ailleurs |
 | --- | --- | --- |
-| Configuration (`config.json`), programmes du service (`agent-beacon`, `beacon-menubar`, `beacon-hook`) | `~/Library/Application Support/agent-beacon/` | `~/.config/agent-beacon/` |
+| Configuration (`config.json`), fiches des écrans (`afficheurs.json`, voir [Fiches des afficheurs](#fiches-des-afficheurs)), programmes du service (`agent-beacon`, `beacon-menubar`, `beacon-hook`) | `~/Library/Application Support/agent-beacon/` | `~/.config/agent-beacon/` |
 | Verrou (`agent-beacon.lock`), fichier d'accès (`acces.json` : adresse et jeton local, 0600, [interface](interface.md#sécurité)), sauvegardes de `~/.claude/settings.json` avant chaque pose ou retrait des hooks (`sauvegardes-settings-claude/`, 10 gardées), état persistant des sources, quotas (`quotas/` : `claude.json` et `copilot.json`, état de chaque planificateur, `historique.jsonl`, 35 jours de mesures ; dossier 0700, fichiers 0600, aucun secret) | `~/Library/Caches/agent-beacon/` | `~/.cache/agent-beacon/` |
 | Journal (`agent-beacon.log`, `.1`…) | `~/Library/Logs/agent-beacon/` | `~/.cache/agent-beacon/logs/` |
 
@@ -64,9 +64,9 @@ L'ancien beacon-host (tag `v1.4.0`) utilisait les mêmes dossiers. Ce qu'il a la
 | `internal/logfile` | Journal plafonné avec rotation (plafond changeable en marche) ; dernières lignes gardées en mémoire pour l'onglet Journal. |
 | `internal/presence` | Vérification des outils au démarrage. |
 | `internal/usb` | Liste des ports série USB et de leur VID/PID, sans les ouvrir ; relevé toutes les 10 s pour la page (afficheurs branchés). |
-| `internal/displays` | Fiches des afficheurs dans `afficheurs.json` (dossier de configuration) : une fiche par identifiant d'écran (nom, modèle, firmware, rubriques cochées, dernière vue), créée au premier `hello`, plus `ports_exclus` (jamais ouverts) et `usb_en_plus` (VID:PID essayés en plus). Écriture d'un coup sous verrou comme `config.Save`, version = empreinte du contenu éditable (`absent` si manquant) : action sur une version périmée = `ErrChanged`. `Reload` adopte une édition à la main valide ; fichier invalide (clé inconnue comprise) = état cassé, toute écriture refusée, fichier jamais réécrit. La version de la page ignore `modele`, `firmware` et `vu` (réécrits à chaque `hello`) : seule une édition à la main la périme. Une rubrique nouvellement proposée par un écran connu (mise à jour du firmware) reste décochée jusqu'à ce qu'on la coche dans la page. `Settings` = rubriques cochées ∩ annoncées. |
+| `internal/displays` | Fiches des afficheurs dans `afficheurs.json` (dossier de configuration) : une fiche par identifiant d'écran (nom, modèle, firmware, rubriques cochées, dernière vue), créée au premier `hello`, plus `ports_exclus` (jamais ouverts) et `usb_en_plus` (VID:PID essayés en plus). Écriture d'un coup sous verrou comme `config.Save`, version = empreinte du contenu éditable (`absent` si manquant) : action sur une version périmée = `ErrChanged`. `Reload` adopte une édition à la main valide ; fichier invalide (clé inconnue comprise) = état cassé, toute écriture refusée, fichier jamais réécrit. La version de la page ignore `modele`, `firmware` et `vu` (réécrits à chaque `hello`) : seule une édition à la main la périme. Une rubrique nouvellement proposée par un écran connu (mise à jour du firmware) reste décochée jusqu'à ce qu'on la coche dans la page. `Settings` = rubriques cochées ∩ annoncées. `New(id)` : fiche créée par un hello depuis le démarrage et pas encore enregistrée depuis la page (« Nouvel écran », en mémoire seulement). |
 | `internal/serial` | Port série brut d'un écran, sans dépendance ni cgo : `/dev/cu.*` seulement, DTR et RTS baissés, `HUPCL` retiré, écriture et fermeture bornées à 2 s (voir [Port série](#port-série)). |
-| `internal/link` | Liaisons USB avec les afficheurs : une par port (poignée de main, instantanés, gestes contrôlés, battement, délais, carte figée) et le gestionnaire des ports (candidats, exclusions, libérer / reprendre / réessayer, plusieurs écrans, identifiant en double refusé) — voir [Liaison USB](#liaison-usb). |
+| `internal/link` | Liaisons USB avec les afficheurs : une par port (poignée de main, instantanés, gestes contrôlés, battement, délais, carte figée) et le gestionnaire des ports (candidats, exclusions, libérer / reprendre / réessayer, plusieurs écrans, identifiant en double refusé) — voir [Liaison USB](#liaison-usb). `Status` garde le dernier `hello` de chaque écran (rubriques proposées, aperçu de la page). |
 | `internal/pty` | Terminal virtuel en Go pur (`/dev/ptmx`, macOS et Linux), pour piloter Claude Code dans les tests de bout en bout ; `Pair` donne une paire sans programme (faux port série des tests). |
 | `internal/core` | Cœur : modèle commun (session, demande, décision, notification, quota), interface des sources, cycle des demandes, file de notifications. |
 | `internal/display` | Règles d'affichage : textes français, durées, niveaux de quota, compteur d'agents, libellés ; paquet pur testé en tableaux. |
@@ -76,7 +76,7 @@ L'ancien beacon-host (tag `v1.4.0`) utilisait les mêmes dossiers. Ce qu'il a la
 | `internal/sources/claude` | Source Claude Code : hooks reçus sur `POST /hook/claude`, sessions, permissions bloquantes, questions ; transcript lu par morceaux (titre, modèle, branche, origine, contexte, début) ; relevé de `~/.claude/sessions/<pid>.json` toutes les 5 s (amorçage, sessions mortes fermées) ; installation des hooks dans `settings.json` ([docs/sources.md](sources.md#claude-code)). |
 | `internal/sources/opencode` | Source opencode : service local lu dans `service.json`, flux SSE filtré, état relu à chaque connexion, sous-agents rattachés à leur racine, décisions `once` / `reject` (jamais `always`), reconnexion ([docs/sources.md](sources.md#opencode)). |
 | `internal/quotas` | Quotas Claude (fenêtres 5 h et 7 jours) et Copilot (crédits du mois) : identifiants lus en lecture seule, requêtes, un planificateur par fournisseur (heure murale, 429 respectés, état gardé), historique sur disque, gestionnaire réglable à chaud, historique de test de `-demo` ([plus bas](#quotas), [docs/sources.md](sources.md#quotas-claude-et-copilot)). |
-| `internal/web` | Page de suivi avec ses boutons (autoriser, refuser, acquitter, pause, hooks, réglages, derrière le jeton de la page et l'origine vérifiée), onglets Afficheurs, Journal et Réglages, état en JSON (`/api/…`, alerte de quota comprise), routes à jeton local (`/hook/claude`, `/api/decision`, `/api/dismiss`, `/api/pause`) ([docs/interface.md](interface.md)). |
+| `internal/web` | Page de suivi avec ses boutons (autoriser, refuser, acquitter, pause, hooks, réglages, fiches et ports des afficheurs, derrière le jeton de la page et l'origine vérifiée), onglets Afficheurs (fiches des écrans, ports et leur sort, aperçus, `/api/instantane?ecran=`), Journal et Réglages, état en JSON (`/api/…`, alerte de quota comprise), routes à jeton local (`/hook/claude`, `/api/decision`, `/api/dismiss`, `/api/pause`) ([docs/interface.md](interface.md)). |
 | `internal/menubar` | Lancement et surveillance de l'icône de barre des menus (lancée ou arrêtée en marche selon `menubar.enabled`) (`beacon-menubar`, compilée à part dans [`menubar/`](../menubar/)). |
 | `internal/ressources` | Consommation du serveur et de l'icône (processeur, mémoire), moyenne sur 5 min, montrée par la page de suivi. |
 
@@ -131,6 +131,31 @@ Pendant que le serveur tourne (page ouverte), `usb.Watcher` relit cette liste to
 - **Fermeture** : file de sortie vidée, puis fermeture dans une goroutine, abandonnée après 2 s avec une erreur (sous macOS, fermer un port dont la carte ne lit plus peut bloquer) ; un second `Close` rend la même erreur.
 
 Les tests ouvrent le côté esclave d'un pseudo-terminal (`pty.Pair`), jamais un vrai port.
+
+### Fiches des afficheurs
+
+`afficheurs.json`, dans le dossier de configuration à côté de `config.json` (`<home>/config` avec `AGENT_BEACON_HOME`), géré par `internal/displays` :
+
+```json
+{
+  "ecrans": {
+    "rond-3c84a1f0": {
+      "nom": "Rond du bureau",
+      "modele": "round-s3",
+      "firmware": "2.0.0",
+      "rubriques": { "quotas": true, "agents": true, "notifications": true, "session_details": true },
+      "vu": "2026-12-09T15:40:00+01:00"
+    }
+  },
+  "ports_exclus": ["/dev/cu.usbmodem2101"],
+  "usb_en_plus": ["10C4:EA60"]
+}
+```
+
+- Une fiche par identifiant d'écran (annoncé dans son `hello`), **créée au premier `hello`** : nom = modèle et 4 derniers caractères de l'identifiant, toutes les rubriques proposées cochées (`session_details` compris). `modele`, `firmware` et `vu` sont réécrits à chaque `hello` ; `nom` et `rubriques` seulement depuis l'onglet Afficheurs ([docs/interface.md](interface.md#onglet-afficheurs)) ou à la main.
+- `ports_exclus` : ports jamais ouverts (« Ne jamais ouvrir » / « Autoriser » dans la page) ; `usb_en_plus` : VID:PID ouverts en plus des deux connus (« Essayer ce port »).
+- Écrit d'un coup (temporaire puis renommage, droits et lien symbolique gardés, comme `config.json`), sous verrou, après avoir relu le fichier ; relu toutes les 10 s avec le relevé des ports : une édition à la main valide est adoptée. La page détient une **version** (empreinte du contenu modifiable à la main, `modele`/`firmware`/`vu` exclus) : une action sur une version périmée répond 409, rien n'est écrasé.
+- Fichier absent : aucune fiche, aucune exclusion. Fichier **invalide** (JSON, clé inconnue, identifiant, rubrique ou VID:PID faux) : une ligne de journal, aucun port ouvert et les liaisons fermées, actions de la page refusées ; corrigé, tout reprend dans les 10 s.
 
 ### Liaison USB
 
