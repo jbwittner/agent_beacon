@@ -90,6 +90,23 @@ func (w *Writer) rotate() error {
 
 func (w *Writer) name(i int) string { return fmt.Sprintf("%s.%d", w.path, i) }
 
+// SetLimits change le plafond et le nombre d'anciens fichiers en marche
+// (configuration modifiée depuis la page). Le fichier courant tourne à la
+// prochaine écriture s'il dépasse déjà le nouveau plafond ; quand keep
+// baisse, les anciens fichiers en trop sont supprimés tout de suite.
+func (w *Writer) SetLimits(maxBytes int64, keep int) error {
+	if maxBytes <= 0 || keep < 1 {
+		return fmt.Errorf("journal %s : taille %d ou nombre de fichiers %d invalide", w.path, maxBytes, keep)
+	}
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	for i := keep + 1; i <= max(w.keep, keep); i++ {
+		os.Remove(w.name(i))
+	}
+	w.max, w.keep = maxBytes, keep
+	return nil
+}
+
 // Close ferme le fichier ; les écritures suivantes échouent.
 func (w *Writer) Close() error {
 	w.mu.Lock()

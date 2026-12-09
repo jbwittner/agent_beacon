@@ -49,11 +49,13 @@ Usage : ./dev.sh <commande> [arguments...]
   check [options]    vérifie la configuration (config.json) et les outils suivis
   devices            liste les afficheurs branchés (port, VID/PID), sans ouvrir leur port
   decide [-m msg] <demande> <allow|deny>
-                     décide une demande du serveur en marche (jeton local), en attendant
-                     les boutons de la page ; <demande> : identifiant montré par la page
+                     décide une demande du serveur en marche (jeton local), comme les
+                     boutons de la page ; <demande> : identifiant montré par la page
   dismiss <notification>
                      acquitte une notification du serveur en marche (jeton local) ; une
                      permission acquittée reste en attente, rien n'est refusé
+  pause on|off       met le serveur en marche en pause (aucune décision acceptée, la
+                     surveillance continue) ou la lève, comme la page et l'icône
   hooks [install|uninstall|status]
                      seul : affiche le bloc « hooks » de settings.json qui branche Claude
                      Code, pour un essai dans un projet ; install / uninstall / status :
@@ -439,6 +441,7 @@ case "$cmd" in
   devices) build_server; "$SERVER_BIN" devices ;;
   decide)  build_server; "$SERVER_BIN" decide "$@" ;;
   dismiss) build_server; "$SERVER_BIN" dismiss "$@" ;;
+  pause) build_server; "$SERVER_BIN" pause "$@" ;;
   e2e)     build_server; (cd server && go vet -tags e2e ./e2e/ && BEACON_E2E_BUILD="$PWD/../$BUILD" go test -tags e2e -count=1 -v -timeout 20m ./e2e/ "$@") ;;
   hooks)   if [ -x "$SERVICE_BIN" ]; then "$SERVICE_BIN" hooks "$@"; else build_server; "$SERVER_BIN" hooks "$@"; fi ;;
   doctor)  doctor ;;

@@ -1,0 +1,121 @@
+package main
+
+import (
+	"context"
+	"errors"
+	"io"
+	"log"
+	"net/url"
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
+	"sync/atomic"
+	"testing"
+	"time"
+
+	"github.com/jbwittner/agent_beacon/server/internal/config"
+	"github.com/jbwittner/agent_beacon/server/internal/core"
+	"github.com/jbwittner/agent_beacon/server/internal/sources/fake"
+	"github.com/jbwittner/agent_beacon/server/internal/web"
+)
+
+// formOf : le formulaire tel que la page l'envoie pour c.
+func formOf(c config.Config) url.Values {
+	v := url.Values{}
+	for _, f := range c.Fields() {
+		switch {
+		case f.Kind == config.KindInt:
+			v.Set(f.Key, f.Value)
+		case f.Bool:
+			v.Set(f.Key, "on")
+		}
+	}
+	return v
+}
+
+func TestLiveConfigSaveAndApply(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "config.json")
+	c := core.New(core.Options{RestartDelay: 10 * time.Millisecond})
+	src := fake.New("opencode", core.Capabilities{ReplyPermission: true})
+	c.Add(src)
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan struct{})
+	go func() { c.Run(ctx); close(done) }()
+	defer func() { cancel(); <-done }()
+	if !src.WaitStarted(2 * time.Second) {
+		t.Fatal("source jamais lancée")
+	}
+	var timeout atomic.Int64
+	timeout.Store(int64(300 * time.Second))
+	l := &liveConfig{path: path, core: c, log: log.New(io.Discard, "", 0), timeout: &timeout, applied: config.Default()}
+
+	form := l.Form()
+	if form.Found || form.Version != "absent" {
+		t.Fatalf("fichier absent : %+v", form)
+	}
+	v := formOf(config.Default())
+	v.Del("opencode.enabled")
+	v.Set("requests.timeout_s", "120")
+	v.Set("web.port", "7400")
+	v.Del("notifications.done")
+	res, err := l.Save(v, form.Version)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := []string{"requests.timeout_s", "web.port", "notifications.done", "opencode.enabled"}
+	if !slices.Equal(res.Changed, want) || !slices.Equal(res.Restart, []string{"web.port"}) {
+		t.Fatalf("Changed %v, Restart %v", res.Changed, res.Restart)
+	}
+	data, _ := os.ReadFile(path)
+	back, err := config.Parse(data)
+	if err != nil || back.Web.Port != 7400 || back.Opencode.Enabled || back.Requests.TimeoutS != 120 || back.Notifications.Done {
+		t.Fatalf("fichier écrit : %s (%v)", data, err)
+	}
+	if time.Duration(timeout.Load()) != 120*time.Second {
+		t.Errorf("délai des hooks non suivi : %v", time.Duration(timeout.Load()))
+	}
+	deadline := time.Now().Add(2 * time.Second)
+	for {
+		h := c.Snapshot().Sources[0].Health
+		if h.State == core.Stopped && h.Reason == opencodeOff {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("opencode pas arrêtée : %+v", h)
+		}
+		time.Sleep(5 * time.Millisecond)
+	}
+	if l.applied.Web.Port != 7342 {
+		t.Errorf("port appliqué à chaud : %d", l.applied.Web.Port)
+	}
+
+	// Ancienne empreinte : rien écrit.
+	if _, err := l.Save(formOf(config.Default()), form.Version); !errors.Is(err, web.ErrConfigChanged) {
+		t.Fatalf("empreinte périmée : %v", err)
+	}
+	// Valeur hors bornes : rien écrit.
+	cur := l.Form()
+	bad := formOf(back)
+	bad.Set("logs.keep", "99")
+	if _, err := l.Save(bad, cur.Version); err == nil || !strings.Contains(err.Error(), "logs.keep") {
+		t.Fatalf("valeur refusée : %v", err)
+	}
+	if after, _ := os.ReadFile(path); string(after) != string(data) {
+		t.Fatal("fichier touché malgré le refus")
+	}
+	// Réactiver opencode : relancée.
+	again := formOf(back)
+	again.Set("opencode.enabled", "on")
+	if _, err := l.Save(again, cur.Version); err != nil {
+		t.Fatal(err)
+	}
+	if !src.WaitStarted(2 * time.Second) {
+		t.Fatal("opencode pas relancée")
+	}
+	// Rien de changé : rien d'écrit ni d'appliqué (web.port, écrit, n'est
+	// pas redit même s'il attend le redémarrage).
+	if res, err := l.Save(again, l.Form().Version); err != nil || len(res.Changed) != 0 {
+		t.Fatalf("sans changement : %+v %v", res, err)
+	}
+}

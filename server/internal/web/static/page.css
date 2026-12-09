@@ -115,7 +115,9 @@ nav.onglets {
 .onglet:hover { color: var(--texte); }
 body[data-page="encours"] .onglet.encours,
 body[data-page="statut"] .onglet.statut,
-body[data-page="afficheurs"] .onglet.afficheurs { color: var(--texte); border-bottom-color: var(--bleu); font-weight: 500; }
+body[data-page="afficheurs"] .onglet.afficheurs,
+body[data-page="journal"] .onglet.journal,
+body[data-page="reglages"] .onglet.reglages { color: var(--texte); border-bottom-color: var(--bleu); font-weight: 500; }
 .nb.attente { background: var(--orange); color: var(--carte); }
 .alerte { color: var(--rouge); font-size: 10px; vertical-align: 2px; }
 #onglets .pause { margin: 16px 24px 0; }
@@ -157,7 +159,7 @@ button:disabled, button.htmx-request { opacity: 0.6; cursor: progress; }
 button.petit { padding: 2px 10px; font-size: 12px; }
 button.autoriser { border-color: var(--vert); color: var(--vert); font-weight: 500; }
 button.refuser { border-color: var(--rouge); color: var(--rouge); font-weight: 500; }
-nav.onglets .bascule-pause { margin: auto 0 auto auto; }
+nav.onglets .bascule-pause { margin: auto 0 auto 12px; }
 form.decision { display: flex; flex-direction: column; gap: 6px; min-width: 260px; }
 form.decision input[type="text"] {
   font: inherit;
@@ -174,3 +176,69 @@ form.decision .boutons { display: flex; justify-content: space-between; gap: 16p
 .retours .retour { margin: 12px 0 0; padding: 8px 12px; border-radius: 6px; background: var(--carte); border: 1px solid var(--trait); font-size: 13px; }
 .retours .retour.ok { border-color: var(--vert); }
 .retours .retour.erreur { border-color: var(--rouge); color: var(--rouge); }
+
+/* Mise en page (S15) : en-tête et onglets collés en haut, tableaux qui
+   défilent sur un écran étroit. */
+header, nav.onglets { position: sticky; z-index: 2; }
+header { top: 0; border-bottom: 1px solid var(--trait); }
+nav.onglets { top: 51px; align-items: center; flex-wrap: wrap; }
+section { overflow-x: auto; }
+section h2 { display: flex; align-items: center; gap: 8px; }
+section h3 { font-size: 13px; margin: 0 0 8px; }
+main { margin: 0 auto; }
+.branche { color: var(--vert); font-size: 10px; vertical-align: 2px; }
+.quota-alerte { margin-left: auto; padding: 2px 10px; border-radius: 10px; font-size: 12px; border: 1px solid currentColor; }
+.quota-alerte.warning { color: var(--orange); }
+.quota-alerte.critical { color: var(--carte); background: var(--rouge); border-color: var(--rouge); }
+.quota-alerte + .bascule-pause { margin-left: 12px; }
+@media (max-width: 720px) {
+  header, nav.onglets, main, .retours, footer { padding-left: 12px; padding-right: 12px; }
+  nav.onglets { top: 0; position: static; }
+}
+
+/* Quotas : une carte par fournisseur, jauge par fenêtre. */
+.quotas { display: grid; grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); gap: 12px; }
+.quota { border: 1px solid var(--trait); border-radius: 6px; padding: 10px 12px; }
+.fenetre + .fenetre { margin-top: 10px; }
+.fenetre .ligne { display: flex; justify-content: space-between; font-size: 13px; }
+progress.jauge { width: 100%; height: 6px; margin: 4px 0 2px; appearance: none; border: none; border-radius: 3px; background: var(--trait); overflow: hidden; display: block; }
+progress.jauge::-webkit-progress-bar { background: var(--trait); border-radius: 3px; }
+progress.jauge::-webkit-progress-value { background: var(--vert); border-radius: 3px; }
+progress.jauge::-moz-progress-bar { background: var(--vert); }
+.fenetre.warning progress.jauge::-webkit-progress-value { background: var(--orange); }
+.fenetre.warning progress.jauge::-moz-progress-bar { background: var(--orange); }
+.fenetre.critical progress.jauge::-webkit-progress-value { background: var(--rouge); }
+.fenetre.critical progress.jauge::-moz-progress-bar { background: var(--rouge); }
+.fenetre.stale, .fenetre.absent, .fenetre.expired { color: var(--doux); }
+.fenetre.stale progress.jauge::-webkit-progress-value { background: var(--gris); }
+.fenetre.warning strong { color: var(--orange); }
+.fenetre.critical strong { color: var(--rouge); }
+
+/* Journal : une ligne par entrée, l'heure en colonne. */
+ol.journal { list-style: none; margin: 0; padding: 0; max-height: 70vh; overflow: auto; font: 12px/1.5 ui-monospace, Menlo, monospace; }
+ol.journal li { display: flex; gap: 12px; padding: 2px 4px; border-top: 1px solid var(--trait); }
+ol.journal li:first-child { border-top: none; }
+ol.journal time { color: var(--doux); flex: none; }
+ol.journal span { white-space: pre-wrap; word-break: break-word; }
+ol.journal li.alerte-ligne { color: var(--rouge); }
+
+/* Réglages (S16) : une ligne par clé. */
+form.reglages > p.desc { margin: 16px 0 0; }
+form.reglages .champ { display: grid; grid-template-columns: minmax(220px, 280px) auto 1fr; align-items: center; gap: 4px 12px; padding: 8px 0; border-top: 1px solid var(--trait); }
+form.reglages section .champ:first-of-type { border-top: none; }
+form.reglages .champ .badge { justify-self: start; }
+form.reglages .champ p.desc { grid-column: 1 / -1; margin: 0; }
+form.reglages input[type="number"] {
+  font: inherit; font-size: 13px; width: 100px; padding: 3px 6px;
+  border: 1px solid var(--trait); border-radius: 6px; background: var(--fond); color: var(--texte);
+}
+form.reglages input[type="number"]:invalid { border-color: var(--rouge); }
+form.reglages input[type="checkbox"] { margin: 0 6px 0 0; vertical-align: -1px; }
+.boutons-reglages { margin: 16px 0 0; display: flex; align-items: center; gap: 12px; }
+.retours .retour p { margin: 0; }
+.retours .retour p + p { margin-top: 4px; }
+/* Retour d'une action : collé sous les onglets, visible même en bas d'une
+   longue page (bouton Enregistrer des réglages). */
+.retours { position: sticky; top: 96px; z-index: 1; }
+.retours .retour { box-shadow: 0 2px 8px rgba(0, 0, 0, 0.12); }
+@media (max-width: 720px) { .retours { top: 56px; } }

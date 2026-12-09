@@ -197,6 +197,8 @@ type Snapshot struct {
 	// Notifications : la file, acquittées comprises, par priorité (voir
 	// NoticeKind.Rank), puis la plus ancienne, puis le numéro.
 	Notifications []Notification `json:"notifications"`
+	// Quotas : par fournisseur, Claude puis Copilot puis les autres par nom.
+	Quotas []Quota `json:"quotas"`
 }
 
 // NoticeKind : sorte de notification.

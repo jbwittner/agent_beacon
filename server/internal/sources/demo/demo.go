@@ -1,7 +1,8 @@
 // Package demo est une source de démonstration : elle joue en boucle un
 // scénario de sessions et de demandes inventées (Claude Code et opencode,
 // permission, question, échec), pour voir la page de suivi vivre avant que
-// les vraies sources existent. Lancée seulement par `agent-beacon -demo`
+// les vraies sources existent ; avec Quotas, des quotas de test qui passent
+// par tous les niveaux (l'alerte de l'icône). Lancée seulement par `agent-beacon -demo`
 // (`./dev.sh run -demo`), jamais par le service. Elle ne touche à aucun
 // outil : une décision qu'on lui confie est seulement journalisée.
 package demo
@@ -25,6 +26,10 @@ const DefaultStep = 3 * time.Second
 type Source struct {
 	Step time.Duration // zéro : DefaultStep
 	Log  *log.Logger   // décisions reçues ; nil : rien
+	// Quotas : reçoit des quotas de test (Test vrai) qui passent par tous
+	// les niveaux au fil du scénario ; nil : pas de quotas.
+	Quotas func(core.Quota)
+	Now    func() time.Time // nil : time.Now
 }
 
 // Name : « demo ».
@@ -56,7 +61,8 @@ func (s *Source) Run(ctx context.Context, sink core.Sink) error {
 	}
 	sink.Health(core.Health{State: core.OK})
 	for round := 1; ; round++ {
-		for _, act := range scenario(round) {
+		for i, act := range scenario(round) {
+			s.quotas(i)
 			if err := act(sink); err != nil {
 				return fmt.Errorf("scénario : %w", err)
 			}
@@ -120,4 +126,31 @@ func scenario(round int) []act {
 		func(k core.Sink) error { k.SessionClosed("a"); return nil },
 		func(k core.Sink) error { k.SessionClosed("b"); return nil },
 	}
+}
+
+// quotaSteps : consommation de test de la fenêtre 7 jours de Claude à
+// chaque pas du scénario : normale, alerte (80 %), critique (95 %), puis
+// retour (le tour suivant recommence).
+var quotaSteps = []float64{0.42, 0.42, 0.62, 0.62, 0.83, 0.83, 0.83, 0.96, 0.96, 0.96, 0.7, 0.7, 0.5, 0.5, 0.42, 0.42, 0.42, 0.42}
+
+// quotas publie les quotas de test du pas i.
+func (s *Source) quotas(i int) {
+	if s.Quotas == nil {
+		return
+	}
+	now := time.Now
+	if s.Now != nil {
+		now = s.Now
+	}
+	t := now()
+	used := quotaSteps[i%len(quotaSteps)]
+	s.Quotas(core.Quota{Provider: "claude", Status: core.QuotaOK, Test: true, MeasuredAt: t, NextAt: t.Add(10 * time.Minute),
+		Windows: []core.QuotaWindow{
+			{Name: core.WindowFiveHour, Known: true, Used: 0.31, ResetAt: t.Add(2*time.Hour + 15*time.Minute)},
+			{Name: core.WindowSevenDay, Known: true, Used: used, ResetAt: t.Add(3*24*time.Hour + 4*time.Hour)},
+		}})
+	s.Quotas(core.Quota{Provider: "copilot", Status: core.QuotaOK, Test: true, MeasuredAt: t, NextAt: t.Add(10 * time.Minute),
+		Windows: []core.QuotaWindow{
+			{Name: core.WindowMonth, Known: true, Used: 0.395, Count: 2371, Limit: 6000, ResetAt: t.Add(12 * 24 * time.Hour)},
+		}})
 }

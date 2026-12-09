@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Agent Beacon{{if eq .Tab "statut"}} · Statut{{else if eq .Tab "afficheurs"}} · Afficheurs{{end}}</title>
+<title>Agent Beacon{{if eq .Tab "statut"}} · Statut{{else if eq .Tab "afficheurs"}} · Afficheurs{{else if eq .Tab "journal"}} · Journal{{else if eq .Tab "reglages"}} · Réglages{{end}}</title>
 <meta name="htmx-config" content='{"allowEval":false,"allowScriptTags":false,"includeIndicatorStyles":false,"selfRequestsOnly":true,"responseHandling":[{"code":"204","swap":false},{"code":"...","swap":true}]}'>
 <link rel="stylesheet" href="/static/page.css">
 <script src="/static/vendor/htmx-2.0.11.min.js" defer></script>
@@ -22,19 +22,24 @@
 <main id="statut" sse-swap="statut">{{template "statut" .}}</main>
 {{- else if eq .Tab "afficheurs"}}
 <main id="afficheurs" sse-swap="afficheurs">{{template "afficheurs" .}}</main>
+{{- else if eq .Tab "journal"}}
+<main id="journal" sse-swap="journal">{{template "journal" .}}</main>
+{{- else if eq .Tab "reglages"}}
+<main id="reglages">{{template "reglages" .}}</main>
 {{- else}}
 <main id="encours">
 <div id="notifications" sse-swap="notifications">{{template "notifications" .}}</div>
 <div id="demandes" sse-swap="demandes">{{template "demandes" .}}</div>
+<div id="quotas" sse-swap="quotas">{{template "quotas" .}}</div>
 <div id="sessions" sse-swap="encours">{{template "encours" .}}</div>
 </main>
 {{- end}}
-<footer>Page de suivi : état du cœur en direct ; les boutons agissent sur le serveur (jeton de la page, origine vérifiée). Elle s'enrichit à chaque étape de la refonte.</footer>
+<footer>Agent Beacon {{.Version}} · page servie sur 127.0.0.1 seulement ; les boutons agissent sur le serveur (jeton de la page, origine vérifiée).</footer>
 </body>
 </html>
 
 {{/* Tous les morceaux à la suite : GET /etat (débogage, tests). */}}
-{{define "etat"}}{{template "onglets" .}}{{template "notifications" .}}{{template "demandes" .}}{{template "encours" .}}{{template "statut" .}}{{template "afficheurs" .}}{{end}}
+{{define "etat"}}{{template "onglets" .}}{{template "notifications" .}}{{template "demandes" .}}{{template "quotas" .}}{{template "encours" .}}{{template "statut" .}}{{template "afficheurs" .}}{{template "journal" .}}{{end}}
 
 {{/* Barre des onglets, commune aux deux pages ; l'onglet actif est marqué
      par l'attribut data-page du body (feuille de style). Pas « data-onglet » :
@@ -43,7 +48,10 @@
 <nav class="onglets">
   <a href="/" class="onglet encours">En cours{{if .Requests}} <span class="nb attente">{{len .Requests}}</span>{{else if .Sessions}} <span class="nb">{{len .Sessions}}</span>{{end}}</a>
   <a href="/statut" class="onglet statut">Statut{{if .Alert}} <span class="alerte" title="à regarder">●</span>{{end}}</a>
-  <a href="/afficheurs" class="onglet afficheurs">Afficheurs</a>
+  <a href="/afficheurs" class="onglet afficheurs">Afficheurs{{if .PluggedOK}} <span class="branche" title="afficheur probable branché">●</span>{{end}}</a>
+  <a href="/journal" class="onglet journal">Journal</a>
+  <a href="/reglages" class="onglet reglages">Réglages</a>
+  {{- if .QuotaAlert}}<span class="quota-alerte {{.QuotaAlert.Level}}" title="quota le plus proche de sa limite{{if .QuotaAlert.Test}} (données de test){{end}}">{{.QuotaAlert.Text}}</span>{{end}}
   {{- if .Actions}}
   <button type="button" class="petit bascule-pause" hx-post="/action/pause" hx-vals='{"paused":"{{if .Paused}}false{{else}}true{{end}}"}' hx-target="#retour" title="{{if .Paused}}accepter de nouveau les décisions{{else}}plus aucune décision acceptée, la surveillance continue{{end}}">{{if .Paused}}Reprendre{{else}}Pause{{end}}</button>
   {{- end}}
@@ -117,6 +125,33 @@
 </section>
 {{end}}
 
+{{/* Quotas : mêmes textes et niveaux que sur les écrans (paquet display).
+     Mesures réelles à l'étape 7 ; -demo publie des données de test. */}}
+{{define "quotas"}}
+<section>
+  <h2>Quotas</h2>
+  <div class="quotas">
+  {{- range .Quotas}}
+    <div class="quota">
+      <h3>{{.Name}}{{if .Test}} <span class="fournisseur">données de test</span>{{end}}</h3>
+      {{- if .Title}}
+      <p class="vide">{{.Title}}{{if .Detail}} · {{.Detail}}{{end}}</p>
+      {{- else}}
+      {{- range .Windows}}
+      <div class="fenetre {{.Level}}">
+        <div class="ligne"><span>{{.Caption}}</span><strong>{{.Value}}</strong></div>
+        <progress class="jauge" max="100" value="{{.Arc}}" aria-label="{{.Caption}}"></progress>
+        <div class="desc">{{.Reset}}{{if .Count}} · {{.Count}}{{end}}</div>
+      </div>
+      {{- end}}
+      {{- if .Refresh}}<p class="desc">{{.Refresh}}</p>{{end}}
+      {{- end}}
+    </div>
+  {{- end}}
+  </div>
+</section>
+{{end}}
+
 {{/* Sessions. */}}
 {{define "encours"}}
 <section>
@@ -142,7 +177,7 @@
   {{- else if .Sources}}
   <p class="vide">Aucune session suivie.</p>
   {{- else}}
-  <p class="vide">Aucune session suivie : aucune source n'est encore branchée (Claude Code et opencode arrivent aux étapes suivantes). Voir l'onglet <a href="/statut">Statut</a>.</p>
+  <p class="vide">Aucune session suivie : aucune source n'est ajoutée. Voir l'onglet <a href="/statut">Statut</a>.</p>
   {{- end}}
 </section>
 <p class="maj">Mis à jour à {{.Updated}}</p>
@@ -164,6 +199,7 @@
       {{- if .Icon}}<tr><th>Icône</th><td>{{.Icon}}</td></tr>{{end}}
       {{- if or .Usage .UsageErr}}<tr><th>Ressources</th><td>{{range .Usage}}<div>{{.}}</div>{{end}}{{if .UsageErr}}<div><span class="badge error">relevé impossible</span> {{.UsageErr}}</div>{{end}}</td></tr>{{end}}
       <tr><th>Pause</th><td>{{if $.Paused}}oui : aucune décision acceptée{{else}}non{{end}}</td></tr>
+      {{- if $.Plugged}}<tr><th>Afficheur</th><td><span class="badge {{if $.PluggedOK}}starting{{else}}stopped{{end}}">{{if $.PluggedOK}}branché, pas relié{{else}}absent{{end}}</span> {{$.Plugged}} <a href="/afficheurs">Afficheurs</a></td></tr>{{end}}
     </tbody>
   </table>
 </section>
@@ -175,12 +211,12 @@
     <thead><tr><th>Source</th><th>État</th><th>Depuis</th><th>Raison</th><th>Répond aux permissions</th></tr></thead>
     <tbody>
     {{- range .Sources}}
-      <tr><td><code>{{.Name}}</code></td><td><span class="badge {{.Health.State}}">{{.Health.State}}</span></td><td>{{.Since}}</td><td>{{.Health.Reason}}</td><td>{{if .Capabilities.ReplyPermission}}oui{{else}}non{{end}}</td></tr>
+      <tr><td><code>{{.Name}}</code></td><td><span class="badge {{.Health.State}}">{{.StateLabel}}</span></td><td>{{.Since}}</td><td>{{.Health.Reason}}</td><td>{{if .Capabilities.ReplyPermission}}oui{{else}}non{{end}}</td></tr>
     {{- end}}
     </tbody>
   </table>
   {{- else}}
-  <p class="vide">Aucune source : Claude Code et opencode arrivent aux étapes suivantes. <code>./dev.sh run -demo</code> lance une démonstration.</p>
+  <p class="vide">Aucune source.</p>
   {{- end}}
 </section>
 <p class="maj">Mis à jour à {{.Updated}}</p>
@@ -189,6 +225,25 @@
 {{/* Onglet « Afficheurs » : l'instantané du protocole que recevrait chaque
      écran connu s'il se branchait maintenant (protocol/README.md). */}}
 {{define "afficheurs"}}
+<section>
+  <h2>Branchés</h2>
+  {{- if .Plugged}}
+  <p>{{.Plugged}}</p>
+  {{- if .Ports}}
+  <table>
+    <thead><tr><th>Port</th><th>VID:PID</th><th>Appareil</th><th>Modèle probable</th></tr></thead>
+    <tbody>
+    {{- range .Ports}}
+      <tr><td><code>{{.Path}}</code></td><td><code>{{.ID}}</code></td><td>{{.Product}}</td><td>{{if .Model}}{{.Model}}{{else}}<span class="desc">inconnu</span>{{end}}</td></tr>
+    {{- end}}
+    </tbody>
+  </table>
+  {{- end}}
+  <p class="desc">Ports relus toutes les 10 s dans le registre USB, sans jamais en ouvrir un. Le VID/PID ne prouve pas le modèle : seul le <code>hello</code> de l'afficheur le dira, avec la version de son firmware.</p>
+  {{- else}}
+  <p class="vide">Ports USB non suivis.</p>
+  {{- end}}
+</section>
 {{- range .Displays}}
 <section>
   <h2>{{.Name}} <span class="nb">{{.Model}}</span></h2>
@@ -196,5 +251,57 @@
   <pre class="instantane">{{.JSON}}</pre>
 </section>
 {{- end}}
-<p class="maj">Aucun afficheur matériel n'est encore branché au serveur (liaison USB à l'étape 4) : ceci est l'instantané qu'il recevrait, <code>GET /api/instantane?modele=…</code> le donne en JSON. Mis à jour à {{.Updated}}</p>
+<p class="maj">Instantané que recevrait chaque écran s'il était relié maintenant (liaison USB à l'étape 4) ; <code>GET /api/instantane?modele=…</code> le donne en JSON. Mis à jour à {{.Updated}}</p>
+{{end}}
+
+{{/* Onglet « Journal » : les dernières lignes du journal du serveur, la
+     plus récente d'abord, poussées à chaque nouvelle ligne. */}}
+{{define "journal"}}
+<section>
+  <h2>Journal <span class="nb">{{len .Journal}}</span></h2>
+  {{- if .Journal}}
+  <ol class="journal">
+  {{- range .Journal}}
+    <li{{if .Alert}} class="alerte-ligne"{{end}}><time>{{.Time}}</time> <span>{{.Text}}</span></li>
+  {{- end}}
+  </ol>
+  {{- else}}
+  <p class="vide">Rien encore.</p>
+  {{- end}}
+  <p class="desc">Les {{len .Journal}} dernières lignes sur {{.JournalTotal}} depuis le démarrage, la plus récente en haut{{with .Server.Log}} ; fichier complet : <code>{{.}}</code> (<code>./dev.sh logs</code>){{end}}.</p>
+</section>
+{{end}}
+
+{{/* Onglet « Réglages » : formulaire de configuration, rendu à l'ouverture
+     seulement (pas dans le flux : il ne bouge pas pendant la saisie). */}}
+{{define "reglages"}}
+{{- with .Config}}
+<form class="reglages" hx-post="/action/config" hx-target="#retour">
+  <input type="hidden" name="version" id="config-version" value="{{.Version}}">
+  <p class="desc">Fichier : <code>{{.Path}}</code>{{if not .Found}} (absent : valeurs par défaut, créé au premier enregistrement){{end}}. Seules les valeurs qui diffèrent du défaut y sont écrites. Chaque valeur est vérifiée par le serveur avant l'écriture, faite d'un coup.</p>
+  {{- range .Sections}}
+  <section>
+    <h2>{{.Title}} <span class="nb">{{.Name}}</span></h2>
+    {{- range .Fields}}
+    <div class="champ">
+      {{- if eq .Kind "bool"}}
+      <label><input type="checkbox" name="{{.Key}}"{{if .Bool}} checked{{end}}> <code>{{.Key}}</code></label>
+      {{- else}}
+      <label for="{{.Key}}"><code>{{.Key}}</code></label>
+      <span><input type="number" id="{{.Key}}" name="{{.Key}}" value="{{.Int}}" min="{{.Min}}" max="{{.Max}}" required>{{if .Unit}} {{.Unit}}{{end}}</span>
+      {{- end}}
+      <span class="badge {{if .Restart}}stopped{{else}}ok{{end}}" title="{{if .Restart}}pris en compte au prochain démarrage du serveur{{else}}appliqué tout de suite{{end}}">{{if .Restart}}au redémarrage{{else}}à chaud{{end}}</span>
+      <p class="desc">{{.Help}}{{if eq .Kind "int"}} De {{.Min}} à {{.Max}}.{{end}} Défaut : {{.Default}}{{if ne .Value .Default}} · <strong>modifié</strong>{{end}}.</p>
+    </div>
+    {{- end}}
+  </section>
+  {{- end}}
+  <p class="boutons-reglages"><button type="submit" class="autoriser">Enregistrer</button> <span class="desc">Rien n'est écrit si une valeur est refusée, ou si le fichier a changé depuis l'ouverture de la page.</span></p>
+</form>
+{{- else}}
+<section>
+  <h2>Réglages</h2>
+  <p class="vide">Modification indisponible ; réglages effectifs dans l'onglet <a href="/statut">Statut</a>.</p>
+</section>
+{{- end}}
 {{end}}

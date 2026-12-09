@@ -187,17 +187,19 @@ func newHooks(settings, hookPath string, timeout time.Duration) (*claude.Hooks, 
 
 // hooksCheck : l'état des hooks de Claude Code pour la page de suivi,
 // relu dans settings.json à chaque affichage.
-func hooksCheck(timeout time.Duration) func() web.Check {
+func hooksCheck(timeout func() time.Duration) func() web.Check {
 	hookPath, err := defaultHook()
 	var h *claude.Hooks
 	if err == nil {
-		h, err = newHooks("", hookPath, timeout)
+		h, err = newHooks("", hookPath, timeout())
 	}
 	return func() web.Check {
 		if err != nil {
 			return web.Check{Text: err.Error()}
 		}
-		st, err := h.Status()
+		hh := *h
+		hh.Timeout = timeout() // réglage modifiable en marche ; copie : appelée de plusieurs flux à la fois
+		st, err := hh.Status()
 		switch {
 		case err != nil:
 			return web.Check{Text: err.Error()}
@@ -270,13 +272,13 @@ func dismiss(args []string) error {
 
 // hooksAction : le bouton Installer / Retirer des hooks de la page, comme
 // agent-beacon hooks install | uninstall (beacon-hook à côté du serveur).
-func hooksAction(timeout time.Duration) func(install bool) (string, error) {
+func hooksAction(timeout func() time.Duration) func(install bool) (string, error) {
 	return func(install bool) (string, error) {
 		hookPath, err := defaultHook()
 		if err != nil {
 			return "", err
 		}
-		h, err := newHooks("", hookPath, timeout)
+		h, err := newHooks("", hookPath, timeout())
 		if err != nil {
 			return "", err
 		}
@@ -302,4 +304,22 @@ func hooksAction(timeout time.Duration) func(install bool) (string, error) {
 		}
 		return fmt.Sprintf("Hooks d'Agent Beacon installés dans %s (sauvegarde dans le cache).", h.Settings), nil
 	}
+}
+
+// pause : « agent-beacon pause on|off », met le serveur en marche en pause
+// (aucune décision acceptée, la surveillance continue) ou la lève.
+func pause(args []string) error {
+	if len(args) != 1 || (args[0] != "on" && args[0] != "off") {
+		return errors.New("usage : agent-beacon pause on|off")
+	}
+	on := args[0] == "on"
+	if err := postAction(web.PausePath, map[string]any{"paused": on, "from": "commande"}); err != nil {
+		return fmt.Errorf("pause : %w", err)
+	}
+	if on {
+		fmt.Println("en pause : aucune décision acceptée, la surveillance continue")
+	} else {
+		fmt.Println("pause levée : décisions de nouveau acceptées")
+	}
+	return nil
 }

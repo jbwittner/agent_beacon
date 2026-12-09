@@ -116,7 +116,7 @@ func TestPageWithoutSources(t *testing.T) {
 		}
 	}
 	status := get(t, s, "GET", "127.0.0.1:7342", "/statut").Body.String()
-	for _, want := range []string{"Aucune source", "-demo", "Agent Beacon · Statut"} {
+	for _, want := range []string{"Aucune source", "Agent Beacon · Statut"} {
 		if !strings.Contains(status, want) {
 			t.Errorf("onglet Statut sans %q", want)
 		}

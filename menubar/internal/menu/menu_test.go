@@ -24,7 +24,7 @@ func TestLabels(t *testing.T) {
 		}},
 		{"vide", feed.Update{Connected: true}, Labels{
 			Tooltip: "Agent Beacon : aucune demande en attente", Requests: "Aucune demande en attente",
-			Sessions: "Aucune session suivie", Sources: "Aucune source",
+			Sessions: "Aucune session suivie", Sources: "Aucune source", Pause: PauseOn,
 		}},
 		{"une", feed.Update{Connected: true, Snap: feed.Snapshot{
 			Sources:  []feed.Source{source("demo", "ok")},
@@ -32,16 +32,29 @@ func TestLabels(t *testing.T) {
 			Requests: []feed.Request{{ID: "r"}},
 		}}, Labels{
 			Title: "1", Tooltip: "Agent Beacon : 1 demande en attente", Requests: "1 demande en attente",
-			Sessions: "1 session suivie", Sources: "Sources : demo ok",
+			Sessions: "1 session suivie", Sources: "Sources : demo branchée", Pause: PauseOn,
 		}},
 		{"plusieurs, pause", feed.Update{Connected: true, Snap: feed.Snapshot{
 			Paused:   true,
-			Sources:  []feed.Source{source("claude-code", "error"), source("opencode", "ok")},
+			Sources:  []feed.Source{source("claude-code", "error"), source("opencode", "stopped")},
 			Sessions: []feed.Session{{ID: "a"}, {ID: "b"}, {ID: "c"}},
 			Requests: []feed.Request{{ID: "r"}, {ID: "q"}},
 		}}, Labels{
 			Title: "2", Tooltip: "Agent Beacon : 2 demandes en attente", Requests: "2 demandes en attente",
-			Sessions: "3 sessions suivies", Sources: "Sources : claude-code error, opencode ok", Paused: true,
+			Sessions: "3 sessions suivies", Sources: "Sources : claude-code en erreur, opencode arrêtée", Paused: true, Pause: PauseOff,
+		}},
+		{"alerte de quota", feed.Update{Connected: true, Snap: feed.Snapshot{
+			QuotaAlert: &feed.QuotaAlert{Level: "critical", Text: "Claude · 7 jours : 96 %", Test: true},
+		}}, Labels{
+			Tooltip: "Agent Beacon : aucune demande en attente · quota Claude · 7 jours : 96 %", Requests: "Aucune demande en attente",
+			Sessions: "Aucune session suivie", Sources: "Aucune source", Pause: PauseOn,
+			Alert: "Quota : Claude · 7 jours : 96 % (données de test)", AlertLevel: "critical",
+		}},
+		{"niveau inconnu ignoré", feed.Update{Connected: true, Snap: feed.Snapshot{
+			QuotaAlert: &feed.QuotaAlert{Level: "stale", Text: "x"},
+		}}, Labels{
+			Tooltip: "Agent Beacon : aucune demande en attente", Requests: "Aucune demande en attente",
+			Sessions: "Aucune session suivie", Sources: "Aucune source", Pause: PauseOn,
 		}},
 	} {
 		if got := For(c.in); got != c.want {

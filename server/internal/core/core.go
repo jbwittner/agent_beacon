@@ -87,6 +87,7 @@ type Core struct {
 	subs     map[chan struct{}]struct{}
 	ends     map[string]*Notification // fins (échec, terminé), par session
 	seq      uint64                   // dernier numéro de notification
+	quotas   map[string]Quota         // par fournisseur
 }
 
 type entry struct {
@@ -95,6 +96,14 @@ type entry struct {
 	caps   Capabilities
 	health Health
 	gen    uint64 // lancement en cours ; un Sink d'un lancement passé est ignoré
+	// enabled : la source doit tourner ; offReason : pourquoi elle ne tourne
+	// pas (montré comme raison de son état « arrêtée »). wake : prévenu à
+	// chaque changement de enabled. cancel : arrête le lancement en cours ;
+	// nil hors lancement.
+	enabled   bool
+	offReason string
+	wake      chan struct{}
+	cancel    context.CancelFunc
 }
 
 type session struct {
@@ -137,6 +146,7 @@ func New(opts Options) *Core {
 		requests: map[string]*request{},
 		ends:     map[string]*Notification{},
 		subs:     map[chan struct{}]struct{}{},
+		quotas:   map[string]Quota{},
 	}
 }
 
@@ -156,10 +166,93 @@ func (c *Core) Add(src Source) error {
 	if _, ok := c.byName[name]; ok {
 		return fmt.Errorf("source %s : déjà ajoutée", name)
 	}
-	e := &entry{src: src, name: name, caps: src.Capabilities(), health: Health{State: Stopped, Since: c.opts.Now()}}
+	e := &entry{src: src, name: name, caps: src.Capabilities(), health: Health{State: Stopped, Since: c.opts.Now()},
+		enabled: true, wake: make(chan struct{}, 1)}
 	c.sources = append(c.sources, e)
 	c.byName[name] = e
 	return nil
+}
+
+// SetEnabled active ou désactive une source, avant ou pendant Run
+// (configuration modifiée depuis la page). Désactivée, son lancement en
+// cours est arrêté (ses sessions et demandes oubliées, sans décision) et
+// elle n'est plus relancée ; son état est « arrêtée » avec reason pour
+// raison. Réactivée, elle est relancée tout de suite.
+func (c *Core) SetEnabled(name string, on bool, reason string) error {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	e, ok := c.byName[name]
+	if !ok {
+		return fmt.Errorf("source %s : inconnue", name)
+	}
+	if e.enabled == on && (on || e.offReason == reason) {
+		return nil
+	}
+	e.enabled, e.offReason = on, reason
+	if on {
+		c.log.Printf("source %s : activée", name)
+	} else {
+		c.log.Printf("source %s : désactivée (%s)", name, reason)
+		if e.cancel != nil {
+			e.cancel() // end() posera l'état « arrêtée »
+		} else {
+			e.health = Health{State: Stopped, Reason: reason, Since: c.opts.Now()}
+		}
+	}
+	select {
+	case e.wake <- struct{}{}:
+	default:
+	}
+	c.notify()
+	return nil
+}
+
+// SetTimeout change le délai des demandes ouvertes à partir de maintenant ;
+// celles déjà ouvertes gardent le leur.
+func (c *Core) SetTimeout(d time.Duration) {
+	if d <= 0 {
+		d = DefaultTimeout
+	}
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.opts.Timeout = d
+}
+
+// SetDisabledNotices change les sortes de notifications à ne pas produire
+// (config notifications.*), effet immédiat sur la file.
+func (c *Core) SetDisabledNotices(off map[NoticeKind]bool) {
+	cp := map[NoticeKind]bool{}
+	for k, v := range off {
+		cp[k] = v
+	}
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.opts.Disabled = cp
+	c.notify()
+}
+
+// SetQuota remplace les quotas d'un fournisseur (mesure, ou données de
+// test). Fournisseur vide : erreur.
+func (c *Core) SetQuota(q Quota) error {
+	if q.Provider == "" {
+		return fmt.Errorf("%w : quota sans fournisseur", ErrInvalid)
+	}
+	q.Windows = slices.Clone(q.Windows)
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.quotas[q.Provider] = q
+	c.notify()
+	return nil
+}
+
+// ClearQuota oublie les quotas d'un fournisseur.
+func (c *Core) ClearQuota(provider string) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if _, ok := c.quotas[provider]; ok {
+		delete(c.quotas, provider)
+		c.notify()
+	}
 }
 
 // Run lance les sources et retire les demandes en retard, jusqu'à
@@ -195,16 +288,30 @@ func (c *Core) Run(ctx context.Context) error {
 	}
 }
 
-// runSource lance la source, et la relance tant que ctx n'est pas annulé.
+// runSource lance la source, et la relance tant que ctx n'est pas annulé ;
+// désactivée (SetEnabled), elle attend d'être réactivée.
 func (c *Core) runSource(ctx context.Context, e *entry) {
 	delay := c.opts.RestartDelay
 	for {
-		gen := c.begin(e)
+		if !c.waitEnabled(ctx, e) {
+			return
+		}
+		runCtx, cancel := context.WithCancel(ctx)
+		gen, ok := c.begin(e, cancel)
+		if !ok {
+			cancel()
+			continue // désactivée entre-temps
+		}
 		start := c.opts.Now()
-		err := c.protect(ctx, e, gen)
-		c.end(e, gen, err, ctx.Err() != nil)
+		err := c.protect(runCtx, e, gen)
+		cancel()
+		off := c.end(e, gen, err, ctx.Err() != nil)
 		if ctx.Err() != nil {
 			return
+		}
+		if off {
+			delay = c.opts.RestartDelay
+			continue
 		}
 		if c.opts.Now().Sub(start) > c.opts.MaxRestartDelay {
 			delay = c.opts.RestartDelay // a tourné longtemps : repart du début
@@ -212,10 +319,28 @@ func (c *Core) runSource(ctx context.Context, e *entry) {
 		c.log.Printf("source %s : relance dans %v", e.name, delay)
 		select {
 		case <-time.After(delay):
+		case <-e.wake: // désactivée ou réactivée pendant l'attente
 		case <-ctx.Done():
 			return
 		}
 		delay = min(2*delay, c.opts.MaxRestartDelay)
+	}
+}
+
+// waitEnabled attend que la source soit active ; faux : ctx annulé.
+func (c *Core) waitEnabled(ctx context.Context, e *entry) bool {
+	for {
+		c.mu.Lock()
+		on := e.enabled
+		c.mu.Unlock()
+		if on {
+			return true
+		}
+		select {
+		case <-e.wake:
+		case <-ctx.Done():
+			return false
+		}
 	}
 }
 
@@ -233,24 +358,31 @@ func (c *Core) protect(ctx context.Context, e *entry, gen uint64) (err error) {
 	return err
 }
 
-func (c *Core) begin(e *entry) uint64 {
+// begin ouvre un lancement ; faux : la source a été désactivée entre-temps.
+func (c *Core) begin(e *entry, cancel context.CancelFunc) (uint64, bool) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
+	if !e.enabled {
+		return 0, false
+	}
 	e.gen++
+	e.cancel = cancel
 	e.health = Health{State: Starting, Since: c.opts.Now()}
 	c.notify()
 	c.log.Printf("source %s : démarrage", e.name)
-	return e.gen
+	return e.gen, true
 }
 
-// end oublie les sessions et demandes du lancement terminé.
-func (c *Core) end(e *entry, gen uint64, err error, shutdown bool) {
+// end oublie les sessions et demandes du lancement terminé ; vrai : il
+// s'est terminé parce que la source a été désactivée.
+func (c *Core) end(e *entry, gen uint64, err error, shutdown bool) (off bool) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	if e.gen != gen {
-		return
+		return false
 	}
 	e.gen++ // le Sink de ce lancement devient sans effet
+	e.cancel = nil
 	for id, r := range c.requests {
 		if r.entry == e {
 			delete(c.requests, id)
@@ -262,14 +394,20 @@ func (c *Core) end(e *entry, gen uint64, err error, shutdown bool) {
 			delete(c.ends, id)
 		}
 	}
-	if shutdown {
+	switch {
+	case shutdown:
 		e.health = Health{State: Stopped, Since: c.opts.Now()}
 		c.log.Printf("source %s : arrêtée", e.name)
-	} else {
+	case !e.enabled:
+		off = true
+		e.health = Health{State: Stopped, Reason: e.offReason, Since: c.opts.Now()}
+		c.log.Printf("source %s : arrêtée (%s)", e.name, e.offReason)
+	default:
 		e.health = Health{State: Error, Reason: "arrêtée : " + err.Error(), Since: c.opts.Now()}
 		c.log.Printf("source %s : arrêtée : %v", e.name, err)
 	}
 	c.notify()
+	return off
 }
 
 // Decide exécute une décision d'afficheur. Les erreurs sont celles du
@@ -410,6 +548,17 @@ func (c *Core) Snapshot() Snapshot {
 		s.Requests = append(s.Requests, r)
 	}
 	s.Notifications = c.notifications()
+	s.Quotas = []Quota{}
+	for _, q := range c.quotas {
+		q.Windows = slices.Clone(q.Windows)
+		s.Quotas = append(s.Quotas, q)
+	}
+	slices.SortFunc(s.Quotas, func(a, b Quota) int {
+		if n := providerRank(a.Provider) - providerRank(b.Provider); n != 0 {
+			return n
+		}
+		return strings.Compare(a.Provider, b.Provider)
+	})
 	slices.SortFunc(s.Sessions, func(a, b Session) int {
 		if n := a.Started.Compare(b.Started); n != 0 {
 			return n
@@ -423,6 +572,17 @@ func (c *Core) Snapshot() Snapshot {
 		return strings.Compare(a.ID, b.ID)
 	})
 	return s
+}
+
+// providerRank : Claude, Copilot, puis les autres.
+func providerRank(p string) int {
+	switch p {
+	case "claude":
+		return 0
+	case "copilot":
+		return 1
+	}
+	return 2
 }
 
 // Subscribe : le canal reçoit un signal après chaque changement (plusieurs

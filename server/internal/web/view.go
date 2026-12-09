@@ -12,6 +12,7 @@ import (
 	"github.com/jbwittner/agent_beacon/server/internal/display"
 	"github.com/jbwittner/agent_beacon/server/internal/protocol"
 	"github.com/jbwittner/agent_beacon/server/internal/ressources"
+	"github.com/jbwittner/agent_beacon/server/internal/usb"
 )
 
 // État du cœur mis en forme pour la page : les textes, durées, priorités et
@@ -44,6 +45,22 @@ type view struct {
 	// Displays : l'instantané que recevrait chaque écran connu (onglet
 	// Afficheurs).
 	Displays []displayView
+	// Ports : ports série USB relevés (afficheurs branchés) ; Plugged : ce
+	// qu'il en est, une phrase avec sa raison.
+	Ports     []portView
+	PortsErr  string
+	Plugged   string
+	PluggedOK bool // un afficheur probable est branché
+	// Journal : dernières lignes, la plus récente d'abord.
+	Journal      []journalLine
+	JournalTotal uint64
+	// Quotas : par fournisseur (Claude, Copilot toujours) ; QuotaAlert :
+	// le plus proche de sa limite, au seuil d'alerte.
+	Quotas     []display.QuotaView
+	QuotaAlert *display.Alert
+	// Config : onglet Réglages (page complète seulement) ; nil : lecture
+	// seule.
+	Config *configView
 }
 
 type serverView struct {
@@ -57,7 +74,20 @@ type serverView struct {
 
 type sourceView struct {
 	core.SourceInfo
-	Since string
+	Since      string
+	StateLabel string // « branchée », « en erreur »…
+}
+
+// portView : un port série USB et l'afficheur probable derrière.
+type portView struct {
+	Path, ID, Product, Model string
+}
+
+// journalLine : une ligne du journal, son heure à part.
+type journalLine struct {
+	Time  string
+	Text  string
+	Alert bool // erreur, refus, échec : mise en évidence
 }
 
 type requestView struct {
@@ -108,6 +138,9 @@ func (s *Server) view(snap core.Snapshot) view {
 	v := view{Version: s.Version, Updated: clock(now), Paused: snap.Paused, Actions: s.PageToken != ""}
 	v.HooksButton = v.Actions && s.HooksAction != nil
 	v.Server = serverView{Info: s.Info, Started: clock(s.Info.Started)}
+	if s.IconStatus != nil {
+		v.Server.Icon = s.IconStatus()
+	}
 	for _, t := range s.Info.Tools {
 		v.Alert = v.Alert || (!t.OK && !t.Optional)
 	}
@@ -127,8 +160,39 @@ func (s *Server) view(snap core.Snapshot) view {
 		}
 	}
 	for _, x := range snap.Sources {
-		v.Sources = append(v.Sources, sourceView{SourceInfo: x, Since: clock(x.Health.Since)})
+		v.Sources = append(v.Sources, sourceView{SourceInfo: x, Since: clock(x.Health.Since), StateLabel: healthLabel(x.Health.State)})
 		v.Alert = v.Alert || x.Health.State == core.Error
+	}
+	if s.Config != nil {
+		v.Server.Settings = nil
+		for _, f := range s.Config.Form().Fields {
+			v.Server.Settings = append(v.Server.Settings, [2]string{f.Key, f.Value})
+		}
+	}
+	s.ports(&v)
+	if s.Journal != nil {
+		v.JournalTotal = s.Journal.Count()
+		lines := s.Journal.Lines()
+		for i := len(lines) - 1; i >= 0; i-- {
+			v.Journal = append(v.Journal, journalEntry(lines[i]))
+		}
+	}
+	for _, p := range []string{"claude", "copilot"} {
+		var q *core.Quota
+		for i := range snap.Quotas {
+			if snap.Quotas[i].Provider == p {
+				q = &snap.Quotas[i]
+			}
+		}
+		v.Quotas = append(v.Quotas, display.Quota(p, q, now))
+	}
+	for i := range snap.Quotas {
+		if p := snap.Quotas[i].Provider; p != "claude" && p != "copilot" {
+			v.Quotas = append(v.Quotas, display.Quota(p, &snap.Quotas[i], now))
+		}
+	}
+	if a, ok := display.QuotaAlert(snap.Quotas, now); ok {
+		v.QuotaAlert = &a
 	}
 
 	a := display.Build(snap, now)
@@ -159,6 +223,75 @@ func (s *Server) view(snap core.Snapshot) view {
 	}
 	v.Displays = s.displays(snap, now)
 	return v
+}
+
+// healthLabel : l'état d'une source en français.
+func healthLabel(st core.HealthState) string {
+	switch st {
+	case core.OK:
+		return "branchée"
+	case core.Error:
+		return "en erreur"
+	case core.Starting:
+		return "démarrage"
+	case core.Stopped:
+		return "arrêtée"
+	}
+	return string(st)
+}
+
+// ports : les ports série USB relevés et la phrase « afficheur branché ou
+// pas, pourquoi ». La liaison USB arrive à l'étape 4 (S19) : jusque-là le
+// serveur n'ouvre aucun port, il ne connaît ni le modèle prouvé ni la
+// version du firmware (donnés par le hello de l'afficheur).
+func (s *Server) ports(v *view) {
+	if s.USB == nil {
+		return
+	}
+	ports, err, at := s.USB.Ports()
+	switch {
+	case at.IsZero():
+		v.Plugged = "Ports USB pas encore relevés."
+		return
+	case err != nil:
+		v.PortsErr = err.Error()
+		v.Plugged = "Ports USB illisibles : " + err.Error()
+		return
+	}
+	var probable []string
+	for _, p := range ports {
+		pv := portView{Path: p.Path, ID: p.ID(), Product: p.Product, Model: usb.Guess(p)}
+		v.Ports = append(v.Ports, pv)
+		if pv.Model != "" {
+			probable = append(probable, pv.Model+" sur "+pv.Path)
+		}
+	}
+	if len(probable) == 0 {
+		known := make([]string, len(usb.Known))
+		for i, m := range usb.Known {
+			known[i] = fmt.Sprintf("%04X:%04X", m.VID, m.PID)
+		}
+		v.Plugged = "Aucun afficheur branché : aucun port série USB d'un modèle connu (" + strings.Join(known, ", ") + ")."
+		return
+	}
+	v.PluggedOK = true
+	v.Plugged = "Afficheur probable : " + strings.Join(probable, ", ") + ". Pas encore relié : le serveur n'ouvre aucun port avant la liaison USB (étape 4) ; le modèle et la version du firmware viendront de son hello."
+}
+
+// journalEntry découpe une ligne du journal (« 2026/12/09 09:12:09 texte »).
+func journalEntry(line string) journalLine {
+	e := journalLine{Text: line}
+	if len(line) > 20 && line[4] == '/' && line[10] == ' ' && line[19] == ' ' {
+		e.Time, e.Text = line[11:19], line[20:]
+	}
+	low := strings.ToLower(e.Text)
+	for _, w := range []string{"erreur", "refusé", "impossible", "échec", "panique", "introuvable", "injoignable", "illisible"} {
+		if strings.Contains(low, w) {
+			e.Alert = true
+			break
+		}
+	}
+	return e
 }
 
 // usageLine : la consommation d'un processus sur la fenêtre, par exemple
@@ -208,9 +341,10 @@ var displayModels = []struct{ model, name string }{
 }
 
 // protocolInput : ce que le serveur sait, pour un instantané du protocole.
-// Pas encore de quotas mesurés (étape 7) : ils sont montrés « en attente ».
+// Quotas : ceux du cœur (données de test avec -demo, mesures à l'étape 7) ;
+// un fournisseur sans mesure est montré « en attente ».
 func (s *Server) protocolInput(snap core.Snapshot, now time.Time) protocol.Input {
-	return protocol.Input{Core: snap, Server: s.Version, Now: now}
+	return protocol.Input{Core: snap, Quotas: snap.Quotas, Server: s.Version, Now: now}
 }
 
 func (s *Server) displays(snap core.Snapshot, now time.Time) []displayView {

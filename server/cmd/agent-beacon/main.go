@@ -6,6 +6,7 @@
 //	agent-beacon devices                    liste les afficheurs branchés, sans ouvrir leur port
 //	agent-beacon decide [-m msg] <id> <allow|deny>  décide une demande (serveur en marche, jeton local)
 //	agent-beacon dismiss <id>               acquitte une notification (une permission acquittée reste en attente)
+//	agent-beacon pause on|off                met en pause (aucune décision acceptée) ou reprend
 //	agent-beacon hooks [-hook chemin]       affiche le bloc « hooks » de settings.json pour Claude Code (essai)
 //	agent-beacon hooks install|uninstall|status  pose, retire ou vérifie ces hooks dans ~/.claude/settings.json
 //	agent-beacon version                    affiche la version
@@ -27,9 +28,8 @@ import (
 	"os/signal"
 	"path/filepath"
 	"runtime"
-	"strconv"
 	"strings"
-	"sync"
+	"sync/atomic"
 	"syscall"
 	"text/tabwriter"
 	"time"
@@ -74,12 +74,14 @@ func main() {
 		err = decide(args)
 	case "dismiss":
 		err = dismiss(args)
+	case "pause":
+		err = pause(args)
 	case "hooks":
 		err = hooks(args)
 	case "version":
 		fmt.Println(version)
 	default:
-		err = fmt.Errorf("commande inconnue %q (serve, check, devices, decide, dismiss, hooks, version)", cmd)
+		err = fmt.Errorf("commande inconnue %q (serve, check, devices, decide, dismiss, pause, hooks, version)", cmd)
 	}
 	if err != nil {
 		fmt.Fprintln(os.Stderr, "agent-beacon :", err)
@@ -156,9 +158,12 @@ func serve(args []string) error {
 		return err
 	}
 	defer file.Close()
-	var out io.Writer = file
+	// Journal : fichier plafonné, dernières lignes en mémoire (onglet
+	// Journal), et la sortie d'erreur quand elle est un terminal.
+	recent := logfile.NewRecent(logfile.DefaultRecent)
+	var out io.Writer = io.MultiWriter(file, recent)
 	if isTerminal(os.Stderr) {
-		out = io.MultiWriter(file, os.Stderr)
+		out = io.MultiWriter(file, recent, os.Stderr)
 	}
 	logger := log.New(out, "", log.LstdFlags)
 
@@ -175,15 +180,19 @@ func serve(args []string) error {
 	}
 
 	// Cœur et sources : Claude Code (hooks relayés par beacon-hook sur la
-	// page) et opencode (service local), sauf opencode.enabled = false.
+	// page) et opencode (service local) ; opencode.enabled = false la laisse
+	// arrêtée, réactivable depuis la page sans redémarrer.
 	timeout := time.Duration(cfg.Requests.TimeoutS) * time.Second
+	var liveTimeout atomic.Int64
+	liveTimeout.Store(int64(timeout))
+	currentTimeout := func() time.Duration { return time.Duration(liveTimeout.Load()) }
 	c := core.New(core.Options{Timeout: timeout, Log: logger, Disabled: disabledNotices(cfg.Notifications)})
 	claudeDir, err := claude.ConfigDir()
 	if err != nil {
 		logger.Printf("dossier de Claude Code introuvable, ni amorçage ni transcript sans hook : %v", err)
 	}
 	claudeSrc := &claude.Source{Log: logger, ClaudeDir: claudeDir}
-	hooksCheck := hooksCheck(timeout)
+	hooksCheck := hooksCheck(currentTimeout)
 	if hc := hooksCheck(); hc.OK {
 		logger.Printf("hooks de Claude Code : installés %s", hc.Text)
 	} else if hc.Optional {
@@ -194,33 +203,38 @@ func serve(args []string) error {
 	if err := c.Add(claudeSrc); err != nil {
 		return err
 	}
-	if cfg.Opencode.Enabled {
-		if err := c.Add(&opencode.Source{Log: logger}); err != nil {
-			return err
-		}
-	} else {
-		logger.Print("source opencode désactivée (opencode.enabled = false)")
+	if err := c.Add(&opencode.Source{Log: logger}); err != nil {
+		return err
+	}
+	if !cfg.Opencode.Enabled {
+		c.SetEnabled("opencode", false, opencodeOff)
 	}
 	if withDemo {
-		if err := c.Add(&demo.Source{Log: logger}); err != nil {
+		if err := c.Add(&demo.Source{Log: logger, Quotas: func(q core.Quota) { c.SetQuota(q) }}); err != nil {
 			return err
 		}
 	}
 
-	icon, status := iconProgram(cfg.Config)
-	info.Icon = status
+	// Icône de barre des menus : programme à part, relancé s'il plante,
+	// lancé ou arrêté en marche (menubar.enabled).
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	icon := &iconControl{ctx: ctx, log: logger, cfg: func(enabled bool) (string, string) {
+		cc := cfg.Config
+		cc.Menubar.Enabled = enabled
+		return iconProgram(cc)
+	}}
+	_, info.Icon = iconProgram(cfg.Config)
+
+	// Ports série USB (afficheurs branchés), relus toutes les 10 s sans en
+	// ouvrir aucun.
+	ports := &usb.Watcher{}
 
 	// Consommation du serveur et de l'icône (ps toutes les 10 s, moyenne sur
-	// 5 min) ; relevés lancés une fois l'icône préparée.
-	var launcher *menubar.Launcher
+	// 5 min).
 	usage := &ressources.Monitor{}
 	usage.Add("serveur", os.Getpid)
-	usage.Add("icône", func() int {
-		if launcher == nil {
-			return 0
-		}
-		return launcher.PID()
-	})
+	usage.Add("icône", icon.PID)
 
 	// Page de suivi et point d'écoute des hooks : un port pris ne bloque pas
 	// le serveur. Le fichier d'accès (adresse et jeton) n'est écrit qu'une
@@ -235,8 +249,11 @@ func serve(args []string) error {
 	if err != nil {
 		return err
 	}
+	live := &liveConfig{path: cfg.Path, core: c, logw: file, log: logger, icon: icon, timeout: &liveTimeout, hooks: hooksCheck, applied: cfg.Config}
 	page := &web.Server{Core: c, Version: version, Port: cfg.Web.Port, Log: logger, Info: info, Usage: usage, Token: token, Claude: claudeSrc, Hooks: hooksCheck,
-		PageToken: pageToken, HooksAction: hooksAction(timeout)}
+		PageToken: pageToken, HooksAction: hooksAction(currentTimeout), Journal: recent, USB: ports, Config: live, IconStatus: icon.Status}
+	ports.OnChange = page.Refresh
+	accessWritten := ""
 	var ln net.Listener
 	if cfg.Web.Port == 0 {
 		logger.Print("page de suivi : fermée (web.port = 0)")
@@ -251,12 +268,12 @@ func serve(args []string) error {
 			claudeSrc.Closed = fmt.Sprintf("fichier d'accès impossible à écrire : %v", err)
 		} else {
 			logger.Printf("fichier d'accès : %s (jeton local, 0600)", accessPath)
+			accessWritten = accessPath
 			defer access.Remove(accessPath, token)
 		}
 	}
 
 	logger.Printf("cœur : %d source(s), délai des demandes %v", len(c.Snapshot().Sources), timeout)
-	ctx, cancel := context.WithCancel(context.Background())
 	done := make(chan error, 1)
 	go func() { done <- c.Run(ctx) }()
 
@@ -269,20 +286,11 @@ func serve(args []string) error {
 		}()
 	}
 
-	// Icône de barre des menus : programme à part, relancé s'il plante.
-	var bg sync.WaitGroup
-	if icon == "" {
-		logger.Print("icône : " + status)
-	} else {
-		launcher = &menubar.Launcher{
-			Path: icon,
-			Args: []string{"-url", page.URL(), "-parent", strconv.Itoa(os.Getpid())},
-			Log:  logger,
-		}
-		bg.Go(func() { launcher.Run(ctx) })
-	}
+	icon.args = iconArgs(page.URL(), accessWritten)
+	icon.Set(cfg.Menubar.Enabled)
 	if cfg.Web.Port != 0 {
 		go usage.Run(ctx) // montrée par la page seulement
+		go ports.Run(ctx)
 	}
 
 	stop := make(chan os.Signal, 1)
@@ -291,7 +299,7 @@ func serve(args []string) error {
 	logger.Printf("arrêt (%v)", sig)
 	cancel()
 	err = <-done
-	bg.Wait() // l'icône est arrêtée avant de sortir
+	icon.Stop() // l'icône est arrêtée avant de sortir
 	return err
 }
 

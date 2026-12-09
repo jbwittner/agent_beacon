@@ -67,8 +67,21 @@ func inRay(x, y float64) bool {
 	return false
 }
 
-// Template : l'icône en PNG.
-func Template() []byte {
+// Template : l'icône en PNG, en gabarit (teintée par macOS).
+func Template() []byte { return draw(color.NRGBA{}) }
+
+// Couleurs de l'alerte de quota : l'icône n'est plus un gabarit, elle
+// garde sa couleur dans les deux thèmes.
+var (
+	Warning  = color.NRGBA{R: 0xE8, G: 0x89, B: 0x0C} // orange
+	Critical = color.NRGBA{R: 0xE5, G: 0x48, B: 0x4D} // rouge
+)
+
+// Colored : l'icône pleine dans la couleur c (alerte), en PNG.
+func Colored(c color.NRGBA) []byte { return draw(c) }
+
+// draw : le dessin dans la couleur c (noir en gabarit), alpha anticrénelé.
+func draw(c color.NRGBA) []byte {
 	img := image.NewNRGBA(image.Rect(0, 0, Size, Size))
 	const n = supersample * supersample
 	for py := range Size {
@@ -83,7 +96,7 @@ func Template() []byte {
 					}
 				}
 			}
-			img.SetNRGBA(px, py, color.NRGBA{A: uint8(255 * hits / n)})
+			img.SetNRGBA(px, py, color.NRGBA{R: c.R, G: c.G, B: c.B, A: uint8(255 * hits / n)})
 		}
 	}
 	var buf bytes.Buffer

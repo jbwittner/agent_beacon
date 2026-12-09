@@ -1,6 +1,7 @@
 // Package menu calcule ce que montre l'icône à partir de l'état du serveur :
-// compteur à côté de l'icône, lignes du menu, bulle d'aide. Sans AppKit,
-// pour être testé seul.
+// compteur à côté de l'icône, lignes du menu, bulle d'aide, couleur de
+// l'alerte de quota. Sans AppKit, pour être testé seul. Les seuils des
+// quotas ne sont pas recalculés ici : le serveur donne l'alerte toute prête.
 package menu
 
 import (
@@ -18,7 +19,20 @@ type Labels struct {
 	Sessions string
 	Sources  string
 	Paused   bool // ligne « En pause » visible
+	// Alert : ligne de l'alerte de quota (vide : cachée) ; AlertLevel :
+	// « warning » ou « critical », la couleur de l'icône (vide : gabarit).
+	Alert      string
+	AlertLevel string
+	// Pause : libellé de l'entrée Pause (« Mettre en pause » ou
+	// « Reprendre ») ; vide : entrée inactive (serveur injoignable).
+	Pause string
 }
+
+// Libellés de l'entrée Pause.
+const (
+	PauseOn  = "Mettre en pause (aucune décision acceptée)"
+	PauseOff = "Reprendre (accepter de nouveau les décisions)"
+)
 
 // For : le contenu pour une mise à jour du flux.
 func For(u feed.Update) Labels {
@@ -36,11 +50,23 @@ func For(u feed.Update) Labels {
 		Sessions: count(len(s.Sessions), "Aucune session suivie", "session suivie", "sessions suivies"),
 		Sources:  sources(s.Sources),
 		Paused:   s.Paused,
+		Pause:    PauseOn,
+	}
+	if s.Paused {
+		l.Pause = PauseOff
 	}
 	if n > 0 {
 		l.Title = fmt.Sprint(n)
 	}
 	l.Tooltip = "Agent Beacon : " + strings.ToLower(l.Requests[:1]) + l.Requests[1:]
+	if a := s.QuotaAlert; a != nil && (a.Level == "warning" || a.Level == "critical") {
+		l.AlertLevel = a.Level
+		l.Alert = "Quota : " + a.Text
+		if a.Test {
+			l.Alert += " (données de test)"
+		}
+		l.Tooltip += " · quota " + a.Text
+	}
 	return l
 }
 
@@ -54,13 +80,28 @@ func count(n int, none, one, many string) string {
 	return fmt.Sprintf("%d %s", n, many)
 }
 
+// stateLabel : l'état d'une source en français (comme la page).
+func stateLabel(st string) string {
+	switch st {
+	case "ok":
+		return "branchée"
+	case "error":
+		return "en erreur"
+	case "starting":
+		return "démarrage"
+	case "stopped":
+		return "arrêtée"
+	}
+	return st
+}
+
 func sources(list []feed.Source) string {
 	if len(list) == 0 {
 		return "Aucune source"
 	}
 	parts := make([]string, len(list))
 	for i, s := range list {
-		parts[i] = s.Name + " " + s.Health.State
+		parts[i] = s.Name + " " + stateLabel(s.Health.State)
 	}
 	return "Sources : " + strings.Join(parts, ", ")
 }

@@ -7,9 +7,10 @@
 //	}
 //
 // Une clé inconnue ou une valeur invalide est refusée : un réglage mal écrit
-// ne doit pas être ignoré sans le dire. Le fichier est lu au démarrage ; une
-// modification demande de relancer le serveur (./dev.sh restart pour le
-// service). Toutes les clés sont décrites dans docs/configuration.md, et
+// ne doit pas être ignoré sans le dire. Le fichier est lu au démarrage ;
+// l'onglet Réglages de la page le modifie (edit.go : description des clés,
+// lecture du formulaire, écriture d'un coup) et le serveur applique à chaud ce
+// qui peut l'être. Toutes les clés sont décrites dans docs/configuration.md, et
 // config.example.json (racine de server/) les donne toutes à leur valeur par
 // défaut ; un test vérifie les deux.
 package config

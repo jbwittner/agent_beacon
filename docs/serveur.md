@@ -13,11 +13,12 @@ Ce document décrit chaque module au fur et à mesure qu'il est écrit.
 | `agent-beacon devices` | Liste les ports série USB avec le VID/PID et le modèle probable, **sans ouvrir aucun port**. |
 | `agent-beacon decide [-m message] <demande> <allow|deny>` | Décide une demande du serveur en marche (adresse et jeton lus dans `acces.json`), depuis un terminal ou un script (la page a ses boutons) : `allow` (une fois) ou `deny`, `-m` joint un message au refus. Erreur (demande inconnue, question, pause…) : code de sortie 1. |
 | `agent-beacon dismiss <notification>` | Acquitte une notification du serveur en marche (jeton local) : une fin disparaît, une permission ou une question n'est plus montrée aux afficheurs mais reste en attente. Inconnue : code de sortie 1. |
+| `agent-beacon pause on\|off` | Met le serveur en marche en pause (aucune décision acceptée, d'où qu'elle vienne ; la surveillance continue) ou la lève, avec le jeton local, comme la page et l'icône. |
 | `agent-beacon hooks [-hook chemin]` | Affiche le bloc `hooks` de `settings.json` qui branche Claude Code sur le serveur (`beacon-hook` à côté de ce programme par défaut), pour un essai dans un projet. |
 | `agent-beacon hooks install\|uninstall\|status [-hook chemin] [-settings fichier]` | Pose, retire ou vérifie ces hooks dans `~/.claude/settings.json` (ou `$CLAUDE_CONFIG_DIR`, ou `-settings`) : autres hooks et réglages intacts, aucun doublon, sauvegarde dans le cache avant chaque écriture ([docs/sources.md](sources.md#installer-les-hooks)). |
 | `agent-beacon version` | Version du dépôt à la compilation (`git describe`). |
 
-`./dev.sh run`, `check`, `devices`, `decide` et `dismiss` compilent puis lancent ces commandes ; `./dev.sh hooks` (avec `install`, `uninstall`, `status`) utilise le programme du service s'il est installé ; `./dev.sh install` installe le service (plus bas), `./dev.sh uninstall` retire aussi les hooks.
+`./dev.sh run`, `check`, `devices`, `decide`, `dismiss` et `pause` compilent puis lancent ces commandes ; `./dev.sh hooks` (avec `install`, `uninstall`, `status`) utilise le programme du service s'il est installé ; `./dev.sh install` installe le service (plus bas), `./dev.sh uninstall` retire aussi les hooks.
 
 ## Démarrage
 
@@ -57,21 +58,21 @@ L'ancien beacon-host (tag `v1.4.0`) utilisait les mêmes dossiers. Ce qu'il a la
 | `e2e` | Tests de bout en bout avec le vrai Claude Code piloté dans un terminal virtuel, et avec le vrai service opencode du poste (étiquette `e2e`, `./dev.sh e2e`, [docs/sources.md](sources.md#tests-de-bout-en-bout-devsh-e2e)). |
 | `internal/access` | Jeton local et fichier d'accès `acces.json` (écriture atomique 0600, lecture refusée si trop ouvert, vérification du jeton en temps constant). |
 | `internal/paths` | Dossiers de configuration, de cache et de logs.  `AGENT_BEACON_HOME` (chemin absolu) les regroupe dans `<home>/config`, `cache` et `logs` : serveur de test à côté du service. |
-| `internal/config` | Lecture et validation de `config.json` ([docs/configuration.md](configuration.md)). |
+| `internal/config` | Lecture et validation de `config.json` ; description de chaque clé (aide, bornes, à chaud ou non), lecture du formulaire de la page, écriture d'un coup avec les seules clés qui diffèrent du défaut ([docs/configuration.md](configuration.md)). |
 | `internal/single` | Verrou : un seul serveur par utilisateur. |
-| `internal/logfile` | Journal plafonné avec rotation. |
+| `internal/logfile` | Journal plafonné avec rotation (plafond changeable en marche) ; dernières lignes gardées en mémoire pour l'onglet Journal. |
 | `internal/presence` | Vérification des outils au démarrage. |
-| `internal/usb` | Liste des ports série USB et de leur VID/PID, sans les ouvrir. |
+| `internal/usb` | Liste des ports série USB et de leur VID/PID, sans les ouvrir ; relevé toutes les 10 s pour la page (afficheurs branchés). |
 | `internal/pty` | Terminal virtuel en Go pur (`/dev/ptmx`, macOS et Linux), pour piloter Claude Code dans les tests de bout en bout. |
 | `internal/core` | Cœur : modèle commun (session, demande, décision, notification, quota), interface des sources, cycle des demandes, file de notifications. |
 | `internal/display` | Règles d'affichage : textes français, durées, niveaux de quota, compteur d'agents, libellés ; paquet pur testé en tableaux. |
 | `internal/protocol` | Protocole serveur ↔ afficheurs : messages, limites, lecture tolérante, instantané coupé aux capacités d'un écran ([protocol/README.md](../protocol/README.md), voir [Protocole](#protocole)). |
 | `internal/sources/fake` | Source factice, pilotée par les tests du cœur. |
-| `internal/sources/demo` | Source de démonstration (`-demo`) : scénario inventé joué en boucle. |
+| `internal/sources/demo` | Source de démonstration (`-demo`) : scénario inventé joué en boucle, et quotas de test qui passent par tous les niveaux. |
 | `internal/sources/claude` | Source Claude Code : hooks reçus sur `POST /hook/claude`, sessions, permissions bloquantes, questions ; transcript lu par morceaux (titre, modèle, branche, origine, contexte, début) ; relevé de `~/.claude/sessions/<pid>.json` toutes les 5 s (amorçage, sessions mortes fermées) ; installation des hooks dans `settings.json` ([docs/sources.md](sources.md#claude-code)). |
 | `internal/sources/opencode` | Source opencode : service local lu dans `service.json`, flux SSE filtré, état relu à chaque connexion, sous-agents rattachés à leur racine, décisions `once` / `reject` (jamais `always`), reconnexion ([docs/sources.md](sources.md#opencode)). |
-| `internal/web` | Page de suivi avec ses boutons (autoriser, refuser, acquitter, pause, hooks, derrière le jeton de la page et l'origine vérifiée), onglet Afficheurs, état en JSON (`/api/…`), routes à jeton local (`/hook/claude`, `/api/decision`, `/api/dismiss`) ([docs/interface.md](interface.md)). |
-| `internal/menubar` | Lancement et surveillance de l'icône de barre des menus (`beacon-menubar`, compilée à part dans [`menubar/`](../menubar/)). |
+| `internal/web` | Page de suivi avec ses boutons (autoriser, refuser, acquitter, pause, hooks, réglages, derrière le jeton de la page et l'origine vérifiée), onglets Afficheurs, Journal et Réglages, état en JSON (`/api/…`, alerte de quota comprise), routes à jeton local (`/hook/claude`, `/api/decision`, `/api/dismiss`, `/api/pause`) ([docs/interface.md](interface.md)). |
+| `internal/menubar` | Lancement et surveillance de l'icône de barre des menus (lancée ou arrêtée en marche selon `menubar.enabled`) (`beacon-menubar`, compilée à part dans [`menubar/`](../menubar/)). |
 | `internal/ressources` | Consommation du serveur et de l'icône (processeur, mémoire), moyenne sur 5 min, montrée par la page de suivi. |
 
 ### Verrou
@@ -83,6 +84,8 @@ Un seul serveur tourne par utilisateur : deux instances (le service et un `./dev
 Le serveur écrit lui-même son journal dans `agent-beacon.log`, et le recopie sur la sortie d'erreur quand elle est un terminal (`./dev.sh run`). Quand une écriture ferait dépasser `logs.max_size_mb`, le fichier courant devient `.1`, `.1` devient `.2`, et ainsi de suite jusqu'à `logs.keep` ; le plus vieux est supprimé. Une ligne n'est jamais coupée entre deux fichiers. Le journal occupe donc au plus (`keep` + 1) × `max_size_mb`.
 
 La sortie brute que launchd redirige (`launchd.log`, même dossier) ne reçoit plus que ce qui échappe au journal : un plantage. `./dev.sh install` la décale en `.1` au-delà de 1 Mo.
+
+Les **300 dernières lignes** sont aussi gardées en mémoire (`logfile.Recent`, à côté du fichier dans le même `io.MultiWriter` : le fichier n'est jamais relu), pour l'onglet [Journal](interface.md#ce-quelle-montre) de la page, qui les reçoit à chaque nouvelle ligne. Une ligne de plus de 2 000 octets y est coupée. `logs.max_size_mb` et `logs.keep` changés depuis les Réglages valent tout de suite : nouveau plafond à la prochaine écriture, anciens fichiers en trop supprimés.
 
 ### Vérification des outils
 
@@ -110,6 +113,8 @@ Chaque source ajoutée complète cette liste (jeton de Claude Code pour les quot
 
 Le VID/PID ne prouve donc pas le modèle : seul le `hello` de l'afficheur le fera, une fois la liaison écrite (étape 4).
 
+Pendant que le serveur tourne (page ouverte), `usb.Watcher` relit cette liste toutes les 10 s et fait renvoyer la page quand elle change : l'onglet Afficheurs et la ligne « Afficheur » du Statut disent si un modèle probable est branché, ou pourquoi aucun ne l'est. Toujours sans ouvrir de port.
+
 ### Cœur
 
 Le cœur (`internal/core`) tient les sessions d'agents et les demandes qui attendent l'utilisateur, et route les décisions des afficheurs vers l'outil concerné. Il ne connaît **aucun outil** : tout passe par des **sources** (Claude Code, opencode, à l'étape 2), qui traduisent leur outil en notions communes.
@@ -121,7 +126,7 @@ Le cœur (`internal/core`) tient les sessions d'agents et les demandes qui atten
 | Décision | demande visée, réponse (`allow_once` ou `deny`, rien d'autre), message joint à un refus (1 000 caractères au plus), qui décide. |
 | Source | nom, capacités (`reply_permission` : sait exécuter une décision), santé (`starting`, `ok`, `error` avec sa raison, `stopped`). |
 | Notification | identifiant, numéro croissant, sorte (`permission`, `question`, `failed`, `done`), session, demande (pour les deux premières), apparition, acquittée ([plus bas](#notifications)). |
-| Quota | fournisseur, statut (`ok`, `token_expired`, `auth_refused`, `no_credentials`, `unavailable`, `disabled`), fenêtres (5 h, 7 jours, mois : fraction consommée, réinitialisation, compteur), moment de la mesure, prochaine mesure, données de test. Modèle seulement : les sources de quotas arrivent à l'étape 7. |
+| Quota | fournisseur, statut (`ok`, `token_expired`, `auth_refused`, `no_credentials`, `unavailable`, `disabled`), fenêtres (5 h, 7 jours, mois : fraction consommée, réinitialisation, compteur), moment de la mesure, prochaine mesure, données de test. Tenus par le cœur, un par fournisseur (`SetQuota`, `ClearQuota`), dans l'état (`quotas`) : aujourd'hui seulement les données de test de `-demo`, les sources de quotas arrivent à l'étape 7. |
 
 Les identifiants sont préfixés par le nom de la source (`claude-code/abc`) : deux outils ne peuvent pas se marcher dessus. Les textes, niveaux et priorités montrés sont calculés à part, par les [règles d'affichage](#règles-daffichage).
 
@@ -132,6 +137,8 @@ Une source démarre et s'arrête avec le serveur, publie l'état complet de chaq
 - Un outil absent ou arrêté n'arrête pas la source : elle passe en `error` avec sa raison et réessaie.
 - Si la source s'arrête quand même (erreur, panique), le cœur oublie ses sessions et ses demandes, la marque en `error` et la relance après 1 s, puis 2, 4… jusqu'à 1 min. À chaque lancement, la source republie tout ce qu'elle suit. Ce que publierait encore un lancement terminé est ignoré.
 - Une publication invalide est refusée (identifiant vide ou déjà pris, sorte ou état inconnu, texte vide, demande d'une session non publiée) : la source rend alors la main à son outil sans décision.
+- Une source peut être **désactivée** et réactivée en marche (`SetEnabled`, utilisé pour `opencode.enabled`) : son lancement en cours est arrêté (sessions et demandes oubliées, aucune décision), elle n'est plus relancée et reste dans la liste, `stopped` avec sa raison (« désactivée (opencode.enabled = false) ») ; réactivée, elle repart tout de suite. Une source désactivée dès le démarrage n'est jamais lancée.
+- Le délai des demandes (`SetTimeout`) et les sortes de notifications désactivées (`SetDisabledNotices`) se changent aussi en marche (Réglages) ; une demande déjà ouverte garde son délai.
 
 #### Cycle des demandes
 
@@ -203,11 +210,12 @@ Le journal note chaque fin (`notification claude-code/<session>#<n> : done`), sa
 | Fenêtre de quota | légende (« Session 5 h », « 7 jours », « Crédits du mois »), valeur ou « -- », anneau 0 à 100, « reset dans 1 h 30 » / « reset inconnu » / « reset atteint » / « donnée absente » |
 | Statut des quotas | message qui remplace les valeurs, propre au fournisseur : « En veille / Ouvre Claude Code », « Accès Copilot refusé / Reconnecte opencode », « Désactivé / Voir Agent Beacon sur le PC »… ; sans mesure : « En attente de données » |
 | Bas d'écran des quotas | « Maj : 7 min », « Maj : en cours », et pour une mesure ancienne « il y a 25 min · Maj : 3 min » ou « mesuré il y a 25 min » |
+| Alerte de quota | la fenêtre la plus haute au niveau `warning` ou `critical` (une mesure ancienne, absente, à la période finie ou au statut illisible n'alerte pas) : niveau, « Claude · 7 jours : 96 % », données de test ou non. Donnée telle quelle à l'icône (`quota_alert` de `/api/etat`) et à la barre de la page |
 | Notifications | titre (« Autorisation demandée », « Question posée », « Échec », « Terminé »), session, outil, « à l'instant » sous une minute puis « depuis 3 min » (ce qui attend) ou « il y a 5 min » (une fin) ; « +N » ; les acquittées à part |
 | Compteur d'agents | par fournisseur, les sessions qui **travaillent ou attendent une réponse** (`running`, `waiting`) : Claude Desktop garde un processus par session ouverte, même inactive depuis des heures, qu'on ne compte pas (même choix que l'ancien rond, qui comptait les sessions `busy`). Pastille vide à zéro, « 99+ » au-delà de 99 |
 | Sessions, demandes | « Claude · Desktop », « opencode » ; « projet · titre » ; état « Travaille », « Attend une réponse », « Au repos », « En échec » ; « 84 846 tokens » ; durée depuis le début |
 
-Les quotas n'ont pas encore de source (étape 7) : leur modèle (`core.Quota`) et leurs règles existent et sont testés sur des données de test. Le pourcentage de contexte attendra une clé de configuration donnant la fenêtre de chaque modèle.
+Les quotas n'ont pas encore de source (étape 7) : leur modèle (`core.Quota`), tenu par le cœur, et leurs règles existent et sont testés sur des données de test, que `-demo` publie aussi. Le pourcentage de contexte attendra une clé de configuration donnant la fenêtre de chaque modèle.
 
 ### Protocole
 

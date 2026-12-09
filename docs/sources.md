@@ -194,7 +194,7 @@ Le secret n'est donné qu'aux étapes qui en ont besoin (pas à `npm install`). 
 
 ## opencode
 
-Paquet `internal/sources/opencode`, source `opencode` (désactivable : `opencode.enabled`, voir [docs/configuration.md](configuration.md#opencode--source-opencode)). Depuis opencode 2.x, la TUI (`opencode`) et opencode Desktop se branchent sur un même **service local** (`opencode serve --service`, lancé par l'un ou l'autre) : la source suit ce service, donc les deux clients à la fois. Elle ne distingue pas l'un de l'autre (le service ne le dit pas) : libellé « opencode » sans origine. Une session lancée avec `opencode run --standalone` (service privé) n'est pas vue.
+Paquet `internal/sources/opencode`, source `opencode` (désactivable, même en marche depuis l'onglet Réglages : `opencode.enabled`, voir [docs/configuration.md](configuration.md#opencode--source-opencode) ; désactivée, elle reste listée « arrêtée » avec sa raison). Depuis opencode 2.x, la TUI (`opencode`) et opencode Desktop se branchent sur un même **service local** (`opencode serve --service`, lancé par l'un ou l'autre) : la source suit ce service, donc les deux clients à la fois. Elle ne distingue pas l'un de l'autre (le service ne le dit pas) : libellé « opencode » sans origine. Une session lancée avec `opencode run --standalone` (service privé) n'est pas vue.
 
 Essayé le 8 décembre avec opencode 2.4.4 (TUI) et le service 2.4.6 d'opencode Desktop, sur le poste de l'auteur : sessions du jour retrouvées au démarrage avec modèle, fournisseur, branche et contexte ; permission shell vue en ~1 s, refusée avec un message (l'agent recopie le motif, la commande n'est pas lancée) puis autorisée une fois (commande lancée, aucune règle « toujours » enregistrée dans opencode).
 

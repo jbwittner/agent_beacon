@@ -2,9 +2,15 @@ package icon
 
 import (
 	"bytes"
+	"image/color"
 	"image/png"
 	"testing"
 )
+
+func sameRGB(c color.Color, want color.NRGBA) bool {
+	n := color.NRGBAModel.Convert(c).(color.NRGBA)
+	return n.R == want.R && n.G == want.G && n.B == want.B
+}
 
 func TestTemplate(t *testing.T) {
 	img, err := png.Decode(bytes.NewReader(Template()))
@@ -45,5 +51,27 @@ func TestTemplate(t *testing.T) {
 	}
 	if _, _, _, a := img.At(0, 0).RGBA(); a != 0 {
 		t.Error("coin peint")
+	}
+}
+
+func TestColored(t *testing.T) {
+	img, err := png.Decode(bytes.NewReader(Colored(Critical)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	tpl, _ := png.Decode(bytes.NewReader(Template()))
+	for y := range Size {
+		for x := range Size {
+			_, _, _, a := img.At(x, y).RGBA()
+			_, _, _, ta := tpl.At(x, y).RGBA()
+			if a != ta {
+				t.Fatalf("forme différente du gabarit en %d,%d", x, y)
+			}
+			if a == 0xffff {
+				if c := img.At(x, y); c != (Critical) && !sameRGB(c, Critical) {
+					t.Fatalf("pixel plein %v en %d,%d, attendu %v", c, x, y, Critical)
+				}
+			}
+		}
 	}
 }

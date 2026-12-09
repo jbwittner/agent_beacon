@@ -20,6 +20,16 @@ type Snapshot struct {
 	Sources  []Source  `json:"sources"`
 	Sessions []Session `json:"sessions"`
 	Requests []Request `json:"requests"`
+	// QuotaAlert : le quota le plus proche de sa limite, calculé par le
+	// serveur (niveaux des règles d'affichage) ; nil : aucun à l'alerte.
+	QuotaAlert *QuotaAlert `json:"quota_alert"`
+}
+
+// QuotaAlert : alerte de quota donnée par le serveur.
+type QuotaAlert struct {
+	Level string `json:"level"` // « warning » ou « critical »
+	Text  string `json:"text"`  // « Claude · 7 jours : 96 % »
+	Test  bool   `json:"test"`  // données de test
 }
 
 // Source : nom et santé d'une source.

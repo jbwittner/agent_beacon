@@ -3,10 +3,11 @@
 // serveur et poussé en direct par SSE, et le même état en JSON
 // (/api/etat, /api/events) pour les clients locaux comme l'icône de barre
 // des menus. Les routes de lecture sont ouvertes à la boucle locale ; les
-// seules routes qui agissent (POST /hook/claude, les hooks de Claude Code ;
-// POST /api/decision, une décision) exigent le jeton local (paquet access),
-// que seuls les programmes de l'utilisateur peuvent lire. Les actions de la
-// page elle-même arrivent en S14.
+// routes à jeton local (POST /hook/claude, /api/decision, /api/dismiss,
+// /api/pause) exigent le jeton d'acces.json (paquet access), que seuls les
+// programmes de l'utilisateur peuvent lire ; les boutons de la page
+// (/action/…, actions.go, config.go) exigent l'origine de la page et son
+// propre jeton.
 //
 // Sécurité : l'en-tête Host doit nommer la boucle locale et le port de la
 // page (un site tiers qui ferait pointer son nom sur 127.0.0.1 ne peut rien
@@ -37,8 +38,11 @@ import (
 
 	"github.com/jbwittner/agent_beacon/server/internal/access"
 	"github.com/jbwittner/agent_beacon/server/internal/core"
+	"github.com/jbwittner/agent_beacon/server/internal/display"
+	"github.com/jbwittner/agent_beacon/server/internal/logfile"
 	"github.com/jbwittner/agent_beacon/server/internal/protocol"
 	"github.com/jbwittner/agent_beacon/server/internal/ressources"
+	"github.com/jbwittner/agent_beacon/server/internal/usb"
 )
 
 //go:embed page.html static
@@ -92,6 +96,18 @@ type Server struct {
 	// Code, renvoie ce qui a été fait ; nil : pas de bouton.
 	PageToken   string
 	HooksAction func(install bool) (string, error)
+
+	// Journal : dernières lignes du journal (onglet Journal) ; nil : onglet
+	// vide. USB : ports série USB relevés (afficheurs branchés) ; nil : non
+	// montrés.
+	Journal *logfile.Recent
+	USB     *usb.Watcher
+	// Config : réglages modifiables depuis l'onglet Réglages ; nil : onglet
+	// en lecture seule (Info.Settings).
+	Config ConfigEditor
+	// IconStatus : état de l'icône de barre des menus, relu à chaque rendu
+	// (elle peut être lancée ou arrêtée en marche) ; nil : Info.Icon.
+	IconStatus func() string
 
 	kmu   sync.Mutex
 	kicks map[chan struct{}]struct{}
@@ -165,6 +181,8 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /{$}", s.servePage)
 	mux.HandleFunc("GET /statut", s.serveStatus)
 	mux.HandleFunc("GET /afficheurs", s.serveDisplays)
+	mux.HandleFunc("GET /journal", s.serveJournal)
+	mux.HandleFunc("GET /reglages", s.serveConfig)
 	mux.HandleFunc("GET /api/instantane", s.serveSnapshot)
 	mux.HandleFunc("GET /etat", s.serveState)
 	mux.HandleFunc("GET /events", s.serveEvents)
@@ -177,10 +195,12 @@ func (s *Server) Handler() http.Handler {
 	}
 	mux.Handle("POST "+DecisionPath, s.withToken(http.HandlerFunc(s.serveDecision)))
 	mux.Handle("POST "+DismissPath, s.withToken(http.HandlerFunc(s.serveDismiss)))
+	mux.Handle("POST "+PausePath, s.withToken(http.HandlerFunc(s.servePause)))
 	mux.Handle("POST "+ActionDecision, s.withPage(s.actionDecision))
 	mux.Handle("POST "+ActionDismiss, s.withPage(s.actionDismiss))
 	mux.Handle("POST "+ActionPause, s.withPage(s.actionPause))
 	mux.Handle("POST "+ActionHooks, s.withPage(s.actionHooks))
+	mux.Handle("POST "+ActionConfig, s.withPage(s.actionConfig))
 	return s.guard(mux)
 }
 
@@ -189,10 +209,11 @@ const (
 	HookPath     = "/hook/claude" // hooks de Claude Code, relayés par beacon-hook
 	DecisionPath = "/api/decision"
 	DismissPath  = "/api/dismiss" // acquitter une notification
+	PausePath    = "/api/pause"   // mettre en pause ou reprendre (icône de barre des menus, agent-beacon pause)
 )
 
 // actions : les routes qui acceptent POST, derrière le jeton.
-var actions = map[string]bool{HookPath: true, DecisionPath: true, DismissPath: true}
+var actions = map[string]bool{HookPath: true, DecisionPath: true, DismissPath: true, PausePath: true}
 
 // withToken : jeton local exigé, pas d'en-tête Origin (un navigateur en
 // met un à toute requête POST), corps JSON.
@@ -266,6 +287,30 @@ func (s *Server) serveDismiss(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]bool{"ok": true})
 }
 
+// servePause : POST /api/pause {"paused": true|false, "from": "icône"} ;
+// réponse {"ok":true,"paused":…}. En pause, aucune décision n'est
+// acceptée ; la surveillance continue.
+func (s *Server) servePause(w http.ResponseWriter, r *http.Request) {
+	var p struct {
+		Paused *bool  `json:"paused"`
+		From   string `json:"from"`
+	}
+	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 4<<10)).Decode(&p); err != nil || p.Paused == nil {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": `pause illisible : {"paused": true} ou false attendu`})
+		return
+	}
+	if p.From == "" {
+		p.From = "commande"
+	}
+	s.Core.SetPaused(*p.Paused)
+	if *p.Paused {
+		s.logf("pause demandée par %s", p.From)
+	} else {
+		s.logf("fin de pause demandée par %s", p.From)
+	}
+	writeJSON(w, http.StatusOK, map[string]bool{"ok": true, "paused": *p.Paused})
+}
+
 func writeJSON(w http.ResponseWriter, code int, v any) {
 	data, _ := json.Marshal(v)
 	w.Header().Set("Content-Type", "application/json")
@@ -303,12 +348,14 @@ func (s *Server) guard(next http.Handler) http.Handler {
 const (
 	tabActivity = "encours"    // demandes et sessions (/)
 	tabStatus   = "statut"     // serveur et sources (/statut)
-	tabDisplays = "afficheurs" // instantané du protocole par écran (/afficheurs)
+	tabDisplays = "afficheurs" // afficheurs branchés et instantané du protocole par écran (/afficheurs)
+	tabJournal  = "journal"    // dernières lignes du journal (/journal)
+	tabConfig   = "reglages"   // configuration modifiable (/reglages), sans flux : le formulaire ne bouge pas
 	navEvent    = "onglets"    // barre des onglets avec leurs compteurs, et la pause
 )
 
 // htmlEvents : les morceaux poussés à chaque rendu, dans l'ordre.
-var htmlEvents = []string{navEvent, "notifications", "demandes", tabActivity, tabStatus, tabDisplays}
+var htmlEvents = []string{navEvent, "notifications", "quotas", "demandes", tabActivity, tabStatus, tabDisplays, tabJournal}
 
 func (s *Server) servePage(w http.ResponseWriter, r *http.Request) {
 	s.render(w, "page.html", tabActivity)
@@ -320,6 +367,14 @@ func (s *Server) serveStatus(w http.ResponseWriter, r *http.Request) {
 
 func (s *Server) serveDisplays(w http.ResponseWriter, r *http.Request) {
 	s.render(w, "page.html", tabDisplays)
+}
+
+func (s *Server) serveJournal(w http.ResponseWriter, r *http.Request) {
+	s.render(w, "page.html", tabJournal)
+}
+
+func (s *Server) serveConfig(w http.ResponseWriter, r *http.Request) {
+	s.render(w, "page.html", tabConfig)
 }
 
 // serveSnapshot : GET /api/instantane?modele=round-s3, l'instantané du
@@ -351,6 +406,9 @@ func (s *Server) render(w http.ResponseWriter, name, tab string) {
 	v.Tab = tab
 	if tab != "" {
 		v.Token = s.PageToken // page complète seulement
+		if tab == tabConfig {
+			v.Config = s.configView()
+		}
 	}
 	if err := page.ExecuteTemplate(&buf, name, v); err != nil {
 		s.logf("page de suivi : rendu : %v", err)
@@ -422,6 +480,12 @@ func (s *Server) stream(w http.ResponseWriter, r *http.Request, periodic bool, r
 	defer cancel()
 	kicks, unkick := s.kicked()
 	defer unkick()
+	var journal <-chan struct{} // flux HTML seulement : l'onglet Journal
+	if periodic && s.Journal != nil {
+		ch, cancel := s.Journal.Subscribe()
+		defer cancel()
+		journal = ch
+	}
 
 	last := map[string]string{}
 	send := func() (bool, error) {
@@ -459,6 +523,8 @@ func (s *Server) stream(w http.ResponseWriter, r *http.Request, periodic bool, r
 		case <-changes:
 			wrote, err = send()
 		case <-kicks:
+			wrote, err = send()
+		case <-journal:
 			wrote, err = send()
 		case <-tick.C:
 			quiet += refreshEvery
@@ -503,10 +569,17 @@ func writeEvent(w io.Writer, name, data string) error {
 type apiState struct {
 	core.Snapshot
 	Resources []ressources.Stat `json:"resources,omitempty"`
+	// QuotaAlert : le quota le plus proche de sa limite, si l'un passe le
+	// seuil d'alerte (règles d'affichage) ; absent sinon. L'icône se colore
+	// d'après lui, sans recalculer les seuils.
+	QuotaAlert *display.Alert `json:"quota_alert,omitempty"`
 }
 
 func (s *Server) apiState(snap core.Snapshot) apiState {
 	st := apiState{Snapshot: snap}
+	if a, ok := display.QuotaAlert(snap.Quotas, s.now()); ok {
+		st.QuotaAlert = &a
+	}
 	if s.Usage != nil {
 		st.Resources = s.Usage.Stats()
 	}

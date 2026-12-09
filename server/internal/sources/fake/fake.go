@@ -57,6 +57,9 @@ func (s *Source) Run(ctx context.Context, sink core.Sink) error {
 	s.mu.Unlock()
 	select {
 	case <-ctx.Done():
+		s.mu.Lock()
+		s.stop, s.started = nil, make(chan struct{}) // relancée après une désactivation
+		s.mu.Unlock()
 		return nil
 	case err := <-stop:
 		return err

@@ -765,3 +765,90 @@ func TestDecideAbandonedWithContext(t *testing.T) {
 	}
 	noAllow(t, r.src)
 }
+
+func TestSetEnabledStopsAndRestarts(t *testing.T) {
+	r := start(t, canReply)
+	r.open(t, core.Permission)
+	if err := r.core.SetEnabled("essai", false, "désactivée (essai.enabled = false)"); err != nil {
+		t.Fatal(err)
+	}
+	eventually(t, "source arrêtée avec sa raison", func() bool {
+		s := r.core.Snapshot()
+		h := s.Sources[0].Health
+		return h.State == core.Stopped && h.Reason == "désactivée (essai.enabled = false)" && len(s.Requests) == 0 && len(s.Sessions) == 0
+	})
+	noAllow(t, r.src)
+	runs := r.src.Runs()
+	time.Sleep(50 * time.Millisecond) // délai de relance : 10 ms
+	if r.src.Runs() != runs {
+		t.Fatal("source désactivée relancée")
+	}
+	if err := r.core.SetEnabled("essai", true, ""); err != nil {
+		t.Fatal(err)
+	}
+	if !r.src.WaitStarted(2 * time.Second) {
+		t.Fatal("source réactivée jamais relancée")
+	}
+	if err := r.core.SetEnabled("inconnue", false, "x"); err == nil {
+		t.Fatal("source inconnue acceptée")
+	}
+}
+
+func TestDisabledBeforeRun(t *testing.T) {
+	c := core.New(core.Options{RestartDelay: 10 * time.Millisecond})
+	src := fake.New("essai", canReply)
+	if err := c.Add(src); err != nil {
+		t.Fatal(err)
+	}
+	c.SetEnabled("essai", false, "désactivée")
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan struct{})
+	go func() { c.Run(ctx); close(done) }()
+	defer func() { cancel(); <-done }()
+	if src.WaitStarted(50 * time.Millisecond) {
+		t.Fatal("source désactivée lancée")
+	}
+	if h := c.Snapshot().Sources[0].Health; h.State != core.Stopped || h.Reason != "désactivée" {
+		t.Fatalf("santé : %+v", h)
+	}
+	c.SetEnabled("essai", true, "")
+	if !src.WaitStarted(2 * time.Second) {
+		t.Fatal("source jamais lancée après activation")
+	}
+}
+
+func TestSetTimeoutAppliesToNewRequests(t *testing.T) {
+	r := start(t, canReply)
+	r.open(t, core.Permission)
+	r.core.SetTimeout(time.Minute)
+	if err := r.src.Sink().Request(core.Request{ID: "r2", SessionID: "s1", Kind: core.Permission, Text: "ls"}); err != nil {
+		t.Fatal(err)
+	}
+	reqs := r.core.Snapshot().Requests
+	if !reqs[0].Deadline.Equal(t0.Add(5*time.Minute)) || !reqs[1].Deadline.Equal(t0.Add(time.Minute)) {
+		t.Fatalf("délais : %v, %v", reqs[0].Deadline, reqs[1].Deadline)
+	}
+}
+
+func TestQuotasSorted(t *testing.T) {
+	c := core.New(core.Options{})
+	for _, p := range []string{"zed", "copilot", "claude", "autre"} {
+		if err := c.SetQuota(core.Quota{Provider: p, Status: core.QuotaOK}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := c.SetQuota(core.Quota{}); err == nil {
+		t.Fatal("quota sans fournisseur accepté")
+	}
+	var got []string
+	for _, q := range c.Snapshot().Quotas {
+		got = append(got, q.Provider)
+	}
+	if strings.Join(got, ",") != "claude,copilot,autre,zed" {
+		t.Fatalf("ordre : %v", got)
+	}
+	c.ClearQuota("zed")
+	if n := len(c.Snapshot().Quotas); n != 3 {
+		t.Fatalf("%d quotas après ClearQuota", n)
+	}
+}
