@@ -2,14 +2,14 @@
 
 L'écran de bureau d'Agent Beacon : plusieurs sessions à la fois, les demandes avec **Autoriser** / **Refuser**, les quotas des deux fournisseurs ensemble. Son code vit dans [`displays/crowpanel-p4/`](../../displays/crowpanel-p4/) ; ce qu'il partage avec l'écran rond (protocole, liaison, comptes à rebours) est dans [`displays/common/`](commun.md).
 
-État : **simulateur prêt, mise en page à venir** (S21–S22). La page montrée aujourd'hui est provisoire (état de la liaison, liste brute des sessions). Le passage sur la carte (pilotes de l'[essai](../essais/crowpanel-p4.md), tactile, son, démarrage) vient en S23, avec le matériel, la compilation et le flashage dans ce document.
+État : **onglets, page Tout et pages d'outil faits au simulateur** (S21, [conception](../superpowers/specs/2026-12-10-crowpanel-mise-en-page-design.md)) ; le détail d'une carte avec Autoriser / Refuser, le compte à rebours, l'alerte, la pause, les notifications à acquitter, les réactions des mascottes et l'économiseur viennent en S22. Le passage sur la carte (pilotes de l'[essai](../essais/crowpanel-p4.md), tactile, son, démarrage) vient en S23, avec le matériel, la compilation et le flashage dans ce document.
 
 ## Organisation
 
 | Chemin | Rôle |
 | --- | --- |
 | `lv_conf.h` | réglages de LVGL 9.5, communs à la carte et au simulateur (RGB565 comme la dalle) ; ceux du poste (mémoire, SDL, PNG) sous `BEACON_SIM` |
-| `ui/` | la mise en page (`screen.h`, `screen.cpp`) : LVGL et la liaison de `displays/common` seulement, ni pilote, ni SDL, ni port — le même code sur la carte et dans le simulateur |
+| `ui/` | la mise en page : `screen.*` (onglets, pages, glissement, retour à l'accueil, plein écran), `page_all.*` (page Tout), `page_tool.*` (page d'un outil), `widgets.*` (conteneurs, étiquettes sur une ligne, recherches dans l'instantané) ; LVGL et la liaison de `displays/common` seulement, ni pilote, ni SDL, ni port — le même code sur la carte et dans le simulateur |
 | `ui/fonts/` | polices Montserrat Medium avec les accents (ASCII, Latin-1, ’ – — … • →) et les symboles `LV_SYMBOL_*` de LVGL, générées : une taille par ligne de `tailles` |
 | `sim/main.cpp` | le simulateur : fenêtre SDL2 ou captures sans fenêtre |
 
@@ -47,3 +47,24 @@ flowchart LR
 - La version du dépôt (`git describe`) est le firmware annoncé dans le `hello`.
 
 **Polices.** `./dev.sh fonts crowpanel-p4` régénère `ui/fonts/beacon_font_<taille>.c` pour chaque taille de `ui/fonts/tailles`, par `lv_font_conv` 1.5.3 (`npx`, Node.js) depuis la Montserrat Medium et les symboles FontAwesome livrés avec LVGL. Les `.c` sont commités : compiler n'a besoin ni de Node ni du réseau (hors LVGL). Après avoir ajouté une taille, la déclarer dans `ui/fonts/fonts.h`. Les emoji des titres (« 🍔 ») n'y sont pas : un carré à leur place.
+
+## Mise en page
+
+Trois sortes de pages, choisies par des **onglets** en haut : **Tout** (l'accueil) puis un onglet par outil de la rubrique `tools` du [protocole](../../protocol/README.md) (Claude Code, opencode ; un outil désactivé n'en a pas, un outil futur en aura un sans changer le firmware). Chaque onglet montre ses agents qui travaillent (`• 2`, vert) et ceux qui attendent (cloche, orange) ; celui de Tout additionne ceux qui attendent. On change de page en touchant un onglet ou en glissant horizontalement ; l'écran revient sur **Tout** après une minute sans être touché (`displays/common/pager.*`). Les onglets ont une place fixe (220 × 52 px, à x = 18 + i × 230) : les scénarios de captures les touchent par `@touch`.
+
+| Page Tout | Page d'un outil |
+| --- | --- |
+| ![Page Tout](crowpanel-p4/tout.png) | ![Page Claude Code](crowpanel-p4/claude-code.png) |
+
+- **Tout** : en haut les quotas de chaque fournisseur, sa mascotte puis chaque fenêtre « légende pourcentage », le pourcentage dans la couleur de son niveau (vert, orange à partir de 80 %, rouge à partir de 95 %, calculés par le serveur) ; à gauche **tous les agents** dans l'ordre du serveur (qui attend d'abord, cadre orange), pastille de la couleur du fournisseur (Claude orange, Copilot magenta, un autre gris), titre, « origine · projet · modèle · via … », état ou durée à droite, au plus six puis « +N » ; à droite les **notifications**, bord coloré selon la sorte (permission orange, question bleue, terminé vert, échec rouge), au plus quatre puis « +N ».
+- **Page d'un outil** : en tête la mascotte du premier fournisseur de l'outil en grand et les **barres** de ses fenêtres (légende, pourcentage, compteur, reset) ; un fournisseur sans quota mesuré est nommé (« OpenAI : pas de quota suivi ») ; dessous les **cartes** des sessions de l'outil, trois colonnes, au plus six puis « +N » : état, titre, projet · branche, origine · modèle · contexte · via, durée ; qui attend en orange, les sessions au repos estompées.
+- **Mascottes** (`displays/common/ui/mascot.*`) : celles de l'ancien rond, au pixel près. Elles bougent quand un agent de leur fournisseur travaille, restent immobiles sinon, passent en gris quand la mesure du quota est périmée ou absente ; Claude s'arrête et fait clignoter un « ! » quand un de ses agents attend (visible ci-dessus), Copilot plisse les yeux en rouge quand une fenêtre est critique. Un fournisseur sans mascotte est une pastille grise.
+- **Plein écran** : « Déconnecté » (30 s sans message du serveur) et le refus du serveur, par-dessus tout.
+
+| Pages pleines | Outil avec un autre fournisseur | Déconnecté |
+| --- | --- | --- |
+| ![Claude Code, 8 sessions](crowpanel-p4/claude-code-plein.png) | ![opencode par OpenAI](crowpanel-p4/opencode-openai.png) | ![Déconnecté](crowpanel-p4/deconnecte.png) |
+
+Ces captures sont produites par `./dev.sh captures crowpanel-p4 -o docs/afficheurs/crowpanel-p4 displays/scenarios/crowpanel.txt` (exemple du protocole, puis pages pleines, retour à Tout après une minute). Les textes trop longs sont coupés par « … » sur une ligne ; les emoji des titres (« 🍔 ») s'affichent en carré, faute de glyphe.
+
+**Fiche de l'écran.** La rubrique `tools` est cochée d'office à la création d'une fiche ; une fiche créée avant (simulateur lancé avant cette version) ne la reçoit pas tant qu'on ne coche pas « Outils (onglets) » dans l'onglet Afficheurs de la page de suivi : l'écran n'a alors que l'onglet Tout.

@@ -95,7 +95,7 @@ Options : `-id` (défaut `sim-console`, clé de la fiche), `-modele` (`console`)
 
 ## Scénarios
 
-Un scénario joue le serveur devant un écran (simulateur ou carte), pour voir chaque état sans attendre que de vraies sessions le produisent, et préparer les captures de la doc. Les fichiers sont dans [`displays/scenarios/`](../../displays/scenarios/) : `visite.txt` (tous les états : rien de mesuré, vue du rond, tout, pause, message, son), `refus.txt` (poignée de main refusée).
+Un scénario joue le serveur devant un écran (simulateur ou carte), pour voir chaque état sans attendre que de vraies sessions le produisent, et préparer les captures de la doc. Les fichiers sont dans [`displays/scenarios/`](../../displays/scenarios/) : `visite.txt` (tous les états : rien de mesuré, vue du rond, tout, pause, message, son), `refus.txt` (poignée de main refusée), `crowpanel.txt` (onglets et pages du CrowPanel, avec `@touch`).
 
 ```bash
 ./dev.sh sim                                         # dans un terminal

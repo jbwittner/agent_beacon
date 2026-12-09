@@ -52,10 +52,10 @@ Une session = quelques heures de travail (Claude code, l'auteur relit et teste),
 | S18 | 3 | Marge : finitions de l'interface selon les retours | l'auteur valide l'aspect de la page |
 | S19 | 4 | Liaison côté serveur : USB (VID/PID de la config, ports exclus, rien écrit avant un `hello` reconnu), `hello`, instantanés, `decision` / `dismiss`, libérer le port, version de firmware | tests `net.Pipe` / pty : poignée de main, débranchement, carte figée, libération, port exclu jamais ouvert |
 | S20 | 4 | `displays/common/` (C++ testé sur Mac) et outils de dev (scénario, simulateur derrière un pty) | le simulateur branché par pty reçoit les instantanés et renvoie décisions et acquittements |
-| S21 | 5 | CrowPanel : simulateur 1024×600, cartes de session | captures des cartes validées |
-| S22 | 5 | CrowPanel : demandes avec Autoriser / Refuser, quotas (données de test), notifications | captures de chaque état ; décision renvoyée au serveur dans le simulateur |
+| S21 | 5 | CrowPanel : simulateur 1024×600 ; onglets Tout / un par outil, page Tout, pages d'outil avec cartes, mascottes animées ; rubrique `tools` et activité des agents côté serveur | captures des cartes validées |
+| S22 | 5 | CrowPanel : détail d'une carte avec Autoriser / Refuser, compte à rebours, alerte pulsée, bandeau de pause, notifications et Acquitter, réactions des mascottes, économiseur ; contexte en % et historique 24 h côté serveur | captures de chaque état ; décision renvoyée au serveur dans le simulateur |
 | S23 | 5 | CrowPanel : sur la carte (pilotes de l'essai S3, tactile, son, démarrage, « Déconnecté ») | sur la carte, on autorise une vraie commande d'agent ; `docs/afficheurs/crowpanel-p4.md` |
-| S24 | 6 | Rond : simulateur 480×480, quotas, glissement, points de page, badge | captures comparées aux actuelles |
+| S24 | 6 | Rond refondu ([conception](docs/superpowers/specs/2026-12-10-crowpanel-mise-en-page-design.md#et-lécran-rond)) : simulateur 480×480, anneaux colorés par niveau, glissement, points de page, page Agents, mascottes | captures comparées aux actuelles |
 | S25 | 6 | Rond : notifications en file, appui = suivante, sons, démarrage, message, « Déconnecté » | scénarios rejoués à l'identique de l'ancien rond |
 | S26 | 6 | Rond : sur la carte (pilotes de l'essai S4) | le rond fait tout ce que faisait `v1.4.0` (quotas en données de test jusqu'à S27) ; `docs/afficheurs/round-s3.md` |
 | S27 | 7 | Quotas branchés (repris de `v1.4.0`), historique, graphes SVG dans l'interface | tests repris au vert ; aucune requête quota tant que c'est désactivé |
@@ -133,7 +133,7 @@ Code jetable ; chaque essai laisse une note de constats dans `docs/essais/`.
 ## 5 · CrowPanel 10.1"
 
 - [x] Simulateur SDL de la mise en page 1024×600 et scénarios de captures. Fait en S21 : `./dev.sh sim crowpanel-p4` (fenêtre SDL2 reliée au serveur par un pty, comme le simulateur console) et `./dev.sh captures crowpanel-p4` (scénario rejoué sans fenêtre sur une horloge virtuelle, un PNG par `@shot`) ; même mise en page que la carte (`displays/crowpanel-p4/ui/`, LVGL et `displays/common` seulement) ; LVGL 9.5.0 téléchargé une fois et vérifié (sha256) par `dev.sh`, compilé par `make` sans cmake ; polices avec accents générées (`./dev.sh fonts`) ; page provisoire en attendant la mise en page ([doc](docs/afficheurs/crowpanel-p4.md)).
-- [ ] Cartes de session simultanées (projet, titre, origine, état, modèle, contexte) (F32).
+- [x] Cartes de session simultanées (projet, titre, origine, état, modèle, contexte) (F32). Fait en S21 ([conception](docs/superpowers/specs/2026-12-10-crowpanel-mise-en-page-design.md)) : onglets Tout / un par outil (rubrique `tools` calculée par le serveur), page Tout (quotas en %, tous les agents, notifications), pages d'outil (quotas en barres, cartes de session, « +N »), retour à Tout après une minute sans toucher, mascottes de Claude et Copilot reprises de v1.4.0 et animées selon l'activité des agents (`agents[].activity`) ; captures `displays/scenarios/crowpanel.txt` dans [la doc](docs/afficheurs/crowpanel-p4.md#mise-en-page).
 - [ ] Demandes en attente avec boutons Autoriser / Refuser bien séparés (F33).
 - [ ] Quotas des deux fournisseurs ensemble (données de test jusqu'à l'étape 7) (F34).
 - [ ] Notifications terminé / échec, son, écran de démarrage, « Déconnecté » (F35).
