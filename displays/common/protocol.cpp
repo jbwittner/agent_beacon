@@ -158,6 +158,18 @@ void read_agent(const Value& v, Agent& a, bool& ok) {
   f.text("name", a.name);
   f.integer("count", a.count);
   f.text("badge", a.badge);
+  f.integer("running", a.running);
+  f.integer("waiting", a.waiting);
+  f.text("activity", a.activity);
+}
+
+void read_tool(const Value& v, Tool& t, bool& ok) {
+  Fields f(v, ok);
+  f.required_text("tool", t.tool);
+  f.text("name", t.name);
+  f.texts("providers", t.providers);
+  f.integer("running", t.running);
+  f.integer("waiting", t.waiting);
 }
 
 void read_session(const Value& v, Session& s, bool& ok) {
@@ -177,6 +189,7 @@ void read_session(const Value& v, Session& s, bool& ok) {
   f.text("context", s.context);
   f.text("duration", s.duration);
   f.integer("duration_s", s.duration_s);
+  f.text("via", s.via);
 }
 
 void read_request(const Value& v, Request& r, bool& ok) {
@@ -224,6 +237,7 @@ bool read_snapshot(const Value& v, Snapshot& s) {
   f.text("sound", s.sound);
   f.list("quotas", s.quotas, read_quota);
   f.list("agents", s.agents, read_agent);
+  f.list("tools", s.tools, read_tool);
   f.list("sessions", s.sessions, read_session);
   f.integer("sessions_more", s.sessions_more);
   f.list("requests", s.requests, read_request);

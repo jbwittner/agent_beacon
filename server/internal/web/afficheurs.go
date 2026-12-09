@@ -68,6 +68,7 @@ type DisplayStore interface {
 var sectionLabels = map[protocol.Section]string{
 	protocol.SectionQuotas:         "Quotas",
 	protocol.SectionAgents:         "Agents",
+	protocol.SectionTools:          "Outils (onglets)",
 	protocol.SectionNotifications:  "Notifications",
 	protocol.SectionRequests:       "Demandes",
 	protocol.SectionSessions:       "Sessions",

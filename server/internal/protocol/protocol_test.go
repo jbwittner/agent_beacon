@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"reflect"
 	"slices"
 	"strings"
 	"testing"
@@ -342,7 +343,7 @@ func TestOffered(t *testing.T) {
 			t.Errorf("Offered(%v) = %v, attendu %v", c.in, got, c.want)
 		}
 	}
-	if Catalog[len(Catalog)-1] != SectionSessionDetails || len(Catalog) != 6 {
+	if Catalog[len(Catalog)-1] != SectionSessionDetails || len(Catalog) != 7 {
 		t.Errorf("catalogue : %v", Catalog)
 	}
 }
@@ -812,5 +813,34 @@ func TestValidID(t *testing.T) {
 		if got := ValidID(id); got != want {
 			t.Errorf("ValidID(%q) = %v", id, got)
 		}
+	}
+}
+
+// La rubrique tools donne les onglets du CrowPanel ; décochée, la liste est
+// vide (jamais absente). Les agents séparent qui travaille et qui attend.
+func TestToolsRubrique(t *testing.T) {
+	in := fixture()
+	all := Preview(in, AllSettings())
+	want := []Tool{
+		{Tool: "claude-code", Name: "Claude Code", Providers: []string{"claude"}, Running: 1, Waiting: 1},
+		{Tool: "opencode", Name: "opencode", Providers: []string{"copilot"}, Running: 1},
+	}
+	if !reflect.DeepEqual(all.Tools, want) {
+		t.Fatalf("tools : %+v\nattendu %+v", all.Tools, want)
+	}
+	s := AllSettings()
+	delete(s.Sections, SectionTools)
+	if got := Preview(in, s).Tools; got == nil || len(got) != 0 {
+		t.Errorf("rubrique décochée : %+v, attendu []", got)
+	}
+	activity := map[string]string{}
+	for _, a := range all.Agents {
+		if a.Count != a.Running+a.Waiting {
+			t.Errorf("%s : count %d ≠ %d + %d", a.Provider, a.Count, a.Running, a.Waiting)
+		}
+		activity[a.Provider] = a.Activity
+	}
+	if activity["claude"] != "waiting" || activity["copilot"] != "running" {
+		t.Errorf("activités : %v", activity)
 	}
 }

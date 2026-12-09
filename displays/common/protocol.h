@@ -73,11 +73,20 @@ struct Quota {
 
 struct Agent {
   std::string provider, name, badge;
-  int64_t count = 0;
+  int64_t count = 0;              // running + waiting
+  int64_t running = 0, waiting = 0;
+  std::string activity;           // waiting, running, idle ; vide : serveur plus ancien
+};
+
+// Tool : un outil suivi (rubrique tools), un onglet du CrowPanel.
+struct Tool {
+  std::string tool, name;
+  std::vector<std::string> providers;  // fournisseurs dont sa page montre les quotas
+  int64_t running = 0, waiting = 0;
 };
 
 struct Session {
-  std::string id, tool, label, provider, project, title, name, model, branch, state, state_label, context, duration;
+  std::string id, tool, label, provider, project, title, name, model, branch, state, state_label, context, duration, via;
   bool autonomous = false;
   int64_t duration_s = -1;
 };
@@ -104,6 +113,7 @@ struct Snapshot {
   bool paused = false;
   std::vector<Quota> quotas;
   std::vector<Agent> agents;
+  std::vector<Tool> tools;
   std::vector<Session> sessions;
   std::vector<Request> requests;
   std::vector<Notification> notifications;

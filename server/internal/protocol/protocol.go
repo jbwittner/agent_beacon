@@ -78,6 +78,7 @@ type Section string
 const (
 	SectionQuotas        Section = "quotas"        // quotas
 	SectionAgents        Section = "agents"        // agents (pastilles)
+	SectionTools         Section = "tools"         // outils suivis (onglets du CrowPanel)
 	SectionNotifications Section = "notifications" // notifications, notifications_more, more, sound
 	SectionRequests      Section = "requests"      // requests, requests_more
 	SectionSessions      Section = "sessions"      // sessions, sessions_more, sans détails
@@ -89,7 +90,7 @@ const (
 )
 
 // Catalog : toutes les rubriques, dans l'ordre de la page.
-var Catalog = []Section{SectionQuotas, SectionAgents, SectionNotifications, SectionRequests, SectionSessions, SectionSessionDetails}
+var Catalog = []Section{SectionQuotas, SectionAgents, SectionTools, SectionNotifications, SectionRequests, SectionSessions, SectionSessionDetails}
 
 // Modèles d'afficheurs connus (des exemples ; tout autre nom est accepté).
 const (

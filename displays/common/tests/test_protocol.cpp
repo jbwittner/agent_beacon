@@ -55,16 +55,17 @@ void same_json(const std::string& encoded, const std::string& example_name) {
 // un autre veut dire que le serveur envoie un champ que les écrans ignorent
 // encore (à ajouter ici et dans protocol.cpp).
 const std::set<std::string> kSnapshotKeys = {"type", "seq", "server", "paused", "message", "sound", "quotas", "agents",
-                                             "sessions", "sessions_more", "requests", "requests_more", "notifications",
+                                             "tools", "sessions", "sessions_more", "requests", "requests_more", "notifications",
                                              "notifications_more", "more"};
 const std::set<std::string> kQuotaKeys = {"provider", "name", "title", "detail", "windows", "refresh", "age_s",
                                           "next_in_s", "stale", "test"};
 const std::set<std::string> kWindowKeys = {"name", "caption", "level", "percent", "arc", "value", "reset",
                                            "reset_in_s", "count"};
-const std::set<std::string> kAgentKeys = {"provider", "name", "count", "badge"};
+const std::set<std::string> kAgentKeys = {"provider", "name", "count", "badge", "running", "waiting", "activity"};
+const std::set<std::string> kToolKeys = {"tool", "name", "providers", "running", "waiting"};
 const std::set<std::string> kSessionKeys = {"id", "tool", "label", "provider", "project", "title", "name", "model",
                                             "branch", "state", "state_label", "autonomous", "context", "duration",
-                                            "duration_s"};
+                                            "duration_s", "via"};
 const std::set<std::string> kRequestKeys = {"id", "session_id", "kind", "title", "session", "project", "label", "text",
                                             "description", "answers", "since_text", "since_s", "remaining_s"};
 const std::set<std::string> kNotificationKeys = {"id", "seq", "kind", "title", "session", "project", "label", "tool",
@@ -85,6 +86,7 @@ void all_known(const std::string& name) {
     for (const auto& w : q.find("windows")->items) known_keys(w, kWindowKeys, name + " windows");
   }
   for (const auto& a : v.find("agents")->items) known_keys(a, kAgentKeys, name + " agents");
+  for (const auto& t : v.find("tools")->items) known_keys(t, kToolKeys, name + " tools");
   for (const auto& s : v.find("sessions")->items) known_keys(s, kSessionKeys, name + " sessions");
   for (const auto& r : v.find("requests")->items) known_keys(r, kRequestKeys, name + " requests");
   for (const auto& n : v.find("notifications")->items) known_keys(n, kNotificationKeys, name + " notifications");
@@ -174,7 +176,7 @@ TEST(protocole_messages_de_l_afficheur_valent_les_exemples) {
   Hello round{"rond-3c84a1f0", "round-s3", "2.0.0", false, true, {"quotas", "agents", "notifications"}, 16384};
   same_json(encode_hello(round), "hello-round-s3.json");
   Hello crow{"crowpanel-9f2e04b7", "crowpanel-p4", "1.0.0", true, true,
-             {"quotas", "agents", "notifications", "requests", "sessions"}, 32768};
+             {"quotas", "agents", "tools", "notifications", "requests", "sessions"}, 32768};
   same_json(encode_hello(crow), "hello-crowpanel-p4.json");
   same_json(encode_decision("claude-code/toolu_01ABCD", kAllowOnce), "decision-allow.json");
   same_json(encode_decision("claude-code/toolu_01ABCD", kDeny), "decision-deny.json");
@@ -245,4 +247,30 @@ TEST(protocole_identifiant_et_taille) {
   CHECK_EQ(effective_max_bytes(h), kMaxMaxBytes);
   h.max_bytes = 32768;
   CHECK_EQ(effective_max_bytes(h), size_t(32768));
+}
+
+TEST(protocole_tools_et_activite) {
+  Snapshot s = snapshot_of("snapshot-crowpanel-p4.json");
+  CHECK_EQ(s.tools.size(), size_t(2));
+  CHECK_EQ(s.tools[0].tool, std::string("claude-code"));
+  CHECK_EQ(s.tools[0].name, std::string("Claude Code"));
+  CHECK_EQ(s.tools[0].providers.size(), size_t(1));
+  CHECK_EQ(s.tools[0].providers[0], std::string("claude"));
+  CHECK_EQ(s.tools[0].running, int64_t(1));
+  CHECK_EQ(s.tools[0].waiting, int64_t(1));
+  CHECK_EQ(s.tools[1].tool, std::string("opencode"));
+  CHECK_EQ(s.agents[0].activity, std::string("waiting"));
+  CHECK_EQ(s.agents[1].activity, std::string("running"));
+  for (const auto& a : s.agents) CHECK_EQ(a.count, a.running + a.waiting);
+  CHECK_EQ(s.sessions[1].via, std::string(""));
+}
+
+// Un serveur d'avant la rubrique tools (ou une fiche qui la décoche) : rien
+// de neuf, des valeurs par défaut.
+TEST(protocole_sans_tools_vide) {
+  ServerMessage m = decode(R"({"type":"snapshot","seq":1,"agents":[{"provider":"claude","name":"Claude","count":1,"badge":"1"}]})");
+  CHECK(m.type == MessageType::Snapshot);
+  CHECK(m.snapshot.tools.empty());
+  CHECK_EQ(m.snapshot.agents[0].activity, std::string(""));
+  CHECK_EQ(m.snapshot.agents[0].running, int64_t(0));
 }

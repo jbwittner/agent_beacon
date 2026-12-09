@@ -71,15 +71,22 @@
       "provider": "claude",
       "name": "Claude",
       "count": 2,
-      "badge": "2"
+      "badge": "2",
+      "running": 1,
+      "waiting": 1,
+      "activity": "waiting"
     },
     {
       "provider": "copilot",
       "name": "Copilot",
       "count": 1,
-      "badge": "1"
+      "badge": "1",
+      "running": 1,
+      "waiting": 0,
+      "activity": "running"
     }
   ],
+  "tools": [],
   "sessions": [],
   "sessions_more": 0,
   "requests": [],

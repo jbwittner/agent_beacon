@@ -22,7 +22,7 @@
 //   -modele NOM       modèle annoncé (défaut : console)
 //   -max-octets N     taille maximale d'un instantané (défaut : 16384)
 //   -rubriques LISTE  rubriques annoncées, séparées par des virgules
-//                     (défaut : quotas,agents,notifications,requests,sessions)
+//                     (défaut : quotas,agents,tools,notifications,requests,sessions)
 //   -sans-reponse     pas de boutons Autoriser / Refuser (can_reply faux)
 //   -sans-son         pas de son (sounds faux)
 //   -dossier DOSSIER  dossier des simulateurs (défaut : celui du serveur,
@@ -106,6 +106,16 @@ std::string render(const Link& link, uint64_t now, bool times) {
     for (const auto& a : s.agents) o += " " + a.name + " " + (a.badge.empty() ? "0" : a.badge);
     o += "\n";
   }
+  if (!s.tools.empty()) {
+    o += "   outils :";
+    for (size_t i = 0; i < s.tools.size(); ++i) {
+      const auto& t = s.tools[i];
+      o += (i ? " · " : " ") + t.name;
+      if (t.running) o += " ●" + std::to_string(t.running);
+      if (t.waiting) o += " ⧗" + std::to_string(t.waiting);
+    }
+    o += "\n";
+  }
   if (!s.sessions.empty() || s.sessions_more) {
     o += "   sessions (" + std::to_string(s.sessions.size()) +
          (s.sessions_more ? ", +" + std::to_string(s.sessions_more) + " retirées" : "") + ") :\n";
@@ -175,7 +185,7 @@ void help() {
 
 struct Options {
   beacon::Hello hello{"sim-console", "console", BEACON_VERSION, true, true,
-                      {"quotas", "agents", "notifications", "requests", "sessions"}, 16384};
+                      {"quotas", "agents", "tools", "notifications", "requests", "sessions"}, 16384};
   std::string dir = beacon::host::default_sim_dir();
   bool verbose = false;
 };

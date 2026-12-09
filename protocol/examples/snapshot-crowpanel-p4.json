@@ -71,13 +71,39 @@
       "provider": "claude",
       "name": "Claude",
       "count": 2,
-      "badge": "2"
+      "badge": "2",
+      "running": 1,
+      "waiting": 1,
+      "activity": "waiting"
     },
     {
       "provider": "copilot",
       "name": "Copilot",
       "count": 1,
-      "badge": "1"
+      "badge": "1",
+      "running": 1,
+      "waiting": 0,
+      "activity": "running"
+    }
+  ],
+  "tools": [
+    {
+      "tool": "claude-code",
+      "name": "Claude Code",
+      "providers": [
+        "claude"
+      ],
+      "running": 1,
+      "waiting": 1
+    },
+    {
+      "tool": "opencode",
+      "name": "opencode",
+      "providers": [
+        "copilot"
+      ],
+      "running": 1,
+      "waiting": 0
     }
   ],
   "sessions": [
@@ -96,7 +122,8 @@
       "autonomous": false,
       "context": "84 846 tokens",
       "duration": "1 h 05",
-      "duration_s": 3900
+      "duration_s": 3900,
+      "via": ""
     },
     {
       "id": "opencode/ses_2",
@@ -113,7 +140,8 @@
       "autonomous": false,
       "context": "12 000 tokens",
       "duration": "12 min",
-      "duration_s": 720
+      "duration_s": 720,
+      "via": ""
     },
     {
       "id": "claude-code/sess-4",
@@ -130,7 +158,8 @@
       "autonomous": true,
       "context": "",
       "duration": "2 min",
-      "duration_s": 120
+      "duration_s": 120,
+      "via": ""
     },
     {
       "id": "claude-code/sess-3",
@@ -147,7 +176,8 @@
       "autonomous": false,
       "context": "",
       "duration": "3 h 00",
-      "duration_s": 10800
+      "duration_s": 10800,
+      "via": ""
     }
   ],
   "sessions_more": 0,

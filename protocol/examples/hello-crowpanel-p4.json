@@ -6,6 +6,6 @@
   "firmware": "1.0.0",
   "can_reply": true,
   "sounds": true,
-  "sections": ["quotas", "agents", "notifications", "requests", "sessions"],
+  "sections": ["quotas", "agents", "tools", "notifications", "requests", "sessions"],
   "max_bytes": 32768
 }

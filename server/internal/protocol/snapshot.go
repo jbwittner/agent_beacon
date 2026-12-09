@@ -33,6 +33,9 @@ type Snapshot struct {
 
 	Quotas []Quota `json:"quotas"` // rubrique quotas : Claude, Copilot, puis les autres
 	Agents []Agent `json:"agents"` // rubrique agents : même ordre
+	// Tools : rubrique tools, les outils suivis (onglets du CrowPanel) :
+	// Claude Code, opencode, puis les autres par nom.
+	Tools []Tool `json:"tools"`
 
 	Sessions     []Session `json:"sessions"`
 	SessionsMore int       `json:"sessions_more"` // sessions retirées pour tenir dans la taille maximale
@@ -73,12 +76,27 @@ type Window struct {
 	Count    string        `json:"count"`      // « 2 371 / 6 000 » ; vide : pas de compteur
 }
 
-// Agent : agents actifs d'un fournisseur (pastille du rond).
+// Agent : agents actifs d'un fournisseur (pastille du rond, mascotte).
 type Agent struct {
 	Provider string `json:"provider"`
-	Name     string `json:"name"`  // « Claude »
-	Count    int    `json:"count"` // sessions qui travaillent ou attendent
-	Badge    string `json:"badge"` // « 3 », « 99+ », vide à zéro
+	Name     string `json:"name"`    // « Claude »
+	Count    int    `json:"count"`   // sessions qui travaillent ou attendent (Running + Waiting)
+	Badge    string `json:"badge"`   // « 3 », « 99+ », vide à zéro
+	Running  int    `json:"running"` // sessions qui travaillent
+	Waiting  int    `json:"waiting"` // sessions qui attendent une réponse
+	// Activity : « waiting » (au moins une attend), « running » (au moins
+	// une travaille), « idle » ; anime la mascotte du fournisseur.
+	Activity string `json:"activity"`
+}
+
+// Tool : un outil d'agent suivi (voir display.ToolView).
+type Tool struct {
+	Tool string `json:"tool"` // « claude-code »
+	Name string `json:"name"` // « Claude Code »
+	// Providers : fournisseurs dont la page de l'outil montre les quotas.
+	Providers []string `json:"providers"`
+	Running   int      `json:"running"`
+	Waiting   int      `json:"waiting"`
 }
 
 // Session : une carte de session. Project, Title, Name, Model, Branch et
@@ -99,6 +117,9 @@ type Session struct {
 	Context    string     `json:"context"`    // « 84 846 tokens » ; vide : inconnu
 	Duration   string     `json:"duration"`   // « 1 h 05 »
 	DurationS  int        `json:"duration_s"` // -1 : inconnue
+	// Via : « via Copilot » quand la session passe par un autre fournisseur
+	// que celui que son outil évoque ; vide sinon.
+	Via string `json:"via"`
 }
 
 // Request : une demande en attente. Session et Project restent vides sans
@@ -241,7 +262,7 @@ func build(in Input, s Settings, seq, seen uint64, started bool) Snapshot {
 	a := display.Build(in.Core, now)
 	snap := Snapshot{
 		Type: TypeSnapshot, Seq: seq, Server: Fit(in.Server, MaxShort), Paused: in.Core.Paused, Message: Fit(in.Message, MaxMessage),
-		Quotas: []Quota{}, Agents: []Agent{}, Sessions: []Session{}, Requests: []Request{}, Notifications: []Notice{},
+		Quotas: []Quota{}, Agents: []Agent{}, Tools: []Tool{}, Sessions: []Session{}, Requests: []Request{}, Notifications: []Notice{},
 	}
 	// detail : le texte si la rubrique session_details est envoyée.
 	detail := func(v string, max int) string {
@@ -279,10 +300,25 @@ func build(in Input, s Settings, seq, seen uint64, started bool) Snapshot {
 			}
 		}
 	}
+	counts := display.ProviderCounts(in.Core.Sessions)
 	if on[SectionAgents] {
 		for _, p := range append(providers, others...) {
-			n := a.Agents[p]
-			snap.Agents = append(snap.Agents, Agent{Provider: p, Name: Fit(display.ProviderName(p), MaxShort), Count: n, Badge: display.Badge(n)})
+			c := counts[p]
+			n := c.Running + c.Waiting
+			snap.Agents = append(snap.Agents, Agent{
+				Provider: p, Name: Fit(display.ProviderName(p), MaxShort), Count: n, Badge: display.Badge(n),
+				Running: c.Running, Waiting: c.Waiting, Activity: c.Activity(),
+			})
+		}
+	}
+
+	if on[SectionTools] {
+		for _, t := range display.Tools(in.Core) {
+			providers := slices.Clone(t.Providers)
+			for i := range providers {
+				providers[i] = Fit(providers[i], MaxShort)
+			}
+			snap.Tools = append(snap.Tools, Tool{Tool: Fit(t.Tool, MaxShort), Name: Fit(t.Name, MaxShort), Providers: providers, Running: t.Running, Waiting: t.Waiting})
 		}
 	}
 
@@ -302,6 +338,7 @@ func build(in Input, s Settings, seq, seen uint64, started bool) Snapshot {
 				Model: detail(s.Model, MaxShort), Branch: detail(s.Branch, MaxBranch),
 				State: s.State, StateLabel: s.StateLabel, Autonomous: s.Autonomous,
 				Context: detail(s.Context, MaxShort), Duration: s.Duration, DurationS: s.DurationS,
+				Via: Fit(display.Via(s.Tool, s.Provider), MaxShort),
 			})
 		}
 		// Retrait : au repos, puis actives, la plus ancienne d'abord.
@@ -475,8 +512,10 @@ func squeeze(snap Snapshot, max int) Snapshot {
 			return snap
 		}
 	}
-	for (len(snap.Quotas) > 0 || len(snap.Agents) > 0) && !fits(snap, max) {
-		if len(snap.Quotas) >= len(snap.Agents) {
+	for (len(snap.Quotas) > 0 || len(snap.Agents) > 0 || len(snap.Tools) > 0) && !fits(snap, max) {
+		if len(snap.Tools) > 0 {
+			snap.Tools = snap.Tools[:len(snap.Tools)-1]
+		} else if len(snap.Quotas) >= len(snap.Agents) {
 			snap.Quotas = snap.Quotas[:len(snap.Quotas)-1]
 		} else {
 			snap.Agents = snap.Agents[:len(snap.Agents)-1]
@@ -487,7 +526,7 @@ func squeeze(snap Snapshot, max int) Snapshot {
 	}
 	return Snapshot{
 		Type: TypeSnapshot, Seq: snap.Seq, Paused: snap.Paused,
-		Quotas: []Quota{}, Agents: []Agent{}, Sessions: []Session{}, Requests: []Request{}, Notifications: []Notice{},
+		Quotas: []Quota{}, Agents: []Agent{}, Tools: []Tool{}, Sessions: []Session{}, Requests: []Request{}, Notifications: []Notice{},
 		SessionsMore: snap.SessionsMore + len(snap.Sessions), RequestsMore: snap.RequestsMore + len(snap.Requests),
 		NotificationsMore: snap.NotificationsMore + len(snap.Notifications),
 	}
@@ -518,6 +557,10 @@ func shorten(snap Snapshot, n int) Snapshot {
 	snap.Agents = slices.Clone(snap.Agents)
 	for i := range snap.Agents {
 		fit(&snap.Agents[i].Name)
+	}
+	snap.Tools = slices.Clone(snap.Tools)
+	for i := range snap.Tools {
+		fit(&snap.Tools[i].Name)
 	}
 	snap.Requests = slices.Clone(snap.Requests)
 	for i := range snap.Requests {

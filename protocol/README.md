@@ -103,10 +103,11 @@ Le catalogue est côté serveur : y ajouter une rubrique est du code serveur ; a
 | Rubrique | Ce qu'elle remplit dans l'instantané |
 | --- | --- |
 | `quotas` | `quotas` |
-| `agents` | `agents` (pastilles) |
+| `agents` | `agents` (pastilles, mascottes) |
+| `tools` | `tools` (onglets du CrowPanel) |
 | `notifications` | `notifications`, `notifications_more`, `more`, et `sound` |
 | `requests` | `requests`, `requests_more` |
-| `sessions` | `sessions`, `sessions_more`, sans détails : `id`, `tool`, `label`, `provider`, `state`, `state_label`, `autonomous`, `duration`, `duration_s` |
+| `sessions` | `sessions`, `sessions_more`, sans détails : `id`, `tool`, `label`, `provider`, `via`, `state`, `state_label`, `autonomous`, `duration`, `duration_s` |
 | `session_details` | ajoute aux sessions `project`, `title`, `name`, `model`, `branch`, `context`, et aux demandes et notifications `session` et `project` (vides sinon). **Réglage du serveur seulement** : le firmware ne l'annonce pas ; proposé dès que l'écran annonce `sessions`, `requests` ou `notifications` ; on le décoche pour un écran visible par d'autres |
 
 `seq`, `server`, `paused` et `message` sont toujours envoyés. Une rubrique non envoyée garde ses listes vides (`[]`) et ses compteurs à 0.
@@ -125,7 +126,8 @@ Tout ce que l'afficheur doit montrer. Il remplace entièrement le précédent : 
 | `message` | texte plein écran du serveur (firmware à mettre à jour…) ; vide : aucun |
 | `sound` | sorte de la notification la plus urgente apparue depuis l'instantané précédent, à faire sonner **une fois** ; vide : rien. Toujours vide sans `sounds` ou sans la rubrique `notifications`, et au premier instantané d'une liaison |
 | `quotas` | quotas par fournisseur : `claude`, `copilot`, puis les autres |
-| `agents` | agents actifs par fournisseur (pastille du rond), même ordre |
+| `agents` | agents actifs par fournisseur (pastille du rond, mascottes), même ordre |
+| `tools` | outils suivis (onglets du CrowPanel) : `claude-code`, `opencode`, puis les autres par nom |
 | `sessions`, `sessions_more` | cartes de session, et combien ont été retirées pour tenir dans la taille maximale |
 | `requests`, `requests_more` | demandes en attente, et combien ont été retirées |
 | `notifications`, `notifications_more` | file des notifications, acquittées exclues, et combien ont été retirées |
@@ -146,7 +148,9 @@ Toutes les listes sont présentes, vides au besoin (`[]`, jamais `null`).
 
 Niveaux (`level`), dans cet ordre de priorité : `absent` (donnée manquante, jamais 0 %), `expired` (réinitialisation passée), `stale`, puis sur le pourcentage arrondi `critical` (≥ 95), `warning` (≥ 80), `normal`. L'afficheur choisit ses couleurs selon le niveau ; il peut décompter `reset_in_s` et `next_in_s` seul entre deux instantanés.
 
-**Agent** (`agents[]`) : `provider`, `name`, `count` (sessions qui travaillent ou attendent une réponse), `badge` (« 3 », « 99+ », vide à zéro).
+**Agent** (`agents[]`) : `provider`, `name`, `count` (sessions qui travaillent ou attendent une réponse), `badge` (« 3 », « 99+ », vide à zéro), `running` et `waiting` (les mêmes, séparées : `count` = `running` + `waiting`), `activity` (`waiting` si au moins une attend, sinon `running` si au moins une travaille, sinon `idle` ; les écrans animent la mascotte du fournisseur d'après lui et les niveaux de ses quotas). Une session au repos, en échec ou sans fournisseur ne compte pas.
+
+**Outil** (`tools[]`), un par outil dont une session est suivie ou dont la source tourne (une source arrêtée ou désactivée n'a pas d'onglet) : `tool` (`claude-code`), `name` (« Claude Code »), `providers` (fournisseurs dont la page de l'outil montre les quotas : ceux de ses sessions, Claude, Copilot puis les autres ; sans session, celui qu'il utilise par défaut : Claude pour Claude Code, Copilot pour opencode), `running`, `waiting`. Un écran qui ne connaît pas cette rubrique ne l'annonce pas et ne la reçoit pas.
 
 **Session** (`sessions[]`), qui attend d'abord, puis qui travaille, puis les fins, la plus ancienne d'abord à rang égal (les cartes ne sautent pas de place à chaque mise à jour) :
 
@@ -161,6 +165,7 @@ Niveaux (`level`), dans cet ordre de priorité : `absent` (donnée manquante, ja
 | `autonomous` | personne devant la session (`claude -p`) |
 | `context` | « 84 846 tokens » ; vide : inconnu, ou sans `session_details` |
 | `duration`, `duration_s` | depuis le début : « 1 h 05 » ; -1 : inconnue |
+| `via` | « via Copilot » quand la session passe par un autre fournisseur que celui que son outil évoque ; vide sinon |
 
 **Demande** (`requests[]`), dans l'ordre d'apparition :
 
