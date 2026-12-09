@@ -40,6 +40,10 @@ const (
 const (
 	// RequestTimeout borne une requête (connexion, réponse, lecture du corps).
 	RequestTimeout = 10 * time.Second
+	// MaxRetryAfter plafonne le délai demandé par un fournisseur limité : un
+	// Retry-After énorme ne doit ni déborder time.Duration (attente négative,
+	// donc trop courte) ni suspendre la mesure indéfiniment.
+	MaxRetryAfter = 24 * time.Hour
 	// TokenMargin : un jeton Claude qui expire dans moins de 60 s fait relire
 	// les identifiants avant l'appel.
 	TokenMargin = 60 * time.Second
@@ -185,18 +189,32 @@ func get(ctx context.Context, client *http.Client, url string, header http.Heade
 }
 
 // retryAfter lit l'en-tête Retry-After : des secondes ou une date HTTP ;
-// zéro si absent, nul, négatif, illisible ou déjà passé.
+// zéro si absent, nul, négatif, illisible ou déjà passé ; au plus
+// MaxRetryAfter.
 func retryAfter(value string, now time.Time) time.Duration {
 	if value == "" {
 		return 0
 	}
-	if seconds, err := strconv.Atoi(value); err == nil {
-		return time.Duration(max(seconds, 0)) * time.Second
+	// Hors de int64, ParseInt rend ErrRange et la borne : plafonnée ensuite.
+	if seconds, err := strconv.ParseInt(value, 10, 64); err == nil || errors.Is(err, strconv.ErrRange) {
+		if seconds <= 0 {
+			return 0
+		}
+		return time.Duration(min(seconds, int64(MaxRetryAfter/time.Second))) * time.Second
 	}
-	if at, err := http.ParseTime(value); err == nil && at.After(now) {
-		return at.Sub(now)
+	if at, err := http.ParseTime(value); err == nil {
+		return untilCapped(at, now)
 	}
 	return 0
+}
+
+// untilCapped : durée jusqu'à `at`, zéro si passé, au plus MaxRetryAfter
+// (time.Sub sature sans déborder).
+func untilCapped(at, now time.Time) time.Duration {
+	if !at.After(now) {
+		return 0
+	}
+	return min(at.Sub(now), MaxRetryAfter)
 }
 
 // wallClock : l'horloge du mesureur, sinon time.Now.

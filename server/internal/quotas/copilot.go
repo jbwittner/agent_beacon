@@ -148,8 +148,8 @@ type CopilotMeter struct {
 	UserAgent string
 	Now       func() time.Time // nil : time.Now
 
-	creds    CopilotCreds // jeton en mémoire seulement
-	hasCreds bool
+	// creds : jeton en mémoire seulement ; nil : à lire (voir ClaudeMeter).
+	creds *CopilotCreds
 }
 
 // NewCopilotMeter : auth.json d'opencode.
@@ -157,12 +157,16 @@ func NewCopilotMeter(version string) *CopilotMeter {
 	return &CopilotMeter{Store: &CopilotFile{Path: copilotAuthPath()}, URL: CopilotUserURL, HTTP: newHTTPClient(), UserAgent: userAgent(version)}
 }
 
+// String et GoString : un mesureur formaté ne montre jamais le jeton.
+func (m CopilotMeter) String() string   { return "CopilotMeter{<masqué>}" }
+func (m CopilotMeter) GoString() string { return m.String() }
+
 func (m *CopilotMeter) Present(ctx context.Context) (bool, error) { return m.Store.Present(ctx) }
 func (m *CopilotMeter) Describe() string                          { return m.Store.Describe() }
 
 func (m *CopilotMeter) Measure(ctx context.Context) (Result, error) {
 	var res Result
-	if !m.hasCreds {
+	if m.creds == nil {
 		if err := m.reload(ctx, &res); err != nil {
 			return res, err
 		}
@@ -176,7 +180,7 @@ func (m *CopilotMeter) Measure(ctx context.Context) (Result, error) {
 		}
 		r, err = m.fetch(ctx)
 		if err == nil && r.code == http.StatusUnauthorized {
-			m.hasCreds = false // relu à la prochaine mesure
+			m.creds = nil // relu à la prochaine mesure
 			return res, &Unavailable{Status: core.QuotaAuthRefused, Err: errCopilotRefused}
 		}
 	}
@@ -192,10 +196,10 @@ func (m *CopilotMeter) Measure(ctx context.Context) (Result, error) {
 	case limited:
 		return res, &RateLimited{RetryAfter: githubRetryAfter(r.header, wallClock(m.Now))}
 	case r.code == http.StatusForbidden:
-		m.hasCreds = false
+		m.creds = nil
 		return res, &Unavailable{Status: core.QuotaAuthRefused, Err: errCopilotForbidden}
 	case r.code == http.StatusNotFound:
-		m.hasCreds = false
+		m.creds = nil
 		return res, &Unavailable{Status: core.QuotaAuthRefused, Err: errCopilotNone}
 	default:
 		return res, &statusError{provider: "GitHub", code: r.code}
@@ -223,23 +227,29 @@ func (m *CopilotMeter) reload(ctx context.Context, res *Result) error {
 	creds, warnings, err := m.Store.Read(ctx)
 	res.Warnings = append(res.Warnings, warnings...)
 	if err != nil {
-		m.creds, m.hasCreds = CopilotCreds{}, false
+		m.creds = nil
 		return &Unavailable{Status: core.QuotaNoCredentials, Err: fmt.Errorf("%w ; %s", err, copilotAdvice)}
 	}
-	m.creds, m.hasCreds = creds, true
+	m.creds = &creds
 	return nil
 }
 
 // githubRetryAfter : Retry-After (secondes ou date), sinon l'heure de remise
-// à zéro des limites de GitHub (X-RateLimit-Reset, secondes Unix).
+// à zéro des limites de GitHub (X-RateLimit-Reset, secondes Unix) ;
+// au plus MaxRetryAfter.
 func githubRetryAfter(h http.Header, now time.Time) time.Duration {
 	if d := retryAfter(h.Get("Retry-After"), now); d > 0 {
 		return d
 	}
 	if reset, err := strconv.ParseInt(h.Get("X-RateLimit-Reset"), 10, 64); err == nil {
-		if at := time.Unix(reset, 0); at.After(now) {
-			return at.Sub(now)
+		// Comparé en secondes : time.Unix déborde pour un reset énorme.
+		switch nowS := now.Unix(); {
+		case reset <= nowS:
+			return 0
+		case reset-nowS >= int64(MaxRetryAfter/time.Second):
+			return MaxRetryAfter
 		}
+		return untilCapped(time.Unix(reset, 0), now)
 	}
 	return 0
 }

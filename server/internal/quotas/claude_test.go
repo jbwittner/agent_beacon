@@ -241,6 +241,11 @@ func TestClaudeStatuses(t *testing.T) {
 				t.Errorf("RateLimited{3m} attendu : %v", err)
 			}
 		}},
+		{"429 Retry-After énorme", []httpReply{{status: 429, header: map[string]string{"Retry-After": "99999999999999"}}}, false, 1, 1, func(t *testing.T, res Result, err error) {
+			if retryAfterOf(err) != 24*time.Hour {
+				t.Errorf("RateLimited{24h} attendu : %v", err)
+			}
+		}},
 		{"429 Retry-After 0", []httpReply{{status: 429, header: map[string]string{"Retry-After": "0"}}}, false, 1, 1, func(t *testing.T, res Result, err error) {
 			if retryAfterOf(err) != 0 {
 				t.Errorf("RateLimited{0} attendu : %v", err)
@@ -349,6 +354,10 @@ func TestRetryAfter(t *testing.T) {
 		"bientôt": 0,
 		t0.Add(time.Minute).Format(http.TimeFormat):  time.Minute,
 		t0.Add(-time.Minute).Format(http.TimeFormat): 0,
+		"99999999999999":          24 * time.Hour,
+		"99999999999999999999999": 24 * time.Hour,
+		t0.Add(24*time.Hour + time.Second).Format(http.TimeFormat): 24 * time.Hour,
+		"Fri, 31 Dec 9999 23:59:59 GMT":                            24 * time.Hour,
 	} {
 		if got := retryAfter(value, t0); got != want {
 			t.Errorf("%q : %s, attendu %s", value, got, want)
@@ -881,6 +890,24 @@ func TestCredentialsNeverLeak(t *testing.T) {
 		fmt.Sprintf("%v %+v %#v %s", cc, cc, cc, cc), fmt.Sprintf("%v %+v %#v", &cc, &cc, &cc),
 		fmt.Sprintf("%v %+v %#v %s", gc, gc, gc, gc), fmt.Sprintf("%v %+v %#v", &gc, &gc, &gc),
 		fmt.Sprintf("%v %+v", []ClaudeCreds{cc}, struct{ C CopilotCreds }{gc}),
+	)
+
+	// Mesureurs formatés après une mesure réussie (jeton en mémoire).
+	cs := &fakeClaudeStore{creds: []ClaudeCreds{validClaude(fakeToken)}}
+	cm := newTestClaude(cs, newScripted(t, httpReply{status: 200, body: claudeOK}), &clock{t0})
+	gm := newTestCopilot(&fakeCopilotStore{tokens: []string{fakeToken}}, newScripted(t, httpReply{status: 200, body: copilotOK}))
+	if _, err := cm.Measure(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := gm.Measure(ctx); err != nil {
+		t.Fatal(err)
+	}
+	var meters []Meter = []Meter{cm, gm}
+	texts = append(texts,
+		fmt.Sprintf("%v %+v %#v %s", cm, cm, cm, cm), fmt.Sprintf("%v %+v %#v %s", *cm, *cm, *cm, *cm),
+		fmt.Sprintf("%v %+v %#v %s", gm, gm, gm, gm), fmt.Sprintf("%v %+v %#v %s", *gm, *gm, *gm, *gm),
+		fmt.Sprintf("%v %+v %#v", meters, meters, meters),
+		fmt.Sprintf("%v %+v %#v", struct{ M ClaudeMeter }{*cm}, struct{ M CopilotMeter }{*gm}, struct{ M *ClaudeMeter }{cm}),
 	)
 
 	if len(texts) < 20 {

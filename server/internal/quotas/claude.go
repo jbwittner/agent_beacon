@@ -219,8 +219,10 @@ type ClaudeMeter struct {
 	UserAgent string
 	Now       func() time.Time // nil : time.Now
 
-	creds    ClaudeCreds // jeton en mémoire seulement
-	hasCreds bool
+	// creds : jeton en mémoire seulement ; nil : à lire. Derrière un pointeur :
+	// fmt n'appelle pas String sur un champ non exporté, mais n'affiche
+	// qu'une adresse pour un pointeur imbriqué.
+	creds *ClaudeCreds
 }
 
 // NewClaudeMeter : trousseau macOS sous darwin, fichier ailleurs.
@@ -232,13 +234,17 @@ func NewClaudeMeter(version string) *ClaudeMeter {
 	return &ClaudeMeter{Store: store, URL: ClaudeUsageURL, HTTP: newHTTPClient(), UserAgent: userAgent(version)}
 }
 
+// String et GoString : un mesureur formaté ne montre jamais le jeton.
+func (m ClaudeMeter) String() string   { return "ClaudeMeter{<masqué>}" }
+func (m ClaudeMeter) GoString() string { return m.String() }
+
 func (m *ClaudeMeter) Present(ctx context.Context) (bool, error) { return m.Store.Present(ctx) }
 func (m *ClaudeMeter) Describe() string                          { return m.Store.Describe() }
 
 func (m *ClaudeMeter) Measure(ctx context.Context) (Result, error) {
 	var res Result
 	now := wallClock(m.Now)
-	if !m.hasCreds || !m.creds.ExpiresAt.IsZero() && m.creds.ExpiresAt.Sub(now) < TokenMargin {
+	if m.creds == nil || !m.creds.ExpiresAt.IsZero() && m.creds.ExpiresAt.Sub(now) < TokenMargin {
 		if err := m.reload(ctx, now, &res); err != nil {
 			return res, err
 		}
@@ -292,10 +298,10 @@ func (m *ClaudeMeter) reload(ctx context.Context, now time.Time, res *Result) er
 	creds, warnings, err := m.Store.Read(ctx)
 	res.Warnings = append(res.Warnings, warnings...)
 	if err != nil {
-		m.creds, m.hasCreds = ClaudeCreds{}, false
+		m.creds = nil
 		return &Unavailable{Status: core.QuotaNoCredentials, Err: err}
 	}
-	m.creds, m.hasCreds = creds, true
+	m.creds = &creds
 	if creds.expired(now) {
 		return &Unavailable{Status: core.QuotaTokenExpired, Err: errClaudeExpired}
 	}

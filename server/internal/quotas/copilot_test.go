@@ -150,6 +150,8 @@ func TestCopilotStatuses(t *testing.T) {
 		{"403 Retry-After", []httpReply{{status: 403, header: map[string]string{"Retry-After": "60"}}}, false, 1, 1, limitedFor(time.Minute)},
 		{"429 Retry-After", []httpReply{{status: 429, header: map[string]string{"Retry-After": "120"}}}, false, 1, 1, limitedFor(2 * time.Minute)},
 		{"429 X-RateLimit-Reset", []httpReply{{status: 429, header: map[string]string{"X-RateLimit-Reset": reset}}}, false, 1, 1, limitedFor(5 * time.Minute)},
+		{"429 X-RateLimit-Reset lointain", []httpReply{{status: 429, header: map[string]string{"X-RateLimit-Reset": "9223372036854775807"}}}, false, 1, 1, limitedFor(24 * time.Hour)},
+		{"429 Retry-After énorme", []httpReply{{status: 429, header: map[string]string{"Retry-After": "99999999999999"}}}, false, 1, 1, limitedFor(24 * time.Hour)},
 		{"429 sans en-tête", []httpReply{{status: 429}}, false, 1, 1, limitedFor(0)},
 		{"502", []httpReply{{status: 502, body: fakeToken}}, false, 1, 1, func(t *testing.T, res Result, err error) {
 			if err == nil || statusOf(err) != "" || isRateLimited(err) || !strings.Contains(err.Error(), "502") {
