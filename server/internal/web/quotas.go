@@ -3,6 +3,7 @@ package web
 import (
 	"fmt"
 	"html/template"
+	"strings"
 	"time"
 
 	"github.com/jbwittner/agent_beacon/server/internal/charts"
@@ -75,24 +76,59 @@ type quotaLine struct {
 	Next    when   // prochaine mesure
 }
 
-// chartSpec : le graphe d'un fournisseur.
-type chartSpec struct {
-	title  string
-	span   time.Duration
-	daily  bool
-	series []struct{ key, caption string }
+// chartSeries : les courbes du graphe d'un fournisseur (fenêtre, légende).
+type chartSeries []struct{ key, caption string }
+
+var chartSpecs = map[string]chartSeries{
+	quotas.Claude:  {{core.WindowFiveHour, "5 h"}, {core.WindowSevenDay, "7 jours"}},
+	quotas.Copilot: {{core.WindowMonth, "crédits du mois"}},
 }
 
-var chartSpecs = map[string]chartSpec{
-	quotas.Claude: {title: "7 derniers jours", span: 7 * 24 * time.Hour, daily: true,
-		series: []struct{ key, caption string }{{core.WindowFiveHour, "5 h"}, {core.WindowSevenDay, "7 jours"}}},
-	quotas.Copilot: {title: "30 derniers jours", span: 30 * 24 * time.Hour,
-		series: []struct{ key, caption string }{{core.WindowMonth, "crédits du mois"}}},
+// period : la période des graphes de l'onglet Quotas, la même pour tous,
+// choisie par /quotas?periode=<Value>.
+type period struct {
+	Value string
+	Span  time.Duration
+	Title string
+}
+
+// periods : la rangée de l'onglet, dans l'ordre ; 7 j par défaut.
+var periods = []period{
+	{"35j", 35 * 24 * time.Hour, "35 derniers jours"},
+	{"7j", 7 * 24 * time.Hour, "7 derniers jours"},
+	{"48h", 48 * time.Hour, "48 dernières heures"},
+	{"24h", 24 * time.Hour, "24 dernières heures"},
+	{"3h", 3 * time.Hour, "3 dernières heures"},
+	{"1h", time.Hour, "Dernière heure"},
+}
+
+var defaultPeriod = periods[1]
+
+// parsePeriod : la période de cette valeur ; absente ou inconnue : 7 j.
+func parsePeriod(value string) period {
+	for _, p := range periods {
+		if p.Value == value {
+			return p
+		}
+	}
+	return defaultPeriod
+}
+
+// Label : le texte du bouton, « 35 j », « 1 h » (espace insécable).
+func (p period) Label() string {
+	n := strings.TrimRight(p.Value, "jh")
+	return n + " " + p.Value[len(n):]
+}
+
+// periodLink : un bouton de la rangée.
+type periodLink struct {
+	period
+	Current bool
 }
 
 // quotaCards : Claude et Copilot toujours, puis tout autre fournisseur qui a
 // une mesure dans le cœur.
-func (s *Server) quotaCards(snap core.Snapshot, details map[string]quotas.Details, now time.Time) []quotaCard {
+func (s *Server) quotaCards(snap core.Snapshot, details map[string]quotas.Details, per period, now time.Time) []quotaCard {
 	providers := []string{quotas.Claude, quotas.Copilot}
 	for _, p := range usedProviders(snap) {
 		if !measured[p] && quotaOf(snap, p) != nil {
@@ -148,8 +184,8 @@ func (s *Server) quotaCards(snap core.Snapshot, details map[string]quotas.Detail
 				c.Incident = &incidentView{At: stamp(i.At, now), Text: i.Text, Retry: stamp(i.RetryAt, now)}
 			}
 		}
-		if spec, ok := chartSpecs[p]; ok && s.Quotas != nil {
-			c.Chart = template.HTML(charts.SVG(chartOf(spec, s.Quotas.Since(p, to.Add(-spec.span)), to)))
+		if series, ok := chartSpecs[p]; ok && s.Quotas != nil {
+			c.Chart = template.HTML(charts.SVG(chartOf(series, per, s.Quotas.Since(p, to.Add(-per.Span)), to)))
 		}
 		out = append(out, c)
 	}
@@ -247,11 +283,11 @@ func nextIn(t, now time.Time) string {
 	return "dans " + display.FormatDuration(t.Sub(now))
 }
 
-// chartOf : le graphe d'un fournisseur, de to - spec.span à to ; chaque
+// chartOf : le graphe d'un fournisseur, de to - per.Span à to ; chaque
 // fenêtre mesurée devient un point de sa courbe (en %).
-func chartOf(spec chartSpec, points []quotas.Point, to time.Time) charts.Chart {
-	c := charts.Chart{Title: spec.title, From: to.Add(-spec.span), To: to, Daily: spec.daily}
-	for _, sp := range spec.series {
+func chartOf(series chartSeries, per period, points []quotas.Point, to time.Time) charts.Chart {
+	c := charts.Chart{Title: per.Title, From: to.Add(-per.Span), To: to}
+	for _, sp := range series {
 		serie := charts.Series{Key: sp.key, Caption: sp.caption}
 		for _, p := range points {
 			if v, ok := p.Windows[sp.key]; ok {

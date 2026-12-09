@@ -10,7 +10,7 @@
 <script src="/static/vendor/htmx-ext-sse-2.2.4.js" defer></script>
 <script src="/static/page.js" defer></script>
 </head>
-<body data-page="{{.Tab}}" hx-ext="sse" sse-connect="/events"{{if .Token}} hx-headers='{"X-Beacon-Token":"{{.Token}}"}'{{end}}>
+<body data-page="{{.Tab}}" hx-ext="sse" sse-connect="/events{{if eq .Tab "quotas-detail"}}?periode={{.Period.Value}}{{end}}"{{if .Token}} hx-headers='{"X-Beacon-Token":"{{.Token}}"}'{{end}}>
 <div class="haut">
 <header>
   <h1>Agent Beacon</h1>
@@ -160,13 +160,22 @@
 </section>
 {{end}}
 
-{{/* Onglet « Quotas » : une carte par fournisseur (Claude et Copilot
-     toujours), statut en clair, mesure, fenêtres, planificateur, dernier
-     incident, puis le graphe de l'historique, gardé quand la mesure échoue
-     ou que le fournisseur est désactivé. Aucune heure à la seconde du
+{{/* Onglet « Quotas » : la rangée des périodes (liens /quotas?periode=, la
+     même période pour les deux graphes, 7 j par défaut), puis une carte par
+     fournisseur (Claude et Copilot toujours), statut en clair, mesure,
+     fenêtres, planificateur, dernier incident, puis le graphe de
+     l'historique, gardé quand la mesure échoue ou que le fournisseur est
+     désactivé. Aucune heure à la seconde du
      rendu : le morceau n'est renvoyé que si la minute ou les données
      changent. */}}
 {{define "quotas-detail"}}
+{{- with .Periods}}
+<nav class="periodes" aria-label="Période des graphes">
+{{- range .}}
+<a href="/quotas?periode={{.Value}}" class="periode"{{if .Current}} aria-current="page"{{end}}>{{.Label}}</a>
+{{- end}}
+</nav>
+{{- end}}
 {{- range .QuotaCards}}
 <section class="quota-detail" id="quota-{{.Provider}}">
   <h2>{{.Name}} <span class="badge {{.StateClass}}">{{.State}}</span>{{if .Test}} <span class="fournisseur">données de test</span>{{end}}</h2>

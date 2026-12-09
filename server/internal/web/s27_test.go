@@ -101,7 +101,7 @@ func TestQuotasTab(t *testing.T) {
 		}
 	}
 	copilot := cardOf(t, body, "copilot")
-	for _, want := range []string{"Copilot", "<svg", "serie-month", "30 derniers jours", "toutes les 2 min", "600 / 6 000", "auth.json"} {
+	for _, want := range []string{"Copilot", "<svg", "serie-month", "7 derniers jours", "toutes les 2 min", "600 / 6 000", "auth.json"} {
 		if !strings.Contains(copilot, want) {
 			t.Errorf("carte Copilot sans %q", want)
 		}
@@ -295,5 +295,132 @@ func TestStatusQuotaLinesDemo(t *testing.T) {
 	}
 	if strings.Contains(body, "Claude</th><td>mesure toutes") {
 		t.Error("démo : « mesure toutes les » alors qu'aucune mesure ne tourne")
+	}
+}
+
+// periodLinks : la rangée des périodes (six liens habillés en boutons).
+func periodLinks(t *testing.T, body string) string {
+	t.Helper()
+	i := strings.Index(body, `<nav class="periodes"`)
+	if i < 0 {
+		t.Fatalf("rangée des périodes absente : %s", body)
+	}
+	nav := body[i:]
+	return nav[:strings.Index(nav, "</nav>")]
+}
+
+// checkPeriod : les deux graphes titrés title, le lien de value marqué.
+func checkPeriod(t *testing.T, body, value, title string) {
+	t.Helper()
+	for _, p := range []string{"claude", "copilot"} {
+		if c := cardOf(t, body, p); !strings.Contains(c, `aria-label="`+title+`"`) || !strings.Contains(c, ">"+title+"</text>") {
+			t.Errorf("graphe %s non titré %q", p, title)
+		}
+	}
+	nav := periodLinks(t, body)
+	if n := strings.Count(nav, `href="/quotas?periode=`); n != 6 {
+		t.Errorf("%d liens de période, attendu 6 : %s", n, nav)
+	}
+	for _, v := range []string{"35j", "7j", "48h", "24h", "3h", "1h"} {
+		if !strings.Contains(nav, `href="/quotas?periode=`+v+`"`) {
+			t.Errorf("lien %s absent : %s", v, nav)
+		}
+	}
+	if n := strings.Count(nav, `aria-current="page"`); n != 1 {
+		t.Errorf("%d liens marqués, attendu 1 : %s", n, nav)
+	}
+	if !strings.Contains(nav, `href="/quotas?periode=`+value+`" class="periode" aria-current="page"`) {
+		t.Errorf("lien %s non marqué : %s", value, nav)
+	}
+	if strings.Contains(nav, "<button") || strings.Contains(nav, "<form") {
+		t.Error("liens attendus, pas de bouton ni de formulaire")
+	}
+}
+
+func TestQuotasPeriodDefault(t *testing.T) {
+	s, _, _ := quotaSetup(t)
+	body := get(t, s, "GET", "127.0.0.1:7342", "/quotas").Body.String()
+	checkPeriod(t, body, "7j", "7 derniers jours")
+	if !strings.Contains(body, `sse-connect="/events?periode=7j"`) {
+		t.Error("flux de l'onglet Quotas sans la période")
+	}
+	// Le lien de la barre ouvre la période par défaut.
+	if !strings.Contains(body, `<a href="/quotas" class="onglet quotas-detail">`) {
+		t.Error("lien Quotas de la barre changé")
+	}
+	if strings.Contains(body, " style=") {
+		t.Error("attribut style : interdit par la CSP")
+	}
+}
+
+func TestQuotasPeriodParam(t *testing.T) {
+	s, _, _ := quotaSetup(t)
+	for value, title := range map[string]string{"35j": "35 derniers jours", "48h": "48 dernières heures", "24h": "24 dernières heures", "3h": "3 dernières heures", "1h": "Dernière heure"} {
+		w := get(t, s, "GET", "127.0.0.1:7342", "/quotas?periode="+value)
+		if w.Code != 200 {
+			t.Fatalf("%s : %d", value, w.Code)
+		}
+		body := w.Body.String()
+		checkPeriod(t, body, value, title)
+		if !strings.Contains(body, `sse-connect="/events?periode=`+value+`"`) {
+			t.Errorf("%s : flux sans la période", value)
+		}
+	}
+	// Les autres onglets gardent le flux sans période.
+	for _, path := range []string{"/", "/statut?periode=3h"} {
+		if body := get(t, s, "GET", "127.0.0.1:7342", path).Body.String(); !strings.Contains(body, `sse-connect="/events"`) {
+			t.Errorf("%s : flux changé", path)
+		}
+	}
+}
+
+func TestQuotasPeriodUnknown(t *testing.T) {
+	s, _, _ := quotaSetup(t)
+	for _, q := range []string{"x", "7", "%3Cscript%3E", "7j&periode=1h"} {
+		w := get(t, s, "GET", "127.0.0.1:7342", "/quotas?periode="+q)
+		if w.Code != 200 {
+			t.Fatalf("%s : %d", q, w.Code)
+		}
+		body := w.Body.String()
+		if q == "7j&periode=1h" {
+			checkPeriod(t, body, "7j", "7 derniers jours") // la première valeur
+			continue
+		}
+		checkPeriod(t, body, "7j", "7 derniers jours")
+		if !strings.Contains(body, `sse-connect="/events?periode=7j"`) || strings.Contains(body, "<script>") {
+			t.Errorf("%s : valeur inconnue reprise dans la page", q)
+		}
+	}
+}
+
+// firstBatch : le premier envoi du flux, événement par événement.
+func firstBatch(t *testing.T, path string) map[string]string {
+	t.Helper()
+	s, _, _ := quotaSetup(t)
+	r, stop := openEventsAt(t, s, path)
+	defer stop()
+	out := map[string]string{}
+	for _, name := range htmlEvents {
+		out[name] = readEvent(t, r, name)
+	}
+	return out
+}
+
+func TestQuotasPeriodSSE(t *testing.T) {
+	short := firstBatch(t, "/events?periode=1h")
+	plain := firstBatch(t, "/events")
+	for _, p := range []string{"claude", "copilot"} {
+		if c := cardOf(t, short[tabQuotas], p); !strings.Contains(c, ">Dernière heure</text>") {
+			t.Errorf("flux 1 h : graphe %s non titré « Dernière heure »", p)
+		}
+		if c := cardOf(t, plain[tabQuotas], p); !strings.Contains(c, ">7 derniers jours</text>") {
+			t.Errorf("flux sans période : graphe %s non titré « 7 derniers jours »", p)
+		}
+	}
+	// Les autres morceaux ne dépendent pas de la période.
+	for _, name := range htmlEvents {
+		if name != tabQuotas && short[name] != plain[name] {
+			t.Errorf("morceau %s changé par la période", name)
+		}
 	}
 }

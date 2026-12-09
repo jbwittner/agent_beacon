@@ -7,7 +7,7 @@
 //   - graphe : l'élément <svg> ;
 //   - titre-graphe : le titre en haut à gauche ;
 //   - grille : lignes horizontales (tous les 20 %) ; graduation-x : traits
-//     verticaux des minuits ;
+//     verticaux des graduations du temps ;
 //   - etiquette-y, etiquette-x : textes des axes ;
 //   - seuil-attention (80 %), seuil-critique (95 %) : lignes de seuil ;
 //   - serie serie-<clé> : une courbe (un <path> par segment) ;
@@ -15,9 +15,13 @@
 //   - legende-trait serie-<clé>, legende-texte : la légende ;
 //   - aucune-mesure : le texte « aucune mesure sur cette période ».
 //
-// Graduations du temps : un minuit dans `Loc` sur N, en remontant depuis le
-// dernier, N étant le plus petit pas (en jours) qui laisse au moins 44 px
-// entre deux étiquettes (1 sur 7 jours, 2 sur 30 jours).
+// Graduations du temps, déduites de To - From et de `Loc` : un pas pris dans
+// une liste fixe (10 min, 15 min, 30 min, 1 h, 3 h, 6 h, 12 h, 1 jour,
+// 2 jours, 7 jours), le plus petit qui laisse au moins 66 px d'une graduation
+// à l'autre (1 h : 10 min ; 3 h : 30 min ; 24 h : 3 h ; 48 h : 6 h ; 7 jours :
+// 1 jour ; 35 jours : 7 jours), aligné sur l'horloge locale ; étiquettes
+// « 14:00 » sous la journée (« mer. 03 » sur un minuit), « mer. 03 » par jour
+// jusqu'à 7 jours, « 03/12 » au-delà.
 package charts
 
 import (
@@ -42,7 +46,7 @@ const (
 	width, height = 720, 220
 	left, right   = 44.0, 708.0
 	top, bottom   = 30.0, 170.0
-	minLabelGap   = 44.0 // px entre deux étiquettes de temps
+	minTickGap    = 66.0 // px entre deux graduations du temps : une étiquette (« mer. 03 », ~45 px) et un blanc
 	noData        = "aucune mesure sur cette période"
 )
 
@@ -63,8 +67,7 @@ type Series struct {
 type Chart struct {
 	Title    string         // « 7 derniers jours »
 	From, To time.Time      // To : maintenant arrondi à la minute (fait par l'appelant)
-	Daily    bool           // vrai : « mer. 03 » ; faux : « 03/12 »
-	Loc      *time.Location // minuits des graduations ; nil : time.Local
+	Loc      *time.Location // horloge des graduations et des étiquettes ; nil : time.Local
 	Series   []Series
 }
 
@@ -132,7 +135,7 @@ func SVG(c Chart) string {
 	for _, t := range ticks(c, loc) {
 		px := x(t)
 		w(`<line class="graduation-x" x1="`, num(px), `" y1="`, num(top), `" x2="`, num(px), `" y2="`, num(bottom), `"/>`, "\n")
-		w(`<text class="etiquette-x" x="`, num(px), `" y="`, num(bottom+16), `" text-anchor="middle">`, esc(tickLabel(t, c.Daily)), "</text>\n")
+		w(`<text class="etiquette-x" x="`, num(px), `" y="`, num(bottom+16), `" text-anchor="middle">`, esc(tickLabel(t, span, loc)), "</text>\n")
 	}
 
 	// Seuils.
@@ -238,29 +241,71 @@ func segments(all []sample) [][]sample {
 	return out
 }
 
-// ticks : minuits dans [From, To], un sur N en remontant depuis le dernier.
+// tickSteps : pas possibles des graduations du temps, du plus fin au plus large.
+var tickSteps = []time.Duration{
+	10 * time.Minute, 15 * time.Minute, 30 * time.Minute,
+	time.Hour, 3 * time.Hour, 6 * time.Hour, 12 * time.Hour,
+	day, 2 * day, 7 * day,
+}
+
+const day = 24 * time.Hour
+
+// tickStep : le plus petit pas qui laisse au moins minTickGap entre deux
+// graduations sur une période de cette durée (le plus large au-delà).
+func tickStep(span time.Duration) time.Duration {
+	for _, s := range tickSteps {
+		if (right-left)*float64(s)/float64(span) >= minTickGap {
+			return s
+		}
+	}
+	return tickSteps[len(tickSteps)-1]
+}
+
+// ticks : graduations dans [From, To], alignées sur l'horloge de loc. Pas
+// d'un jour ou plus : un minuit sur N en remontant depuis le dernier ; sous
+// le jour : les heures « rondes » du pas (14:00, 14:30…) depuis minuit,
+// construites en heure locale (un changement d'heure ne les décale pas).
 func ticks(c Chart, loc *time.Location) []time.Time {
 	if !c.To.After(c.From) {
 		return nil
 	}
-	perDay := (right - left) / (c.To.Sub(c.From).Hours() / 24)
-	n := 1
-	for float64(n)*perDay < minLabelGap {
-		n++
-	}
-	y, m, d := c.To.In(loc).Date()
+	step := tickStep(c.To.Sub(c.From))
 	var out []time.Time
-	for day := time.Date(y, m, d, 0, 0, 0, 0, loc); !day.Before(c.From); day = day.AddDate(0, 0, -n) {
-		out = append([]time.Time{day}, out...)
+	if step >= day {
+		y, m, d := c.To.In(loc).Date()
+		for t := time.Date(y, m, d, 0, 0, 0, 0, loc); !t.Before(c.From); t = t.AddDate(0, 0, -int(step/day)) {
+			out = append([]time.Time{t}, out...)
+		}
+		return out
+	}
+	y, m, d := c.From.In(loc).Date()
+	for midnight := time.Date(y, m, d, 0, 0, 0, 0, loc); !midnight.After(c.To); midnight = midnight.AddDate(0, 0, 1) {
+		dy, dm, dd := midnight.Date()
+		for off := time.Duration(0); off < day; off += step {
+			t := time.Date(dy, dm, dd, int(off/time.Hour), int(off%time.Hour/time.Minute), 0, 0, loc)
+			if t.Before(c.From) || t.After(c.To) {
+				continue
+			}
+			if n := len(out); n > 0 && !t.After(out[n-1]) {
+				continue // heure répétée au passage à l'heure d'hiver
+			}
+			out = append(out, t)
+		}
 	}
 	return out
 }
 
-func tickLabel(t time.Time, daily bool) string {
-	if daily {
-		return weekdays[t.Weekday()] + t.Format(" 02")
+// tickLabel : « 14:00 » sous la journée (le jour sur un minuit), « mer. 03 »
+// par jour jusqu'à 7 jours, « 03/12 » au-delà.
+func tickLabel(t time.Time, span time.Duration, loc *time.Location) string {
+	t = t.In(loc)
+	switch {
+	case t.Hour() != 0 || t.Minute() != 0:
+		return t.Format("15:04")
+	case span > 7*day:
+		return t.Format("02/01")
 	}
-	return t.Format("02/01")
+	return weekdays[t.Weekday()] + t.Format(" 02")
 }
 
 func itoa(n int) string { return strconv.Itoa(n) }

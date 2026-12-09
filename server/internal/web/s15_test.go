@@ -235,6 +235,12 @@ func TestQuotaAlert(t *testing.T) {
 // openEvents : le flux /events d'un serveur de test sur un port libre.
 func openEvents(t *testing.T, s *Server) (*bufio.Reader, func()) {
 	t.Helper()
+	return openEventsAt(t, s, "/events")
+}
+
+// openEventsAt : comme openEvents, sur une autre adresse du flux (/events?periode=1h).
+func openEventsAt(t *testing.T, s *Server, path string) (*bufio.Reader, func()) {
+	t.Helper()
 	ln, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
 		t.Fatal(err)
@@ -246,7 +252,7 @@ func openEvents(t *testing.T, s *Server) (*bufio.Reader, func()) {
 	srv.Listener = ln
 	srv.Start()
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
-	req, _ := http.NewRequestWithContext(ctx, "GET", srv.URL+"/events", nil)
+	req, _ := http.NewRequestWithContext(ctx, "GET", srv.URL+path, nil)
 	resp, err := http.DefaultClient.Do(req)
 	if err != nil {
 		cancel()

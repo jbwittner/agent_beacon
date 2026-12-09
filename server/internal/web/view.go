@@ -71,6 +71,10 @@ type view struct {
 	QuotaCards []quotaCard
 	QuotaLines []quotaLine
 	QuotasTo   string
+	// Period : période des graphes (/quotas?periode=, flux /events?periode=) ;
+	// Periods : sa rangée de boutons (vide sans Server.Quotas : pas de graphe).
+	Period  period
+	Periods []periodLink
 	// Config : onglet Réglages (page complète seulement) ; nil : lecture
 	// seule.
 	Config *configView
@@ -162,7 +166,9 @@ func clock(t time.Time) string {
 	return t.Local().Format("15:04:05")
 }
 
-func (s *Server) view(snap core.Snapshot) view {
+// view : l'état mis en forme ; per : période des graphes de l'onglet Quotas
+// (seul le morceau « quotas-detail » en dépend).
+func (s *Server) view(snap core.Snapshot, per period) view {
 	now := s.now()
 	v := view{Version: s.Version, Updated: clock(now), Paused: snap.Paused, Actions: s.PageToken != ""}
 	v.HooksButton = v.Actions && s.HooksAction != nil
@@ -227,7 +233,13 @@ func (s *Server) view(snap core.Snapshot) view {
 		}
 		v.QuotaLines = quotaLines(ds, now)
 	}
-	v.QuotaCards = s.quotaCards(snap, details, now)
+	v.QuotaCards = s.quotaCards(snap, details, per, now)
+	if s.Quotas != nil {
+		for _, p := range periods {
+			v.Periods = append(v.Periods, periodLink{period: p, Current: p == per})
+		}
+	}
+	v.Period = per
 	v.QuotasTo = now.Truncate(time.Minute).Local().Format("15:04")
 
 	a := display.Build(snap, now)

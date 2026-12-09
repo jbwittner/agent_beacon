@@ -365,27 +365,27 @@ const (
 var htmlEvents = []string{navEvent, "notifications", "quotas", tabQuotas, "demandes", tabActivity, tabStatus, tabDisplays, tabJournal}
 
 func (s *Server) servePage(w http.ResponseWriter, r *http.Request) {
-	s.render(w, "page.html", tabActivity)
+	s.render(w, r, "page.html", tabActivity)
 }
 
 func (s *Server) serveQuotas(w http.ResponseWriter, r *http.Request) {
-	s.render(w, "page.html", tabQuotas)
+	s.render(w, r, "page.html", tabQuotas)
 }
 
 func (s *Server) serveStatus(w http.ResponseWriter, r *http.Request) {
-	s.render(w, "page.html", tabStatus)
+	s.render(w, r, "page.html", tabStatus)
 }
 
 func (s *Server) serveDisplays(w http.ResponseWriter, r *http.Request) {
-	s.render(w, "page.html", tabDisplays)
+	s.render(w, r, "page.html", tabDisplays)
 }
 
 func (s *Server) serveJournal(w http.ResponseWriter, r *http.Request) {
-	s.render(w, "page.html", tabJournal)
+	s.render(w, r, "page.html", tabJournal)
 }
 
 func (s *Server) serveConfig(w http.ResponseWriter, r *http.Request) {
-	s.render(w, "page.html", tabConfig)
+	s.render(w, r, "page.html", tabConfig)
 }
 
 // serveSnapshot : GET /api/instantane?modele=round-s3, l'instantané du
@@ -408,12 +408,14 @@ func (s *Server) serveSnapshot(w http.ResponseWriter, r *http.Request) {
 
 // serveState : tous les morceaux à la suite (débogage, tests).
 func (s *Server) serveState(w http.ResponseWriter, r *http.Request) {
-	s.render(w, "etat", "")
+	s.render(w, r, "etat", "")
 }
 
-func (s *Server) render(w http.ResponseWriter, name, tab string) {
+// render : la page complète d'un onglet (ou tous les morceaux pour /etat) ;
+// ?periode= ne change que les graphes de l'onglet Quotas.
+func (s *Server) render(w http.ResponseWriter, r *http.Request, name, tab string) {
 	var buf bytes.Buffer
-	v := s.view(s.Core.Snapshot())
+	v := s.view(s.Core.Snapshot(), parsePeriod(r.URL.Query().Get("periode")))
 	v.Tab = tab
 	if tab != "" {
 		v.Token = s.PageToken // page complète seulement
@@ -432,10 +434,12 @@ func (s *Server) render(w http.ResponseWriter, name, tab string) {
 
 // serveEvents pousse les morceaux HTML (événements « onglets », « encours »,
 // « statut » : chaque onglet ne prend que le sien) à chaque changement du
-// cœur, et chaque seconde tant qu'une demande décompte son délai.
+// cœur, et chaque seconde tant qu'une demande décompte son délai. ?periode=
+// (onglet Quotas) : période des graphes du morceau « quotas-detail ».
 func (s *Server) serveEvents(w http.ResponseWriter, r *http.Request) {
+	per := parsePeriod(r.URL.Query().Get("periode"))
 	s.stream(w, r, true, func(snap core.Snapshot) ([]event, error) {
-		v := s.view(snap)
+		v := s.view(snap, per)
 		out := make([]event, 0, len(htmlEvents))
 		for _, name := range htmlEvents {
 			var buf bytes.Buffer

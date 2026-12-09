@@ -155,7 +155,7 @@ Le passage sur la carte (S26) peut se faire dès que le simulateur est validé :
 ## 7 · Quotas et parité
 
 - [x] **Sources de quotas** reprises de `v1.4.0` (Claude, Copilot, ordonnanceur, 429, état persistant, statuts d'erreur), réglables par fournisseur dans la config (F21, F24, F25). Fait en S27 : paquet `internal/quotas` (mesureurs, planificateur par fournisseur, état dans `<cache>/quotas/`, gestionnaire réglable à chaud par `quotas.*`).
-- [x] **Historique** et graphes SVG générés en Go dans l'interface (F26). Fait en S27 : historique de 35 jours sur disque, `internal/charts`, onglet Quotas (Claude 7 jours, Copilot 30 jours).
+- [x] **Historique** et graphes SVG générés en Go dans l'interface (F26). Fait en S27 : historique de 35 jours sur disque, `internal/charts`, onglet Quotas (période des graphes au choix, 35 j à 1 h, 7 j par défaut).
 - [ ] **Import** (S28 : reste à faire) de ce que beacon-host a laissé dans `~/Library/Caches/agent-beacon` : prochaine mesure, attente après 429, 35 jours d'historique ; sa config, s'il en reste une, traduite dans la nouvelle (F47).
 - [ ] Vérification de la **parité** avec `v1.4.0` (liste dans la conception).
 - [ ] Doc : décisions encore valables de `docs/decisions-v1.md` reprises dans le nouveau `docs/decisions.md` (puis l'archive supprimée), `docs/installation.md` final.
