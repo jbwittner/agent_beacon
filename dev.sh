@@ -62,11 +62,14 @@ Usage : ./dev.sh <commande> [arguments...]
                      pose, retire ou vérifie ces hooks dans ~/.claude/settings.json (autres
                      hooks intacts, sauvegarde avant écriture) ; beacon-hook du service
                      s'il est installé, sinon celui de .build
-  e2e [-run motif]   tests de bout en bout avec le vrai Claude Code (haiku) piloté dans un
+  e2e claude [args]  tests de bout en bout avec le vrai Claude Code (haiku) piloté dans un
                      terminal virtuel, contre un serveur de test à part ; demande un Claude
-                     connecté, quelques minutes, un peu de tokens ; et avec le vrai service
-                     opencode du poste s'il tourne (-run TestOpencode : ce cas seul)
-                     (docs/sources.md)
+                     connecté, ~1 min, un peu de tokens (c'est celui de la CI)
+  e2e opencode [args]
+                     tests de bout en bout avec le vrai service opencode du poste (lancer
+                     opencode Desktop ou la TUI avant : en échec sinon) ; quelques
+                     secondes, un peu de crédits du modèle (docs/sources.md)
+                     [args] : passés à go test, par exemple -run 'TestE2E/refusée'
   doctor             vérifie le poste de dev (outils pour compiler et flasher), n'installe rien
   version            version du dépôt (celle injectée dans le serveur)
 
@@ -165,6 +168,24 @@ ok = ssl.create_default_context().cert_store_stats()["x509_ca"] > 0 \
     or (paths.capath and os.path.isdir(paths.capath) and os.listdir(paths.capath))
 sys.exit(0 if ok else 1)
 EOF
+}
+
+# e2e claude|opencode [args go test] : tests de bout en bout, un outil à la
+# fois. claude : le vrai Claude Code dans un terminal virtuel (celui de la
+# CI) ; opencode : le vrai service local d'opencode, exigé (en échec s'il ne
+# tourne pas). Un -run dans les arguments remplace celui de l'outil.
+e2e() {
+  local target="${1:-}" run
+  case "$target" in
+    claude)   run='^TestE2E$' ;;
+    opencode) run='^TestOpencode$' ;;
+    *) echo "usage : ./dev.sh e2e claude|opencode [arguments de go test]" >&2; exit 2 ;;
+  esac
+  shift
+  build_server
+  (cd server && go vet -tags e2e ./e2e/ &&
+    BEACON_E2E_BUILD="$PWD/../$BUILD" BEACON_E2E_OPENCODE=$([ "$target" = opencode ] && echo required) \
+      go test -tags e2e -count=1 -v -timeout 20m -run "$run" ./e2e/ "$@")
 }
 
 doctor() {
@@ -441,8 +462,8 @@ case "$cmd" in
   devices) build_server; "$SERVER_BIN" devices ;;
   decide)  build_server; "$SERVER_BIN" decide "$@" ;;
   dismiss) build_server; "$SERVER_BIN" dismiss "$@" ;;
-  pause) build_server; "$SERVER_BIN" pause "$@" ;;
-  e2e)     build_server; (cd server && go vet -tags e2e ./e2e/ && BEACON_E2E_BUILD="$PWD/../$BUILD" go test -tags e2e -count=1 -v -timeout 20m ./e2e/ "$@") ;;
+  pause)   build_server; "$SERVER_BIN" pause "$@" ;;
+  e2e)     e2e "$@" ;;
   hooks)   if [ -x "$SERVICE_BIN" ]; then "$SERVICE_BIN" hooks "$@"; else build_server; "$SERVER_BIN" hooks "$@"; fi ;;
   doctor)  doctor ;;
   version) repo_version ;;

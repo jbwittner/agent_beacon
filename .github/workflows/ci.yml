@@ -4,9 +4,11 @@
 # pas à chaque push pour l'instant.
 #
 #   1. Tests unitaires du serveur (go vet, go test -race). Aucun secret.
-#   2. Tests de bout en bout avec le vrai Claude Code (./dev.sh e2e), contre
-#      sa dernière version : une mise à jour de Claude qui change les hooks ou
-#      les dialogues se voit le lendemain.
+#   2. Tests de bout en bout avec le vrai Claude Code (./dev.sh e2e claude),
+#      contre sa dernière version : une mise à jour de Claude qui change les
+#      hooks ou les dialogues se voit le lendemain. Ceux d'opencode
+#      (./dev.sh e2e opencode) demandent son service local : pas en CI pour
+#      l'instant.
 #
 # L'icône de barre des menus (cgo, AppKit, runner macOS) n'est pas testée ici
 # pour l'instant.
@@ -88,7 +90,7 @@ jobs:
             "$approved" "$GITHUB_WORKSPACE" "$trust" "$GITHUB_WORKSPACE/.build/e2e/projet" "$trust" > ~/.claude.json
           jq . ~/.claude.json > /dev/null # JSON valide
 
-      - name: "2. Tests de bout en bout (./dev.sh e2e)"
+      - name: "2. Tests de bout en bout Claude Code (./dev.sh e2e claude)"
         env:
           OAUTH_SECRET: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
           APIKEY_SECRET: ${{ secrets.ANTHROPIC_API_KEY }}
@@ -96,7 +98,7 @@ jobs:
           if [ -n "$OAUTH_SECRET" ]; then export CLAUDE_CODE_OAUTH_TOKEN="$OAUTH_SECRET"; fi
           if [ -n "$APIKEY_SECRET" ]; then export ANTHROPIC_API_KEY="$APIKEY_SECRET"; fi
           unset OAUTH_SECRET APIKEY_SECRET
-          ./dev.sh e2e
+          ./dev.sh e2e claude
 
       - name: "2. e2e : écran de Claude et journal du serveur de test"
         if: failure()

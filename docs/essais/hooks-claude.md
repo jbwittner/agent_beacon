@@ -58,7 +58,7 @@ sequenceDiagram
 | --- | --- |
 | Permission d'outil autorisée ou refusée dans le terminal ou dans Desktop | la requête du hook est **coupée** (processus tué, 3 à 5 s après la demande) ; si autorisée, `PostToolUse` suit |
 
-> **Correction (S8)** : avec Claude Code 2.1.323 dans un terminal interactif, une permission autorisée dans le dialogue a été appliquée sans que le hook en attente soit tué (toujours vivant une minute et demie plus tard) ; refusée par Échap, le hook est bien coupé. La coupure n'est donc pas une garantie : la source retire aussi la demande à l'activité suivante de la session (`PostToolUse` du même appel, `Stop`, `UserPromptSubmit`). Vérifié automatiquement par `./dev.sh e2e`. Voir [docs/sources.md](../sources.md#demandes).
+> **Correction (S8)** : avec Claude Code 2.1.323 dans un terminal interactif, une permission autorisée dans le dialogue a été appliquée sans que le hook en attente soit tué (toujours vivant une minute et demie plus tard) ; refusée par Échap, le hook est bien coupé. La coupure n'est donc pas une garantie : la source retire aussi la demande à l'activité suivante de la session (`PostToolUse` du même appel, `Stop`, `UserPromptSubmit`). Vérifié automatiquement par `./dev.sh e2e claude`. Voir [docs/sources.md](../sources.md#demandes).
 
 | Question (`AskUserQuestion`) répondue | requête **non coupée** ; `PostToolUse` de `AskUserQuestion` (avec `answers`), puis `Stop` |
 | Plan (`ExitPlanMode`) refusé avec un commentaire | requête **non coupée** ; ni `PostToolUse` ni `PermissionDenied`, seulement `Stop` à la fin de la réponse |

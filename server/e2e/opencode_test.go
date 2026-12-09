@@ -27,12 +27,13 @@ const opencodeModel = "github-copilot/claude-haiku-5.5"
 // (celui d'opencode Desktop et de la TUI) ; une session d'essai, créée par
 // l'API du service comme le fait un client, demande une commande shell :
 // refusée avec un message, puis autorisée une fois, depuis le serveur.
-// Sauté si le service n'est pas lancé. Rien n'est laissé : les sessions
+// Sauté si le service n'est pas lancé, sauf avec BEACON_E2E_OPENCODE=required
+// (./dev.sh e2e opencode) : en échec. Rien n'est laissé : les sessions
 // d'essai sont archivées à la fin.
 func TestOpencode(t *testing.T) {
 	path, err := opencode.ServiceFile()
 	if err != nil {
-		t.Skip(err)
+		unavailable(t, "%v", err)
 	}
 	var svc struct {
 		URL      string `json:"url"`
@@ -40,11 +41,11 @@ func TestOpencode(t *testing.T) {
 	}
 	data, err := os.ReadFile(path)
 	if err != nil || json.Unmarshal(data, &svc) != nil || svc.URL == "" {
-		t.Skip("service opencode non lancé (service.json absent ou illisible)")
+		unavailable(t, "service opencode non lancé (service.json absent ou illisible)")
 	}
 	oc := &ocClient{url: svc.URL, password: svc.Password}
 	if code := oc.call(t, "GET", "/api/session/active", nil, nil); code != http.StatusOK {
-		t.Skipf("service opencode injoignable : HTTP %d", code)
+		unavailable(t, "service opencode injoignable : HTTP %d", code)
 	}
 
 	build := os.Getenv("BEACON_E2E_BUILD")
@@ -209,4 +210,14 @@ func (c *ocClient) saved(t *testing.T) int {
 	}
 	c.call(t, "GET", "/api/permission/saved", nil, &saved)
 	return len(saved.Data)
+}
+
+// unavailable : le service opencode manque ; sauté, ou en échec quand il est
+// exigé (BEACON_E2E_OPENCODE=required, posé par ./dev.sh e2e opencode).
+func unavailable(t *testing.T, format string, args ...any) {
+	t.Helper()
+	if os.Getenv("BEACON_E2E_OPENCODE") == "required" {
+		t.Fatalf(format+" (lancer opencode Desktop ou la TUI)", args...)
+	}
+	t.Skipf(format, args...)
 }
