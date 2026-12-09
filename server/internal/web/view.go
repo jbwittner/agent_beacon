@@ -36,6 +36,12 @@ type view struct {
 	Sources     []sourceView
 	Requests    []requestView
 	Sessions    []sessionView
+	// Active : sessions qui travaillent ou attendent une réponse (celles
+	// des pastilles d'agents) ; Idle : au repos ou en échec.
+	Active      []sessionView
+	Idle        []sessionView
+	ActiveTable sessionTable
+	IdleTable   sessionTable
 	// Notices : la file montrée aux afficheurs, la plus urgente d'abord ;
 	// More : « +N » derrière la première ; Dismissed : les acquittées.
 	Notices   []noticeView
@@ -109,6 +115,13 @@ type sessionView struct {
 	Activity     when
 	ActivityAgo  string
 	ActivitySeen bool
+}
+
+// sessionTable : un tableau de sessions ; Nom : clé du tri et du filtre
+// (page.js).
+type sessionTable struct {
+	Nom    string
+	Lignes []sessionView
 }
 
 type noticeView struct {
@@ -210,7 +223,14 @@ func (s *Server) view(snap core.Snapshot) view {
 		}
 		sv.Activity, sv.ActivityAgo = stamp(act, now), ago(act, now)
 		v.Sessions = append(v.Sessions, sv)
+		if x.Session.State == core.Running || x.Session.State == core.Waiting {
+			v.Active = append(v.Active, sv)
+		} else {
+			v.Idle = append(v.Idle, sv)
+		}
 	}
+	v.ActiveTable = sessionTable{Nom: "sessions", Lignes: v.Active}
+	v.IdleTable = sessionTable{Nom: "repos", Lignes: v.Idle}
 	for _, x := range a.Requests {
 		v.Requests = append(v.Requests, requestView{RequestView: x, Created: stamp(x.Request.Created, now), MsgID: fieldID("message", x.ID), DeadlineMS: x.Request.Deadline.UnixMilli()})
 	}

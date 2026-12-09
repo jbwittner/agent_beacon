@@ -140,7 +140,7 @@ func TestStateShowsCore(t *testing.T) {
 		"<code>essai</code>", "outil absent", // source
 		"beacon · Refonte", "rm -rf &lt;build&gt;", "Nettoyer", "<code>allow_once</code> · <code>deny</code>", "300 s", // demande
 		"Claude · Desktop", "claude-opus-5-5", "42 000 tokens", `badge waiting">Attend une réponse`, // session
-		`badge permission">Autorisation demandée`, "à l&#39;instant", "Agents actifs", // file
+		`badge permission">Autorisation demandée`, "à l&#39;instant", "Sessions en cours", `title="agents actifs`, // file, pastilles avec les sessions
 		"En pause", "10:00:00",
 	} {
 		if !strings.Contains(body, want) {
@@ -239,7 +239,7 @@ func TestEventsFollowCore(t *testing.T) {
 		t.Fatalf("réponse : %d %s", resp.StatusCode, resp.Header.Get("Content-Type"))
 	}
 	r := bufio.NewReader(resp.Body)
-	if first := readEvent(t, r, "encours"); !strings.Contains(first, "Aucune session suivie") {
+	if first := readEvent(t, r, "encours"); !strings.Contains(first, "Aucune session ne travaille") {
 		t.Errorf("premier état : %s", first)
 	}
 	src.Sink().Session(core.Session{ID: "s1", Project: "beacon", State: core.Running})
@@ -441,8 +441,8 @@ func TestTabs(t *testing.T) {
 	if strings.Contains(status, "<h2>Sessions") || !strings.Contains(status, "<h2>Serveur</h2>") || !strings.Contains(status, "<h2>Sources") {
 		t.Error("onglet Statut : contenu")
 	}
-	// Compteur de sessions, puis de demandes (prioritaire), dans la barre.
-	if !strings.Contains(home, `En cours <span class="nb">1</span>`) {
+	// Compteur de sessions actives, puis de demandes (prioritaire), dans la barre.
+	if !strings.Contains(home, `En cours <span class="nb actif">1</span>`) {
 		t.Errorf("compteur de sessions absent")
 	}
 	sink.Request(core.Request{ID: "r1", SessionID: "s1", Kind: core.Permission, Text: "ls"})

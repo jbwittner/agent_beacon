@@ -125,7 +125,13 @@ a { color: var(--bleu); }
 
 /* Notifications et pastilles d'agents (S10). */
 .plus { color: var(--doux); font-size: 13px; font-weight: normal; }
-.acquittees, .agents { color: var(--doux); font-size: 13px; margin: 8px 0 0; }
+.acquittees { color: var(--doux); font-size: 13px; margin: 8px 0 0; }
+/* Pastilles d'agents dans le titre des sessions en cours. */
+h2 .agents { color: var(--doux); font-size: 13px; font-weight: normal; margin-left: 8px; }
+.nb.actif { background: var(--vert); color: var(--carte); }
+/* Sessions au repos : en retrait, pour lire d'un coup d'œil ce qui tourne. */
+section.repos { opacity: 0.8; }
+section.repos:hover { opacity: 1; }
 .pastille { display: inline-block; min-width: 18px; padding: 0 5px; border-radius: 9px; background: var(--orange); color: var(--carte); text-align: center; font-size: 12px; }
 .pastille.vide { background: var(--gris); }
 
@@ -257,3 +263,13 @@ input.filtre {
 }
 .compte { color: var(--doux); font-size: 12px; font-variant-numeric: tabular-nums; }
 time[title] { text-decoration: underline dotted var(--trait); text-underline-offset: 3px; cursor: help; }
+/* Les deux tableaux de sessions ont les mêmes colonnes, alignées. */
+table[data-tableau="sessions"], table[data-tableau="repos"] { table-layout: fixed; }
+table[data-tableau="sessions"] th:nth-child(1), table[data-tableau="repos"] th:nth-child(1) { width: 20%; }
+table[data-tableau="sessions"] th:nth-child(2), table[data-tableau="repos"] th:nth-child(2) { width: 16%; }
+table[data-tableau="sessions"] th:nth-child(3), table[data-tableau="repos"] th:nth-child(3) { width: 11%; }
+table[data-tableau="sessions"] th:nth-child(4), table[data-tableau="repos"] th:nth-child(4) { width: 13%; }
+table[data-tableau="sessions"] th:nth-child(5), table[data-tableau="repos"] th:nth-child(5) { width: 8%; }
+table[data-tableau="sessions"] th:nth-child(6), table[data-tableau="repos"] th:nth-child(6) { width: 11%; }
+table[data-tableau="sessions"] th:nth-child(7), table[data-tableau="repos"] th:nth-child(7) { width: 10%; }
+table[data-tableau="sessions"] td, table[data-tableau="repos"] td { overflow-wrap: anywhere; }

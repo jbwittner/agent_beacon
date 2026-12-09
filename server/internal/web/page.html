@@ -48,7 +48,7 @@
      html/template prend tout attribut en « on… » pour du JavaScript. */}}
 {{define "onglets"}}
 <nav class="onglets">
-  <a href="/" class="onglet encours">En cours{{if .Requests}} <span class="nb attente">{{len .Requests}}</span>{{else if .Sessions}} <span class="nb">{{len .Sessions}}</span>{{end}}</a>
+  <a href="/" class="onglet encours">En cours{{if .Requests}} <span class="nb attente">{{len .Requests}}</span>{{else if .Active}} <span class="nb actif">{{len .Active}}</span>{{end}}</a>
   <a href="/statut" class="onglet statut">Statut{{if .Alert}} <span class="alerte" title="à regarder">●</span>{{end}}</a>
   <a href="/afficheurs" class="onglet afficheurs">Afficheurs{{if .PluggedOK}} <span class="branche" title="afficheur probable branché">●</span>{{end}}</a>
   <a href="/journal" class="onglet journal">Journal</a>
@@ -89,7 +89,6 @@
   {{- if .Dismissed}}
   <p class="acquittees">Acquittées (plus montrées aux afficheurs, la demande reste en attente) : {{range $i, $n := .Dismissed}}{{if $i}} · {{end}}{{$n.Title}} — {{$n.Session}} (<code>{{$n.ID}}</code>){{end}}</p>
   {{- end}}
-  <p class="agents">Agents actifs : {{range $i, $a := .Agents}}{{if $i}} · {{end}}{{$a.Name}} <span class="pastille{{if not $a.Badge}} vide{{end}}">{{if $a.Badge}}{{$a.Badge}}{{else}}0{{end}}</span>{{end}} <span class="desc">(sessions qui travaillent ou attendent une réponse)</span></p>
 </section>
 {{end}}
 
@@ -154,15 +153,34 @@
 </section>
 {{end}}
 
-{{/* Sessions. */}}
+{{/* Sessions : celles qui travaillent ou attendent une réponse d'abord (avec
+     les pastilles d'agents, qui comptent les mêmes), puis celles au repos. */}}
 {{define "encours"}}
-<section>
-  <h2>Sessions <span class="nb">{{len .Sessions}}</span>{{if .Sessions}}{{template "filtre" "sessions"}}{{end}}</h2>
-  {{- if .Sessions}}
-  <table data-tableau="sessions">
+<section class="actives">
+  <h2>Sessions en cours <span class="nb{{if .Active}} actif{{end}}">{{len .Active}}</span><span class="agents">{{range $i, $a := .Agents}}{{if $i}} · {{end}}{{$a.Name}} <span class="pastille{{if not $a.Badge}} vide{{end}}" title="agents actifs : sessions qui travaillent ou attendent une réponse">{{if $a.Badge}}{{$a.Badge}}{{else}}0{{end}}</span>{{end}}</span>{{if .Active}}{{template "filtre" "sessions"}}{{end}}</h2>
+  {{- if .Active}}
+  {{template "tableau-sessions" .ActiveTable}}
+  {{- else if .Sources}}
+  <p class="vide">Aucune session ne travaille ni n'attend de réponse.</p>
+  {{- else}}
+  <p class="vide">Aucune session suivie : aucune source n'est ajoutée. Voir l'onglet <a href="/statut">Statut</a>.</p>
+  {{- end}}
+</section>
+{{- if .Idle}}
+<section class="repos">
+  <h2>Sessions au repos <span class="nb">{{len .Idle}}</span>{{template "filtre" "repos"}}</h2>
+  {{template "tableau-sessions" .IdleTable}}
+</section>
+{{- end}}
+<p class="maj">Mis à jour à {{.Updated}}</p>
+{{end}}
+
+{{/* Un tableau de sessions (Nom : clé du tri et du filtre). */}}
+{{define "tableau-sessions"}}
+  <table data-tableau="{{.Nom}}">
     <thead><tr><th class="triable">Session</th><th class="triable">Outil</th><th class="triable">État</th><th class="triable">Modèle</th><th class="triable">Branche</th><th class="triable">Contexte</th><th class="triable">Début</th><th class="triable" title="dernier message, réponse ou appel d'outil dans la session">Dernière activité</th></tr></thead>
     <tbody>
-    {{- range .Sessions}}
+    {{- range .Lignes}}
       <tr>
         <td>{{if .Name}}{{.Name}}{{else}}<code>{{.ID}}</code>{{end}}</td>
         <td>{{.Label}}{{if .Autonomous}} <span class="fournisseur" title="personne devant la session : pas de notification « terminé »">autonome</span>{{end}}{{if .Provider}} <span class="fournisseur">{{.Provider}}</span>{{end}}</td>
@@ -176,13 +194,6 @@
     {{- end}}
     </tbody>
   </table>
-  {{- else if .Sources}}
-  <p class="vide">Aucune session suivie.</p>
-  {{- else}}
-  <p class="vide">Aucune session suivie : aucune source n'est ajoutée. Voir l'onglet <a href="/statut">Statut</a>.</p>
-  {{- end}}
-</section>
-<p class="maj">Mis à jour à {{.Updated}}</p>
 {{end}}
 
 {{/* Onglet « Statut » : le serveur et ses sources. */}}
