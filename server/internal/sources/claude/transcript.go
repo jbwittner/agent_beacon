@@ -41,6 +41,7 @@ type transcriptInfo struct {
 	Entrypoint  string    // cli, claude-desktop, sdk-cli…
 	Context     int       // tokens de contexte de la dernière réponse
 	Started     time.Time // premier horodatage
+	Last        time.Time // horodatage le plus récent (dernier message, réponse ou outil)
 }
 
 // record : les champs lus d'une ligne du transcript.
@@ -146,9 +147,14 @@ func (t *transcript) apply(line []byte) {
 	if json.Unmarshal(line, &rec) != nil {
 		return
 	}
-	if t.info.Started.IsZero() && rec.Timestamp != "" {
+	if rec.Timestamp != "" {
 		if ts, err := time.Parse(time.RFC3339Nano, rec.Timestamp); err == nil {
-			t.info.Started = ts
+			if t.info.Started.IsZero() {
+				t.info.Started = ts
+			}
+			if ts.After(t.info.Last) {
+				t.info.Last = ts
+			}
 		}
 	}
 	if b := strings.TrimSpace(rec.GitBranch); b != "" {

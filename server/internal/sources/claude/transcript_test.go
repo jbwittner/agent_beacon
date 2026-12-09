@@ -54,11 +54,12 @@ func TestTranscriptRead(t *testing.T) {
 		Entrypoint:  "claude-desktop",
 		Context:     2 + 949 + 118277,
 		Started:     time.Date(2026, 12, 8, 21, 20, 0, 0, time.UTC),
+		Last:        time.Date(2026, 12, 8, 21, 29, 0, 0, time.UTC), // la plus récente, sous-agent et synthétique compris
 	}
-	if !tr.info.Started.Equal(want.Started) {
-		t.Errorf("début %v, attendu %v", tr.info.Started, want.Started)
+	if !tr.info.Started.Equal(want.Started) || !tr.info.Last.Equal(want.Last) {
+		t.Errorf("début %v, fin %v, attendu %v, %v", tr.info.Started, tr.info.Last, want.Started, want.Last)
 	}
-	tr.info.Started = want.Started
+	tr.info.Started, tr.info.Last = want.Started, want.Last
 	if tr.info != want {
 		t.Errorf("info %+v\nattendu %+v", tr.info, want)
 	}

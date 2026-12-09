@@ -65,7 +65,7 @@ type view struct {
 
 type serverView struct {
 	Info
-	Started  string   // heure de démarrage
+	Started  when     // démarrage
 	Uptime   string   // durée de marche
 	Usage    []string // consommation, une ligne par processus
 	UsageErr string   // dernier relevé raté
@@ -74,7 +74,7 @@ type serverView struct {
 
 type sourceView struct {
 	core.SourceInfo
-	Since      string
+	Since      when
 	StateLabel string // « branchée », « en erreur »…
 }
 
@@ -92,7 +92,7 @@ type journalLine struct {
 
 type requestView struct {
 	display.RequestView
-	Created string
+	Created when
 	MsgID   string // id du champ « message », stable d'un rendu à l'autre (hx-preserve)
 	// DeadlineMS : délai du serveur en millisecondes Unix : la page décompte
 	// seule les secondes restantes, sans renvoi du morceau.
@@ -101,13 +101,19 @@ type requestView struct {
 
 type sessionView struct {
 	display.SessionView
-	Started string
-	Updated string
+	Started when
+	Updated when
+	// Activity : dernière activité dans l'outil, ou à défaut dernier
+	// changement vu par le serveur (ActivitySeen) ; ActivityAgo :
+	// « il y a 3 min ».
+	Activity     when
+	ActivityAgo  string
+	ActivitySeen bool
 }
 
 type noticeView struct {
 	display.NoticeView
-	Since string // heure d'apparition
+	Since when // apparition
 }
 
 // displayView : un écran connu et l'instantané du protocole qu'il recevrait.
@@ -137,7 +143,7 @@ func (s *Server) view(snap core.Snapshot) view {
 	now := s.now()
 	v := view{Version: s.Version, Updated: clock(now), Paused: snap.Paused, Actions: s.PageToken != ""}
 	v.HooksButton = v.Actions && s.HooksAction != nil
-	v.Server = serverView{Info: s.Info, Started: clock(s.Info.Started)}
+	v.Server = serverView{Info: s.Info, Started: stamp(s.Info.Started, now)}
 	if s.IconStatus != nil {
 		v.Server.Icon = s.IconStatus()
 	}
@@ -160,7 +166,7 @@ func (s *Server) view(snap core.Snapshot) view {
 		}
 	}
 	for _, x := range snap.Sources {
-		v.Sources = append(v.Sources, sourceView{SourceInfo: x, Since: clock(x.Health.Since), StateLabel: healthLabel(x.Health.State)})
+		v.Sources = append(v.Sources, sourceView{SourceInfo: x, Since: stamp(x.Health.Since, now), StateLabel: healthLabel(x.Health.State)})
 		v.Alert = v.Alert || x.Health.State == core.Error
 	}
 	if s.Config != nil {
@@ -197,16 +203,22 @@ func (s *Server) view(snap core.Snapshot) view {
 
 	a := display.Build(snap, now)
 	for _, x := range a.Sessions {
-		v.Sessions = append(v.Sessions, sessionView{SessionView: x, Started: clock(x.Session.Started), Updated: clock(x.Session.Updated)})
+		sv := sessionView{SessionView: x, Started: stamp(x.Session.Started, now), Updated: stamp(x.Session.Updated, now)}
+		act := x.Session.Activity
+		if act.IsZero() {
+			act, sv.ActivitySeen = x.Session.Updated, true
+		}
+		sv.Activity, sv.ActivityAgo = stamp(act, now), ago(act, now)
+		v.Sessions = append(v.Sessions, sv)
 	}
 	for _, x := range a.Requests {
-		v.Requests = append(v.Requests, requestView{RequestView: x, Created: clock(x.Request.Created), MsgID: fieldID("message", x.ID), DeadlineMS: x.Request.Deadline.UnixMilli()})
+		v.Requests = append(v.Requests, requestView{RequestView: x, Created: stamp(x.Request.Created, now), MsgID: fieldID("message", x.ID), DeadlineMS: x.Request.Deadline.UnixMilli()})
 	}
 	for _, x := range a.Notices {
-		v.Notices = append(v.Notices, noticeView{NoticeView: x, Since: clock(x.Notification.Since)})
+		v.Notices = append(v.Notices, noticeView{NoticeView: x, Since: stamp(x.Notification.Since, now)})
 	}
 	for _, x := range a.Dismissed {
-		v.Dismissed = append(v.Dismissed, noticeView{NoticeView: x, Since: clock(x.Notification.Since)})
+		v.Dismissed = append(v.Dismissed, noticeView{NoticeView: x, Since: stamp(x.Notification.Since, now)})
 	}
 	v.More = a.More
 	// Fournisseurs connus toujours montrés (pastille vide à zéro), puis les

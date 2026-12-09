@@ -718,11 +718,18 @@ func (s *Source) derive(id string) core.Session {
 	if x.dir != "" {
 		project = filepath.Base(x.dir)
 	}
+	// Dernière activité : la plus récente de la racine et de ses sous-agents.
+	activity := x.updated
+	for cid, c := range s.sessions {
+		if cid != id && c.updated.After(activity) && s.root(cid) == id {
+			activity = c.updated
+		}
+	}
 	return core.Session{
 		ID: id, Tool: Name, Provider: providers[x.model.ProviderID],
 		Project: project, Title: x.title, Model: x.model.ID, Branch: s.branches[x.dir],
 		State: state, Interrupted: state == core.Done && x.outcome == "interrupted",
-		ContextTokens: x.context, Started: x.created,
+		ContextTokens: x.context, Started: x.created, Activity: activity,
 	}
 }
 

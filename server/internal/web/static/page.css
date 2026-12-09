@@ -242,3 +242,17 @@ form.reglages input[type="checkbox"] { margin: 0 6px 0 0; vertical-align: -1px; 
 .retours { position: sticky; top: 96px; z-index: 1; }
 .retours .retour { box-shadow: 0 2px 8px rgba(0, 0, 0, 0.12); }
 @media (max-width: 720px) { .retours { top: 56px; } }
+
+/* Tri et filtre des tableaux (S18). */
+th.triable { cursor: pointer; user-select: none; white-space: nowrap; }
+th.triable:hover { color: var(--texte); }
+th.triable::after { content: " ↕"; opacity: 0.35; font-size: 11px; }
+th.tri-haut::after { content: " ▲"; opacity: 1; color: var(--bleu); }
+th.tri-bas::after { content: " ▼"; opacity: 1; color: var(--bleu); }
+.outils-tableau { margin-left: auto; display: inline-flex; align-items: center; gap: 8px; font-weight: normal; }
+input.filtre {
+  font: inherit; font-size: 12px; width: 180px; padding: 3px 8px;
+  border: 1px solid var(--trait); border-radius: 6px; background: var(--fond); color: var(--texte);
+}
+.compte { color: var(--doux); font-size: 12px; font-variant-numeric: tabular-nums; }
+time[title] { text-decoration: underline dotted var(--trait); text-underline-offset: 3px; cursor: help; }

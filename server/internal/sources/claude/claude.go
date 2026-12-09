@@ -112,6 +112,7 @@ type session struct {
 	// Ce que disent les hooks, sessions/<pid>.json et le transcript ; les
 	// champs publiés en sont tirés par derive.
 	hookEntry, hookModel string
+	hookAt               time.Time // dernier événement de hook reçu
 	pid                  int
 	pidFile              pidFile
 	transcriptPath       string
@@ -391,6 +392,7 @@ func (s *Source) ensure(ev event, entry string) *session {
 	if m := model(ev.Model); m != "" {
 		x.hookModel = m
 	}
+	x.hookAt = time.Now()
 	x.derive()
 	return x
 }
@@ -426,6 +428,11 @@ func (x *session) derive() {
 	x.Started = ti.Started
 	if st := pf.started(); st.After(x.Started) {
 		x.Started = st
+	}
+	// Dernière activité : le plus récent du transcript et des hooks.
+	x.Activity = ti.Last
+	if x.hookAt.After(x.Activity) {
+		x.Activity = x.hookAt
 	}
 }
 

@@ -63,18 +63,18 @@
      priorités calculés par le serveur (paquet display), comme sur les écrans. */}}
 {{define "notifications"}}
 <section>
-  <h2>Notifications <span class="nb{{if .Notices}} attente{{end}}">{{len .Notices}}</span>{{if .More}} <span class="plus" title="derrière la première, montrées aux appuis suivants">{{.More}}</span>{{end}}</h2>
+  <h2>Notifications <span class="nb{{if .Notices}} attente{{end}}">{{len .Notices}}</span>{{if .More}} <span class="plus" title="derrière la première, montrées aux appuis suivants">{{.More}}</span>{{end}}{{if .Notices}}{{template "filtre" "notifications"}}{{end}}</h2>
   {{- if .Notices}}
-  <table>
-    <thead><tr><th>Notification</th><th>Session</th><th>Outil</th><th>Depuis</th><th>Apparue</th><th>Identifiant</th>{{if $.Actions}}<th></th>{{end}}</tr></thead>
+  <table data-tableau="notifications">
+    <thead><tr><th class="triable">Notification</th><th class="triable">Session</th><th class="triable">Outil</th><th class="triable">Depuis</th><th class="triable">Apparue</th><th class="triable">Identifiant</th>{{if $.Actions}}<th></th>{{end}}</tr></thead>
     <tbody>
     {{- range .Notices}}
       <tr>
-        <td><span class="badge {{.Kind}}">{{.Title}}</span></td>
+        <td data-tri="{{.Kind.Rank}}"><span class="badge {{.Kind}}">{{.Title}}</span></td>
         <td>{{.Session}}</td>
         <td>{{.Label}}</td>
-        <td>{{.SinceText}}</td>
-        <td>{{.Since}}</td>
+        <td data-tri="{{.Since.Unix}}">{{.SinceText}}</td>
+        <td data-tri="{{.Since.Unix}}">{{template "date" .Since}}</td>
         <td><code>{{.ID}}</code></td>
         {{- if $.Actions}}<td><button type="button" class="petit" hx-post="/action/dismiss" hx-vals='{"id":"{{.ID}}"}' hx-target="#retour" title="{{if .RequestID}}retirée des afficheurs, la demande reste en attente (rien n'est refusé){{else}}retirée des afficheurs{{end}}">Acquitter</button></td>{{end}}
       </tr>
@@ -96,10 +96,10 @@
      pointeur. */}}
 {{define "demandes"}}
 <section>
-  <h2>Demandes en attente <span class="nb">{{len .Requests}}</span></h2>
+  <h2>Demandes en attente <span class="nb">{{len .Requests}}</span>{{if .Requests}}{{template "filtre" "demandes"}}{{end}}</h2>
   {{- if .Requests}}
-  <table>
-    <thead><tr><th>Demande</th><th>Session</th><th>Texte</th><th>Réponses possibles</th><th>Depuis</th><th>Délai</th></tr></thead>
+  <table data-tableau="demandes">
+    <thead><tr><th class="triable">Demande</th><th class="triable">Session</th><th class="triable">Texte</th><th>Réponses possibles</th><th class="triable">Depuis</th><th class="triable">Délai</th></tr></thead>
     <tbody>
     {{- range .Requests}}
       <tr>
@@ -113,8 +113,8 @@
             <span class="boutons"><button type="submit" name="answer" value="allow_once" class="autoriser">Autoriser une fois</button> <button type="submit" name="answer" value="deny" class="refuser">Refuser</button></span>
           </form>
         {{else if .Answers}}{{range $i, $a := .Answers}}{{if $i}} · {{end}}<code>{{$a}}</code>{{end}}{{else}}aucune (montrée seulement){{end}}</td>
-        <td>{{.SinceText}}<div class="desc">{{.Created}}</div></td>
-        <td class="delai" data-fin="{{.DeadlineMS}}">{{.RemainingS}} s</td>
+        <td data-tri="{{.Created.Unix}}">{{.SinceText}}<div class="desc">{{template "date" .Created}}</div></td>
+        <td class="delai" data-fin="{{.DeadlineMS}}" data-tri="{{.DeadlineMS}}">{{.RemainingS}} s</td>
       </tr>
     {{- end}}
     </tbody>
@@ -155,10 +155,10 @@
 {{/* Sessions. */}}
 {{define "encours"}}
 <section>
-  <h2>Sessions <span class="nb">{{len .Sessions}}</span></h2>
+  <h2>Sessions <span class="nb">{{len .Sessions}}</span>{{if .Sessions}}{{template "filtre" "sessions"}}{{end}}</h2>
   {{- if .Sessions}}
-  <table>
-    <thead><tr><th>Session</th><th>Outil</th><th>État</th><th>Modèle</th><th>Branche</th><th>Contexte</th><th>Durée</th><th>Mise à jour</th></tr></thead>
+  <table data-tableau="sessions">
+    <thead><tr><th class="triable">Session</th><th class="triable">Outil</th><th class="triable">État</th><th class="triable">Modèle</th><th class="triable">Branche</th><th class="triable">Contexte</th><th class="triable">Début</th><th class="triable" title="dernier message, réponse ou appel d'outil dans la session">Dernière activité</th></tr></thead>
     <tbody>
     {{- range .Sessions}}
       <tr>
@@ -167,9 +167,9 @@
         <td><span class="badge {{.State}}">{{.StateLabel}}</span></td>
         <td><code>{{.Model}}</code></td>
         <td><code>{{.Branch}}</code></td>
-        <td>{{.Context}}</td>
-        <td>{{.Duration}}{{if .Started}}<div class="desc">depuis {{.Started}}</div>{{end}}</td>
-        <td>{{.Updated}}</td>
+        <td data-tri="{{.ContextTokens}}">{{.Context}}</td>
+        <td data-tri="{{.Started.Unix}}">{{template "date" .Started}}{{if .Duration}}<div class="desc">depuis {{.Duration}}</div>{{end}}</td>
+        <td data-tri="{{.Activity.Unix}}">{{.ActivityAgo}}<div class="desc">{{template "date" .Activity}}{{if .ActivitySeen}} <span title="l'outil ne donne pas sa dernière activité : dernier changement vu par le serveur">(vue)</span>{{end}}</div></td>
       </tr>
     {{- end}}
     </tbody>
@@ -185,12 +185,12 @@
 
 {{/* Onglet « Statut » : le serveur et ses sources. */}}
 {{define "statut"}}
-{{- with .Server}}{{if .Started}}
+{{- with .Server}}{{if .Started.Text}}
 <section>
   <h2>Serveur</h2>
   <table class="infos">
     <tbody>
-      <tr><th>Démarré</th><td>{{.Started}}, depuis {{.Uptime}}{{if .PID}} · pid {{.PID}}{{end}}</td></tr>
+      <tr><th>Démarré</th><td>{{template "date" .Started}}, depuis {{.Uptime}}{{if .PID}} · pid {{.PID}}{{end}}</td></tr>
       {{- if .Config}}<tr><th>Configuration</th><td><code>{{.Config}}</code></td></tr>{{end}}
       {{- if .Settings}}<tr><th>Réglages</th><td>{{range $i, $s := .Settings}}{{if $i}} · {{end}}<code>{{index $s 0}} = {{index $s 1}}</code>{{end}}</td></tr>{{end}}
       {{- if .Log}}<tr><th>Journal</th><td><code>{{.Log}}</code></td></tr>{{end}}
@@ -205,13 +205,13 @@
 </section>
 {{- end}}{{end}}
 <section>
-  <h2>Sources <span class="nb">{{len .Sources}}</span></h2>
+  <h2>Sources <span class="nb">{{len .Sources}}</span>{{if .Sources}}{{template "filtre" "sources"}}{{end}}</h2>
   {{- if .Sources}}
-  <table>
-    <thead><tr><th>Source</th><th>État</th><th>Depuis</th><th>Raison</th><th>Répond aux permissions</th></tr></thead>
+  <table data-tableau="sources">
+    <thead><tr><th class="triable">Source</th><th class="triable">État</th><th class="triable">Depuis</th><th class="triable">Raison</th><th class="triable">Répond aux permissions</th></tr></thead>
     <tbody>
     {{- range .Sources}}
-      <tr><td><code>{{.Name}}</code></td><td><span class="badge {{.Health.State}}">{{.StateLabel}}</span></td><td>{{.Since}}</td><td>{{.Health.Reason}}</td><td>{{if .Capabilities.ReplyPermission}}oui{{else}}non{{end}}</td></tr>
+      <tr><td><code>{{.Name}}</code></td><td><span class="badge {{.Health.State}}">{{.StateLabel}}</span></td><td data-tri="{{.Since.Unix}}">{{template "date" .Since}}</td><td>{{.Health.Reason}}</td><td>{{if .Capabilities.ReplyPermission}}oui{{else}}non{{end}}</td></tr>
     {{- end}}
     </tbody>
   </table>
@@ -230,8 +230,8 @@
   {{- if .Plugged}}
   <p>{{.Plugged}}</p>
   {{- if .Ports}}
-  <table>
-    <thead><tr><th>Port</th><th>VID:PID</th><th>Appareil</th><th>Modèle probable</th></tr></thead>
+  <table data-tableau="ports">
+    <thead><tr><th class="triable">Port</th><th class="triable">VID:PID</th><th class="triable">Appareil</th><th class="triable">Modèle probable</th></tr></thead>
     <tbody>
     {{- range .Ports}}
       <tr><td><code>{{.Path}}</code></td><td><code>{{.ID}}</code></td><td>{{.Product}}</td><td>{{if .Model}}{{.Model}}{{else}}<span class="desc">inconnu</span>{{end}}</td></tr>
@@ -258,9 +258,9 @@
      plus récente d'abord, poussées à chaque nouvelle ligne. */}}
 {{define "journal"}}
 <section>
-  <h2>Journal <span class="nb">{{len .Journal}}</span></h2>
+  <h2>Journal <span class="nb">{{len .Journal}}</span>{{if .Journal}}{{template "filtre" "journal"}}{{end}}</h2>
   {{- if .Journal}}
-  <ol class="journal">
+  <ol class="journal" data-tableau="journal">
   {{- range .Journal}}
     <li{{if .Alert}} class="alerte-ligne"{{end}}><time>{{.Time}}</time> <span>{{.Text}}</span></li>
   {{- end}}
@@ -305,3 +305,12 @@
 </section>
 {{- end}}
 {{end}}
+
+{{/* Une date : texte court (« hier 22:31 »), date complète en bulle d'aide. */}}
+{{define "date"}}{{if .Text}}<time title="{{.Full}}">{{.Text}}</time>{{end}}{{end}}
+
+{{/* Champ de filtre d'un tableau (page.js) : il cache les lignes qui ne
+     contiennent pas le texte ; page.js remet le texte tapé après chaque
+     remplacement du morceau (pas de hx-preserve : le champ disparaît avec
+     son tableau). */}}
+{{define "filtre"}}<span class="outils-tableau"><input type="search" class="filtre" id="filtre-{{.}}" data-filtre="{{.}}" placeholder="Filtrer" aria-label="Filtrer" autocomplete="off"><span class="compte" data-compte="{{.}}"></span></span>{{end}}

@@ -39,7 +39,7 @@ flowchart TD
 
 ## Fichiers
 
-Tous les dossiers portent le nom `agent-beacon` (module `paths`). La variable `AGENT_BEACON_HOME` (chemin absolu) les remplace par `<home>/config`, `<home>/cache` et `<home>/logs` : c'est ainsi que `./dev.sh e2e` fait tourner un serveur de test à côté du service, sans rien partager (verrou, fichier d'accès, journal).
+Tous les dossiers portent le nom `agent-beacon` (module `paths`). La variable `AGENT_BEACON_HOME` (chemin absolu) les remplace par `<home>/config`, `<home>/cache` et `<home>/logs` : c'est ainsi que `./dev.sh e2e claude` et `./dev.sh e2e opencode` font tourner un serveur de test à côté du service, sans rien partager (verrou, fichier d'accès, journal).
 
 | Quoi | macOS | Ailleurs |
 | --- | --- | --- |
@@ -55,7 +55,7 @@ L'ancien beacon-host (tag `v1.4.0`) utilisait les mêmes dossiers. Ce qu'il a la
 | --- | --- |
 | `cmd/agent-beacon` | Point d'entrée : sous-commandes, ordre du démarrage, arrêt sur signal. |
 | `cmd/beacon-hook` | Hook `command` de Claude Code : relaie l'événement au serveur, recopie sa réponse, silencieux sans serveur ([docs/sources.md](sources.md#beacon-hook)). |
-| `e2e` | Tests de bout en bout avec le vrai Claude Code piloté dans un terminal virtuel, et avec le vrai service opencode du poste (étiquette `e2e`, `./dev.sh e2e`, [docs/sources.md](sources.md#tests-de-bout-en-bout-devsh-e2e)). |
+| `e2e` | Tests de bout en bout avec le vrai Claude Code piloté dans un terminal virtuel, et avec le vrai service opencode du poste (étiquette `e2e`, `./dev.sh e2e claude` et `./dev.sh e2e opencode`, [docs/sources.md](sources.md#tests-de-bout-en-bout-devsh-e2e)). |
 | `internal/access` | Jeton local et fichier d'accès `acces.json` (écriture atomique 0600, lecture refusée si trop ouvert, vérification du jeton en temps constant). |
 | `internal/paths` | Dossiers de configuration, de cache et de logs.  `AGENT_BEACON_HOME` (chemin absolu) les regroupe dans `<home>/config`, `cache` et `logs` : serveur de test à côté du service. |
 | `internal/config` | Lecture et validation de `config.json` ; description de chaque clé (aide, bornes, à chaud ou non), lecture du formulaire de la page, écriture d'un coup avec les seules clés qui diffèrent du défaut ([docs/configuration.md](configuration.md)). |
@@ -121,7 +121,7 @@ Le cœur (`internal/core`) tient les sessions d'agents et les demandes qui atten
 
 | Notion | Contenu |
 | --- | --- |
-| Session | identifiant, source, outil (pour le logo), origine (« Terminal », « Desktop »…), fournisseur du modèle, autonome (personne devant : `claude -p`, SDK), interrompue (dernier tour arrêté sans finir), projet, titre, modèle, branche, état (`running`, `waiting`, `done`, `failed`), tokens de contexte, début, dernier changement. Une session fermée disparaît. |
+| Session | identifiant, source, outil (pour le logo), origine (« Terminal », « Desktop »…), fournisseur du modèle, autonome (personne devant : `claude -p`, SDK), interrompue (dernier tour arrêté sans finir), projet, titre, modèle, branche, état (`running`, `waiting`, `done`, `failed`), tokens de contexte, début, dernière activité dans l'outil (donnée par la source, zéro si inconnue), dernier changement vu par le cœur. Une session fermée disparaît. |
 | Demande | identifiant, session, sorte (`permission` ou `question`), texte principal (commande exacte ou question), description, réponses possibles, apparition, échéance, décision en cours. |
 | Décision | demande visée, réponse (`allow_once` ou `deny`, rien d'autre), message joint à un refus (1 000 caractères au plus), qui décide. |
 | Source | nom, capacités (`reply_permission` : sait exécuter une décision), santé (`starting`, `ok`, `error` avec sa raison, `stopped`). |

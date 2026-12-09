@@ -2,8 +2,8 @@
 // page par le HTML que le serveur pousse (voir page.html) et se
 // reconnectent seuls. Ce script affiche l'état de la liaison, garde le
 // curseur dans un champ de saisie pendant un remplacement, efface les
-// messages de retour des actions après quelques secondes et décompte le
-// délai des demandes.
+// messages de retour des actions après quelques secondes, décompte le délai
+// des demandes, et trie et filtre les tableaux.
 const liaison = document.getElementById("liaison");
 
 function statut(texte, classe) {
@@ -52,3 +52,114 @@ function decompte() {
   }
 }
 setInterval(decompte, 1000);
+
+// Tri et filtre des tableaux (S18) : présentation seulement, dans la page.
+// Un clic sur un en-tête « triable » trie la colonne (puis inverse) ; la clé
+// est l'attribut data-tri de la cellule (date en ms, nombre) ou son texte.
+// Le champ « Filtrer » cache les lignes qui ne contiennent pas tous les mots
+// tapés (sans tenir compte des accents ni de la casse). Le choix de tri est
+// gardé pour l'onglet (sessionStorage) et tout est réappliqué après chaque
+// remplacement d'un morceau par le flux, qui arrive dans l'ordre du serveur.
+const triCle = (nom) => "tri:" + nom;
+
+function sansAccents(s) {
+  return s.normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase();
+}
+
+function lignes(tableau) {
+  return tableau.tagName === "OL"
+    ? Array.from(tableau.children)
+    : Array.from(tableau.tBodies[0] ? tableau.tBodies[0].rows : []);
+}
+
+function cle(ligne, col) {
+  const td = ligne.cells ? ligne.cells[col] : null;
+  if (!td) return "";
+  return td.dataset.tri !== undefined ? td.dataset.tri : td.textContent.trim();
+}
+
+function trier(tableau) {
+  const etat = JSON.parse(sessionStorage.getItem(triCle(tableau.dataset.tableau)) || "null");
+  const ths = tableau.tHead ? Array.from(tableau.tHead.rows[0].cells) : [];
+  ths.forEach((th, i) => {
+    th.classList.toggle("tri-haut", !!etat && etat.col === i && etat.sens > 0);
+    th.classList.toggle("tri-bas", !!etat && etat.col === i && etat.sens < 0);
+    if (th.classList.contains("triable")) {
+      th.setAttribute("aria-sort", etat && etat.col === i ? (etat.sens > 0 ? "ascending" : "descending") : "none");
+    }
+  });
+  const corps = tableau.tBodies[0];
+  const rangs = lignes(tableau);
+  rangs.forEach((r, i) => { if (r.dataset.rang === undefined) r.dataset.rang = i; }); // ordre du serveur
+  if (!etat) {
+    rangs.sort((a, b) => a.dataset.rang - b.dataset.rang);
+    for (const r of rangs) corps.appendChild(r);
+    return;
+  }
+  const coll = new Intl.Collator("fr", { numeric: true, sensitivity: "base" });
+  rangs.sort((a, b) => {
+    const x = cle(a, etat.col), y = cle(b, etat.col);
+    const nx = Number(x), ny = Number(y);
+    const r = x !== "" && y !== "" && !isNaN(nx) && !isNaN(ny) ? nx - ny : coll.compare(x, y);
+    return r * etat.sens;
+  });
+  for (const r of rangs) corps.appendChild(r);
+}
+
+function filtrer(nom) {
+  const champ = document.querySelector('input.filtre[data-filtre="' + nom + '"]');
+  const tableau = document.querySelector('[data-tableau="' + nom + '"]');
+  const compte = document.querySelector('[data-compte="' + nom + '"]');
+  if (!champ || !tableau) return;
+  const mots = sansAccents(champ.value).split(/\s+/).filter(Boolean);
+  const rangs = lignes(tableau);
+  let vus = 0;
+  for (const r of rangs) {
+    const texte = sansAccents(r.textContent);
+    const garde = mots.every((m) => texte.includes(m));
+    r.hidden = !garde;
+    if (garde) vus++;
+  }
+  if (compte) compte.textContent = mots.length ? vus + " / " + rangs.length : "";
+}
+
+function appliquer() {
+  for (const t of document.querySelectorAll("table[data-tableau]")) trier(t);
+  for (const t of document.querySelectorAll("[data-tableau]")) filtrer(t.dataset.tableau);
+}
+
+document.body.addEventListener("click", (ev) => {
+  const th = ev.target.closest("th.triable");
+  if (!th) return;
+  const tableau = th.closest("table[data-tableau]");
+  const col = Array.from(th.parentNode.cells).indexOf(th);
+  const nom = triCle(tableau.dataset.tableau);
+  const avant = JSON.parse(sessionStorage.getItem(nom) || "null");
+  // Premier clic : croissant (dates : la plus ancienne d'abord), puis
+  // décroissant, puis retour à l'ordre du serveur.
+  let etat = { col, sens: 1 };
+  if (avant && avant.col === col) etat = avant.sens > 0 ? { col, sens: -1 } : null;
+  if (etat) sessionStorage.setItem(nom, JSON.stringify(etat));
+  else sessionStorage.removeItem(nom);
+  trier(tableau);
+});
+
+// Texte de chaque filtre, remis dans le champ après un remplacement (avant
+// que le focus ne soit rendu, à htmx:sseMessage).
+const filtres = {};
+document.body.addEventListener("input", (ev) => {
+  if (!ev.target.matches("input.filtre")) return;
+  filtres[ev.target.dataset.filtre] = ev.target.value;
+  filtrer(ev.target.dataset.filtre);
+});
+
+function remettreFiltres() {
+  for (const champ of document.querySelectorAll("input.filtre")) {
+    const v = filtres[champ.dataset.filtre];
+    if (v !== undefined && champ.value !== v) champ.value = v;
+  }
+}
+
+document.body.addEventListener("htmx:afterSwap", () => { remettreFiltres(); appliquer(); });
+document.body.addEventListener("htmx:sseMessage", appliquer);
+appliquer();

@@ -67,6 +67,11 @@ type Session struct {
 	// changement reçu, rempli par le cœur.
 	Started time.Time `json:"started"`
 	Updated time.Time `json:"updated"`
+	// Activity : dernière activité dans l'outil (dernier message, réponse ou
+	// appel d'outil), donnée par la source ; zéro : inconnue. Contrairement
+	// à Updated, elle ne bouge pas quand le serveur redémarre ou relit une
+	// session.
+	Activity time.Time `json:"activity"`
 }
 
 // Kind : sorte de demande.

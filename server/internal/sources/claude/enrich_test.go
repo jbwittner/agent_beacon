@@ -123,7 +123,11 @@ func TestBootstrap(t *testing.T) {
 		ContextTokens: 2 + 949 + 118277,
 	}
 	got := x
-	got.ID, got.Source, got.Started, got.Updated = "", "", time.Time{}, time.Time{}
+	got.ID, got.Source, got.Started, got.Updated, got.Activity = "", "", time.Time{}, time.Time{}, time.Time{}
+	// Sans hook, l'activité est le dernier horodatage du transcript.
+	if x.Activity.IsZero() || x.Activity.Before(x.Started) {
+		t.Errorf("activité %v (début %v)", x.Activity, x.Started)
+	}
 	if got != want {
 		t.Errorf("s1 : %+v\nattendu %+v", got, want)
 	}

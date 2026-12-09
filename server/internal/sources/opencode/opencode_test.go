@@ -299,9 +299,9 @@ func TestInitialState(t *testing.T) {
 	s := r.waitFor(t, "état initial", func(s core.Snapshot) bool { return healthy(s) && len(s.Sessions) == 2 && len(s.Requests) == 1 })
 	root, _ := sessionOf(s, "ses_root")
 	want := core.Session{ID: "opencode/ses_root", Source: Name, Tool: Name, Provider: "copilot", Project: "site-web", Title: "Refonte du menu",
-		Model: "claude-haiku-5.5", Branch: "fix/menu", State: core.Waiting, ContextTokens: 11654, Started: t0.Add(-61 * time.Minute)}
+		Model: "claude-haiku-5.5", Branch: "fix/menu", State: core.Waiting, ContextTokens: 11654, Started: t0.Add(-61 * time.Minute), Activity: t0} // activité : celle du sous-agent
 	root.Updated = time.Time{}
-	root.Started = root.Started.UTC()
+	root.Started, root.Activity = root.Started.UTC(), root.Activity.UTC()
 	if root != want {
 		t.Errorf("racine :\n%+v\nattendu\n%+v", root, want)
 	}
