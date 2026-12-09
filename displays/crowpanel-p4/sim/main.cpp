@@ -338,6 +338,8 @@ int run_captures(const Options& opt) {
         std::printf("# capture %s\n", path.c_str());
         break;
       }
+      case beacon::host::Step::Kind::Touch:
+        break;  // pas encore de pointeur dans ce simulateur
       case beacon::host::Step::Kind::Quit:
         return 0;
     }

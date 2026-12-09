@@ -21,6 +21,9 @@
 //	@shot <nom>   moment d'une capture ; ici une pause (Player.Pause) pour
 //	              regarder l'écran (les simulateurs graphiques rejouent
 //	              eux-mêmes le scénario pour écrire le PNG : -captures)
+//	@touch <x> <y> appui bref à cette position (pixels de l'écran) ; ici
+//	              une pause (Player.Pause) : le toucher se fait à la main
+//	              (les simulateurs graphiques le rejouent : -captures)
 //	@quit         fin du scénario (sinon le joueur continue le battement
 //	              jusqu'à Ctrl-C)
 package scenario
@@ -44,10 +47,11 @@ import (
 type Kind int
 
 const (
-	Send Kind = iota // envoyer Message
-	Wait             // attendre Duration
-	Shot             // capture : Name
-	Quit             // fin
+	Send  Kind = iota // envoyer Message
+	Wait              // attendre Duration
+	Shot              // capture : Name
+	Touch             // toucher l'écran en X, Y
+	Quit              // fin
 )
 
 // Step : une commande du scénario.
@@ -58,6 +62,7 @@ type Step struct {
 	Type     string // Send : type du message
 	Duration time.Duration
 	Name     string
+	X, Y     int // Touch : position en pixels de l'écran
 }
 
 // Parse lit un scénario. Erreur (avec le numéro de ligne) : JSON invalide,
@@ -103,10 +108,16 @@ func Parse(r io.Reader) ([]Step, error) {
 					return nil, fmt.Errorf("ligne %d : @shot attend un nom", n)
 				}
 				steps = append(steps, Step{Line: n, Kind: Shot, Name: arg})
+			case "@touch":
+				x, y, ok := touchArgs(arg)
+				if !ok {
+					return nil, fmt.Errorf("ligne %d : @touch attend deux coordonnées : %q", n, arg)
+				}
+				steps = append(steps, Step{Line: n, Kind: Touch, X: x, Y: y})
 			case "@quit":
 				steps = append(steps, Step{Line: n, Kind: Quit})
 			default:
-				return nil, fmt.Errorf("ligne %d : commande inconnue %s (@wait, @shot, @quit)", n, cmd)
+				return nil, fmt.Errorf("ligne %d : commande inconnue %s (@wait, @shot, @touch, @quit)", n, cmd)
 			}
 		default:
 			return nil, fmt.Errorf("ligne %d : ni message JSON, ni commande @, ni commentaire //", n)
@@ -181,6 +192,11 @@ func (p *Player) Run(ctx context.Context, steps []Step) error {
 			}
 		case Shot:
 			p.printf("# capture « %s » (ligne %d)\n", s.Name, s.Line)
+			if done, err := p.idle(ctx, p.Pause); done || err != nil {
+				return err
+			}
+		case Touch:
+			p.printf("# toucher (%d, %d) : à faire à la main (ligne %d)\n", s.X, s.Y, s.Line)
 			if done, err := p.idle(ctx, p.Pause); done || err != nil {
 				return err
 			}
@@ -322,4 +338,18 @@ func (p *Player) idle(ctx context.Context, d time.Duration) (done bool, err erro
 			return false, fmt.Errorf("lecture du port : %w", err)
 		}
 	}
+}
+
+// touchArgs : « x y », deux entiers positifs ou nuls.
+func touchArgs(arg string) (x, y int, ok bool) {
+	parts := strings.Fields(arg)
+	if len(parts) != 2 {
+		return 0, 0, false
+	}
+	x, errX := strconv.Atoi(parts[0])
+	y, errY := strconv.Atoi(parts[1])
+	if errX != nil || errY != nil || x < 0 || y < 0 {
+		return 0, 0, false
+	}
+	return x, y, true
 }

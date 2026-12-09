@@ -50,7 +50,7 @@ TEST(scenario_refus) {
   CHECK_EQ(error_of("@wait -5"), std::string("ligne 1 : @wait attend des millisecondes : \"-5\""));
   CHECK_EQ(error_of("@wait"), std::string("ligne 1 : @wait attend des millisecondes : \"\""));
   CHECK_EQ(error_of("@shot"), std::string("ligne 1 : @shot attend un nom"));
-  CHECK_EQ(error_of("@touch 10 10"), std::string("ligne 1 : commande inconnue @touch (@wait, @shot, @quit)"));
+  CHECK_EQ(error_of("@toucher 10 10"), std::string("ligne 1 : commande inconnue @toucher (@wait, @shot, @touch, @quit)"));
   CHECK_EQ(error_of("bonjour"), std::string("ligne 1 : ni message JSON, ni commande @, ni commentaire //"));
 }
 
@@ -74,4 +74,18 @@ TEST(scenario_fichiers_du_depot) {
     CHECK_EQ(error, std::string());
     CHECK(!steps.empty());
   }
+}
+
+TEST(scenario_touch) {
+  std::vector<Step> steps;
+  std::string error;
+  CHECK(parse_scenario("@touch 240 30", steps, error));
+  CHECK_EQ(steps.size(), size_t(1));
+  CHECK(steps[0].kind == Step::Kind::Touch);
+  CHECK_EQ(steps[0].x, 240);
+  CHECK_EQ(steps[0].y, 30);
+  for (const char* bad : {"@touch", "@touch 10", "@touch -1 5", "@touch a b", "@touch 1 2 3"}) {
+    CHECK(error_of(bad).rfind("ligne 1 : @touch attend deux coordonnées : ", 0) == 0);
+  }
+  CHECK_EQ(error_of("@touch 10"), std::string("ligne 1 : @touch attend deux coordonnées : \"10\""));
 }

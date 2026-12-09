@@ -7,6 +7,7 @@
 //   // texte      commentaire ; ligne vide ignorée
 //   @wait <ms>    attente
 //   @shot <nom>   capture
+//   @touch <x> <y> appui bref à cette position
 //   @quit         fin
 //
 // Jamais compilé pour une carte.
@@ -20,13 +21,14 @@
 namespace beacon::host {
 
 struct Step {
-  enum class Kind { Send, Wait, Shot, Quit };
+  enum class Kind { Send, Wait, Shot, Touch, Quit };
   Kind kind = Kind::Send;
   int line = 0;         // numéro de ligne dans le fichier
   std::string message;  // Send : la ligne JSON telle quelle, sans saut de ligne
   std::string type;     // Send : type du message
   uint64_t ms = 0;      // Wait
   std::string name;     // Shot
+  int x = 0, y = 0;     // Touch : position en pixels de l'écran
 };
 
 // parse_scenario : faux avec error en français (« ligne N : … ») si une

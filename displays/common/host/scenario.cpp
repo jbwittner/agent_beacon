@@ -19,6 +19,21 @@ bool fail(std::string& error, int line, const std::string& text) {
   return false;
 }
 
+// number : entier positif ou nul de 1 à 6 chiffres.
+bool number(std::string_view s, int& out) {
+  if (s.empty() || s.size() > 6 || s.find_first_not_of("0123456789") != std::string_view::npos) return false;
+  out = std::stoi(std::string(s));
+  return true;
+}
+
+// touch_args : « x y », deux entiers positifs ou nuls séparés d'espaces.
+bool touch_args(std::string_view arg, int& x, int& y) {
+  size_t sp = arg.find(' ');
+  if (sp == std::string_view::npos) return false;
+  std::string_view rest = trim(arg.substr(sp + 1));
+  return rest.find(' ') == std::string_view::npos && number(arg.substr(0, sp), x) && number(rest, y);
+}
+
 }  // namespace
 
 bool parse_scenario(std::string_view text, std::vector<Step>& out, std::string& error) {
@@ -61,10 +76,15 @@ bool parse_scenario(std::string_view text, std::vector<Step>& out, std::string& 
         if (arg.empty()) return fail(error, n, "@shot attend un nom");
         step.kind = Step::Kind::Shot;
         step.name = std::string(arg);
+      } else if (cmd == "@touch") {
+        if (!touch_args(arg, step.x, step.y)) {
+          return fail(error, n, "@touch attend deux coordonnées : \"" + std::string(arg) + "\"");
+        }
+        step.kind = Step::Kind::Touch;
       } else if (cmd == "@quit") {
         step.kind = Step::Kind::Quit;
       } else {
-        return fail(error, n, "commande inconnue " + std::string(cmd) + " (@wait, @shot, @quit)");
+        return fail(error, n, "commande inconnue " + std::string(cmd) + " (@wait, @shot, @touch, @quit)");
       }
     } else {
       return fail(error, n, "ni message JSON, ni commande @, ni commentaire //");

@@ -53,7 +53,12 @@ func TestParseErrors(t *testing.T) {
 		`@wait -5`,
 		`@wait 1s`,
 		`@shot`,
-		`@touch 1 2`,
+		`@toucher 1 2`,
+		`@touch`,
+		`@touch 10`,
+		`@touch -1 5`,
+		`@touch a b`,
+		`@touch 1 2 3`,
 		`texte libre`,
 	} {
 		if _, err := Parse(strings.NewReader("// x\n" + bad + "\n")); err == nil || !strings.Contains(err.Error(), "ligne 2") {
@@ -307,5 +312,23 @@ func TestPlayerSilentAfterError(t *testing.T) {
 	case l := <-d.lines:
 		t.Fatalf("envoyé après error : %s", l)
 	case <-time.After(50 * time.Millisecond):
+	}
+}
+
+func TestParseTouch(t *testing.T) {
+	steps, err := Parse(strings.NewReader("@touch 240 30\n"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if s := steps[0]; s.Kind != Touch || s.X != 240 || s.Y != 30 || s.Line != 1 {
+		t.Errorf("toucher : %+v", s)
+	}
+	_, err = Parse(strings.NewReader("@touch 10\n"))
+	if err == nil || err.Error() != `ligne 1 : @touch attend deux coordonnées : "10"` {
+		t.Errorf("erreur : %v", err)
+	}
+	_, err = Parse(strings.NewReader("@toucher 1 2\n"))
+	if err == nil || err.Error() != "ligne 1 : commande inconnue @toucher (@wait, @shot, @touch, @quit)" {
+		t.Errorf("erreur : %v", err)
 	}
 }

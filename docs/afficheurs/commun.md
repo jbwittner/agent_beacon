@@ -109,6 +109,7 @@ Une commande par ligne :
 | `// texte`, ligne vide | ignorée |
 | `@wait <ms>` | attente |
 | `@shot <nom>` | moment d'une capture ; ici une pause (`-pause`, 3 s par défaut) pour regarder l'écran ; les simulateurs graphiques rejouent eux-mêmes le scénario pour écrire le PNG (`./dev.sh captures crowpanel-p4`, [crowpanel-p4.md](crowpanel-p4.md#simulateur)) |
+| `@touch <x> <y>` | appui bref à cette position (pixels de l'écran) ; ici une pause (`-pause`) : le toucher se fait à la main ; les simulateurs graphiques le rejouent eux-mêmes en mode captures |
 | `@quit` | fin ; sans lui, le joueur continue le battement jusqu'à Ctrl-C |
 
 Comme le serveur, le joueur n'écrit rien avant un `hello` valide (45 s au plus), renvoie le dernier instantané toutes les 10 s (battement), repart à `seq` 1 si l'écran se présente de nouveau, et se tait après un `error`. Il affiche ce que l'écran envoie (décisions, acquittements, journal de démarrage d'une carte) sans rien décider. Il prend le port en exclusivité : si le serveur le tient, « Libérer » l'écran dans l'onglet Afficheurs, ou arrêter le serveur. Un test vérifie que chaque scénario du dépôt se lit et que chaque instantané ne porte que des champs du protocole.
