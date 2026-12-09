@@ -307,9 +307,12 @@ func serve(args []string) error {
 	page := &web.Server{Core: c, Version: version, Port: cfg.Web.Port, Log: logger, Info: info, Usage: usage, Token: token, Claude: claudeSrc, Hooks: hooksCheck,
 		PageToken: pageToken, Reprise: reprise, HooksAction: hooksAction(currentTimeout), Journal: recent, USB: ports, Config: live, IconStatus: icon.Status, Quotas: quotaDetails, Links: links, Displays: links.Store}
 	ports.OnChange = func() {
-		links.Ports(portsNow(ports))
+		linkPorts(links, ports)
 		page.Refresh()
 	}
+	// Une liaison qui change d'état (reliée, perdue, libérée…) prévient la
+	// page et l'icône aussitôt.
+	links.OnChange = page.Refresh
 	accessWritten := ""
 	var ln net.Listener
 	if cfg.Web.Port == 0 {
@@ -492,11 +495,23 @@ func logReprise(cache, quotaDir string, h *quotas.History, logger *log.Logger) {
 		r.History.Read, r.History.Imported, r.History.Skipped, r.History.Unreadable, r.State[quotas.Claude], r.State[quotas.Copilot])
 }
 
-// portsNow : le dernier relevé USB ; en erreur (ioreg illisible), aucun port,
-// donc aucune liaison ouverte ni conservée.
-func portsNow(w *usb.Watcher) []usb.Port {
-	ports, _, _ := w.Ports()
-	return ports
+// portsSink : ce que linkPorts appelle du gestionnaire des liaisons.
+type portsSink interface {
+	Ports([]usb.Port)
+	Reload()
+}
+
+// linkPorts passe le dernier relevé USB au gestionnaire. Relevé en erreur
+// (ioreg illisible) ou pas encore fait : afficheurs.json seul est relu ; les
+// liaisons et les blocages restent (une liste vide fermerait tout et
+// oublierait qu'un écran a été libéré pour être flashé).
+func linkPorts(links portsSink, w *usb.Watcher) {
+	ports, err, at := w.Ports()
+	if err != nil || at.IsZero() {
+		links.Reload()
+		return
+	}
+	links.Ports(ports)
 }
 
 // watchLinks passe le relevé USB au gestionnaire toutes les 10 s, qu'il ait
@@ -510,7 +525,7 @@ func watchLinks(ctx context.Context, links *link.Manager, w *usb.Watcher, change
 		case <-ctx.Done():
 			return
 		case <-t.C:
-			links.Ports(portsNow(w))
+			linkPorts(links, w)
 			changed()
 		}
 	}

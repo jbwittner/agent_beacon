@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"os"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -269,4 +270,177 @@ func TestManagerSettingsChange(t *testing.T) {
 		t.Errorf("seq %d, %d sessions", snap.Seq, len(snap.Sessions))
 	}
 	r.m.Settings("inconnu") // sans effet
+}
+
+// Un hello dont l'id est encore tenu par une liaison en fermeture (même
+// écran rebranché sur un autre port, carte figée rouverte) est ignoré : ni
+// error ni blocage ; le hello suivant, l'ancienne liaison finie, relie.
+func TestManagerClaimWhileClosing(t *testing.T) {
+	r := newRig(t, "")
+	old := &link{path: "/dev/cu.ancien", req: &end{}}
+	r.m.mu.Lock()
+	r.m.ids["rond-1"] = old
+	r.m.mu.Unlock()
+	r.m.Ports([]usb.Port{round(pathA)})
+	d := r.op.next(pathA)
+	d.send(hello("rond-1", true))
+	d.silent(100 * time.Millisecond)
+	if s := r.status(pathA); s.State != StateWaitHello {
+		t.Fatalf("état : %+v", s)
+	}
+	r.m.mu.Lock()
+	delete(r.m.ids, "rond-1") // l'ancienne liaison a fini
+	r.m.mu.Unlock()
+	d.send(hello("rond-1", true))
+	if snap := d.snapshot(); snap.Seq != 1 {
+		t.Errorf("seq %d", snap.Seq)
+	}
+	r.waitState(pathA, StateLinked)
+}
+
+// Un refus levé (displays.enabled faux puis vrai, afficheurs.json cassé puis
+// corrigé) remontre l'état d'avant d'un port bloqué ou en attente — et donc
+// son bouton dans la page (Réessayer, Reprendre) —, sans le rouvrir.
+func TestManagerRefusalLiftedRestoresState(t *testing.T) {
+	disable := func(r *rig) { r.m.SetEnabled(false) }
+	enable := func(r *rig) { r.m.SetEnabled(true) }
+	breakFile := func(r *rig) {
+		if err := os.WriteFile(r.file, []byte(`{"ports_exclu":[]}`), 0o600); err != nil {
+			r.t.Fatal(err)
+		}
+		r.m.Ports([]usb.Port{round(pathA)})
+	}
+	fixFile := func(r *rig) {
+		if err := os.WriteFile(r.file, []byte(`{}`), 0o600); err != nil {
+			r.t.Fatal(err)
+		}
+		r.m.Ports([]usb.Port{round(pathA)})
+	}
+	noHello := func(r *rig) string {
+		r.m.Ports([]usb.Port{round(pathA)})
+		d := r.op.next(pathA)
+		r.advance(HelloTimeout)
+		d.closed()
+		r.waitState(pathA, StateNoHello)
+		return StateNoHello
+	}
+	released := func(r *rig) string {
+		d, _ := r.linked(pathA, "rond-1")
+		if err := r.m.Release("rond-1"); err != nil {
+			r.t.Fatal(err)
+		}
+		d.closed()
+		r.waitState(pathA, StateReleased)
+		return StateReleased
+	}
+	frozen := func(r *rig) string {
+		r.m.Ports([]usb.Port{round(pathA)})
+		d := r.op.nextIdle(pathA)
+		d.send(hello("rond-1", true))
+		return r.waitState(pathA, StateFrozen).State
+	}
+	for _, c := range []struct {
+		name       string
+		block      func(*rig) string
+		off, on    func(*rig)
+		refusal    string
+		resumeOpen func(*rig)
+	}{
+		{"pas de hello, bascule", noHello, disable, enable, StateDisabled, func(r *rig) { r.m.Retry(pathA) }},
+		{"pas de hello, fichier corrigé", noHello, breakFile, fixFile, StateBroken, func(r *rig) { r.m.Retry(pathA) }},
+		{"libéré, bascule", released, disable, enable, StateDisabled, func(r *rig) { r.m.Resume("rond-1") }},
+		{"libéré, fichier corrigé", released, breakFile, fixFile, StateBroken, func(r *rig) { r.m.Resume("rond-1") }},
+		{"figé, bascule", frozen, disable, enable, StateDisabled, func(r *rig) { r.advance(RetryDelay) }},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			r := newRig(t, "")
+			want := c.block(r)
+			opened := r.op.count(pathA)
+			c.off(r)
+			r.waitState(pathA, c.refusal)
+			c.on(r)
+			if s := r.status(pathA); s.State != want {
+				t.Fatalf("après la levée du refus : %q, attendu %q", s.State, want)
+			}
+			time.Sleep(50 * time.Millisecond)
+			if n := r.op.count(pathA); n != opened {
+				t.Fatalf("rouvert : %d ouvertures au lieu de %d", n, opened)
+			}
+			c.resumeOpen(r)
+			r.op.nextIdle(pathA)
+		})
+	}
+}
+
+// Exclure à la main le jumeau /dev/tty.X d'un port exclut aussi /dev/cu.X.
+func TestManagerExcludedTwin(t *testing.T) {
+	r := newRig(t, `{"ports_exclus":["/dev/tty.usbmodem101"]}`)
+	r.m.Ports([]usb.Port{round(pathA)})
+	r.waitState(pathA, StateExcluded)
+	r.noOpen()
+}
+
+// La page et l'icône sont prévenues quand l'état d'un port change (OnChange),
+// sans attendre leur prochain rendu.
+func TestManagerOnChange(t *testing.T) {
+	var mu sync.Mutex
+	calls := 0
+	count := func() int {
+		mu.Lock()
+		defer mu.Unlock()
+		return calls
+	}
+	r := newRig(t, "", func(m *Manager) {
+		m.OnChange = func() {
+			mu.Lock()
+			calls++
+			mu.Unlock()
+		}
+	})
+	r.m.Ports([]usb.Port{round(pathA)})
+	d := r.op.next(pathA)
+	eventually(t, "prévenu de l'attente du hello", func() bool { return count() >= 1 })
+	before := count()
+	d.send(hello("rond-1", true))
+	d.snapshot()
+	eventually(t, "prévenu de la liaison", func() bool { return count() > before })
+	before = count()
+	r.m.Release("rond-1")
+	d.closed()
+	eventually(t, "prévenu de la libération", func() bool { return count() > before })
+	before = count()
+	r.advance(time.Second) // rien ne change
+	time.Sleep(50 * time.Millisecond)
+	if n := count(); n != before {
+		t.Errorf("prévenu sans changement : %d appels de plus", n-before)
+	}
+}
+
+// Reload (relevé USB en erreur) relit afficheurs.json sans toucher aux ports :
+// liaisons et blocages restent, une édition à la main est adoptée.
+func TestManagerReload(t *testing.T) {
+	r := newRig(t, "")
+	dA, _ := r.linked(pathA, "rond-a")
+	r.m.Ports([]usb.Port{round(pathA), round(pathB)})
+	dB := r.op.next(pathB)
+	dB.send(hello("rond-b", true))
+	dB.snapshot()
+	if err := r.m.Release("rond-b"); err != nil {
+		t.Fatal(err)
+	}
+	dB.closed()
+	r.waitState(pathB, StateReleased)
+	r.m.Reload()
+	r.advance(protocol.Heartbeat)
+	dA.snapshot() // battement : la liaison continue
+	if s := r.status(pathB); s.State != StateReleased {
+		t.Errorf("blocage oublié : %+v", s)
+	}
+	if n := r.op.count(pathB); n != 1 {
+		t.Errorf("libéré rouvert : %d ouvertures", n)
+	}
+	r.edit(func(f *displays.File) { f.Excluded = append(f.Excluded, pathA) })
+	r.m.Reload()
+	dA.closed()
+	r.waitState(pathA, StateExcluded)
 }

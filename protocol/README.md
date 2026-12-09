@@ -21,9 +21,10 @@ sequenceDiagram
     participant A as Afficheur
     participant S as Serveur
     Note over A,S: le serveur n'écrit rien sur un port avant un hello reconnu
-    loop toutes les 2 s, tant que le serveur ne répond pas
+    loop toutes les 2 s, tant que le serveur ne répond pas (et de nouveau dès 12 s sans message du serveur)
         A->>S: hello (id, modèle, firmware, rubriques, taille maximale)
     end
+    Note over S: port fermé sans hello reconnu en 45 s
     alt protocole différent
         S->>A: error (texte à afficher)
         Note over S: plus rien sur ce port
@@ -46,7 +47,8 @@ sequenceDiagram
 ```
 
 - **Battement** : sans changement, le serveur renvoie l'instantané toutes les **10 s** ; l'afficheur envoie `ping` au même rythme.
-- **Perte de liaison** : sans message valide pendant **30 s**, l'afficheur montre « Déconnecté » et **oublie tout** (sessions, demandes, notifications) ; le serveur, de son côté, considère l'afficheur parti (carte figée, câble débranché). À la reconnexion, l'afficheur renvoie `hello`.
+- **Reprise des `hello`** : dès **12 s** sans message du serveur, l'afficheur recommence ses `hello` toutes les **2 s**, sans attendre la perte de liaison ni rien effacer : un serveur redémarré, ou un port rouvert (Libérer puis Reprendre dans la page, nouvel essai après une carte figée), ne lit rien avant un `hello` et ferme le port s'il n'en reçoit pas en **45 s**. Un `snapshot` reçu arrête la répétition.
+- **Perte de liaison** : sans message valide pendant **30 s**, l'afficheur montre « Déconnecté » et **oublie tout** (sessions, demandes, notifications) ; le serveur, de son côté, considère l'afficheur parti (carte figée, câble débranché). L'afficheur continue ses `hello` toutes les 2 s jusqu'à la reconnexion.
 - Un nouveau `hello` sur une liaison ouverte la recommence : `seq` repart à 1, rien ne sonne.
 - **Jamais d'autorisation implicite** : liaison perdue, `result` non reçu, serveur arrêté ne valent jamais autorisation. Une demande non décidée revient au dialogue normal de l'outil à son délai.
 
@@ -54,7 +56,7 @@ sequenceDiagram
 
 ### `hello`
 
-Premier message, à chaque connexion, répété toutes les 2 s tant que le serveur ne s'est pas manifesté (le serveur ne lit qu'à ce moment-là, il n'écrit rien avant). Exemples : [`examples/hello-round-s3.json`](examples/hello-round-s3.json) (rond : quotas, agents, notifications, sans boutons), [`examples/hello-crowpanel-p4.json`](examples/hello-crowpanel-p4.json) (CrowPanel : tout, avec boutons, 64 Kio).
+Premier message, à chaque connexion, répété toutes les 2 s tant que le serveur ne s'est pas manifesté, et de nouveau dès 12 s sans message du serveur (le serveur ne lit qu'à ce moment-là, il n'écrit rien avant, et ferme le port sans `hello` en 45 s). Exemples : [`examples/hello-round-s3.json`](examples/hello-round-s3.json) (rond : quotas, agents, notifications, sans boutons), [`examples/hello-crowpanel-p4.json`](examples/hello-crowpanel-p4.json) (CrowPanel : tout, avec boutons, 32 Kio).
 
 | Champ | Type | Sens |
 | --- | --- | --- |
@@ -65,7 +67,7 @@ Premier message, à chaque connexion, répété toutes les 2 s tant que le serve
 | `can_reply` | booléen | l'écran a des boutons Autoriser / Refuser |
 | `sounds` | booléen | l'écran sonne : le serveur dit quand (`sound`) |
 | `sections` | liste de textes | rubriques que le firmware **sait** afficher, parmi le [catalogue](#rubriques) ; une rubrique inconnue est ignorée, `session_details` aussi (c'est un réglage du serveur) |
-| `max_bytes` | entier | taille maximale d'un message du serveur que l'écran accepte, saut de ligne compris ; ramenée entre **4 096** et **262 144** ; absente : **16 384** |
+| `max_bytes` | entier | taille maximale d'un message du serveur que l'écran accepte, saut de ligne compris ; ramenée entre **4 096** et **262 144** ; absente ou **0** : **16 384** (voir [débit](#débit-du-lien-série)) |
 
 `protocol`, `id`, `model` et `firmware` sont obligatoires : sans eux, ou avec un `id` mal formé, le `hello` est ignoré comme tout message invalide.
 
@@ -214,6 +216,10 @@ Un instantané encodé ne dépasse **jamais** `max_bytes` (saut de ligne compris
 
 Les **quotas**, les **agents** et la **première notification** restent toujours, et `more` compte toujours toute la file. Le serveur retire le moins possible : un élément de plus ne tiendrait pas. Si cela ne suffit pas encore (cas pathologique : beaucoup de fournisseurs, textes énormes), il raccourcit les textes de ce qui reste (« … ») ; en dernier recours seulement, les derniers quotas et agents partent.
 
+## Débit du lien série
+
+Le port est réglé à **115 200 bauds** : sans effet sur l'USB natif de l'ESP32-S3 (rond), mais c'est le vrai débit du pont **CH340** du CrowPanel, soit environ **11,5 Ko/s** (10 bits par octet). Un instantané de 64 Kio y met près de **6 s**, et occupe donc le lien la moitié du temps au rythme du battement. Le serveur accorde à chaque écriture 2 s plus le temps de passer ses octets à ce débit (au-delà : carte figée) ; un écran derrière un pont série a intérêt à annoncer un `max_bytes` modeste (**32 768** pour le CrowPanel : moins de 3 s par instantané plein).
+
 ## Limites
 
 | | Valeur |
@@ -223,6 +229,7 @@ Les **quotas**, les **agents** et la **première notification** restent toujours
 | `id` | 1 à 64 caractères parmi `A-Z a-z 0-9 . _ -` |
 | Battement | 10 s dans chaque sens |
 | Perte de liaison | 30 s sans message valide |
+| `hello` | toutes les 2 s tant que le serveur ne répond pas, et dès 12 s sans message du serveur ; le serveur l'attend 45 s après l'ouverture du port |
 | Textes, en caractères, « … » compris | nom de session et titre 80 ; projet, libellé, modèle, légendes 40 ; branche 60 ; commande ou question 400 ; description 200 ; message plein écran 200 |
 
 Ces longueurs sont un garde-fou de taille ; l'écran tronque ensuite à sa police. Les caractères de contrôle (sauts de ligne compris) deviennent des espaces.

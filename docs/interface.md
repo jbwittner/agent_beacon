@@ -66,7 +66,7 @@ Les boutons des ports :
 | **Ne jamais ouvrir** | port `/dev/cu.*` d'un VID:PID connu ou de `usb_en_plus`, pas exclu | ajouté à `ports_exclus` : jamais ouvert (une autre carte ESP32, par exemple) ; une liaison en cours est fermée dans la seconde |
 | **Autoriser** | port exclu, branché ou non | retiré de `ports_exclus` |
 | **Essayer ce port** | port `/dev/cu.*` d'un VID:PID inconnu, après confirmation | VID:PID ajouté à `usb_en_plus` : ses ports sont ouverts (DTR et RTS bas, rien écrit avant un `hello` valide) |
-| **Réessayer** | port sans hello en 15 s, refusé (protocole, identifiant déjà relié), perdu, figé ou d'ouverture impossible | nouvel essai tout de suite, sans attendre un rebranchement ou le délai |
+| **Réessayer** | port sans hello en 45 s, refusé (protocole, identifiant déjà relié), perdu, figé ou d'ouverture impossible | nouvel essai tout de suite, sans attendre un rebranchement ou le délai |
 
 Le morceau arrive par le flux comme les autres onglets (états, tailles et aperçus changent), mais `page.js` ne le remplace pas tant qu'une fiche est **modifiée** : un nom ou une case qui diffère de ce que le serveur a rendu (remettre la valeur d'avant lève la suspension). La saisie n'est jamais remplacée sous les doigts ; pendant ce temps, un bandeau sous la barre dit « Mise à jour de l'onglet suspendue : fiche non enregistrée ». Une action sur la carte (Enregistrer, Libérer, Reprendre, Oublier) qui aboutit, ou qui répond 404 (fiche disparue) ou 409 (fichier changé), lève la suspension pour cette carte : elle est remplacée au rendu suivant (15 s au plus). Une fiche qui disparaît de la page ne bloque plus rien. Les aperçus ouverts restent ouverts d'un rendu à l'autre.
 

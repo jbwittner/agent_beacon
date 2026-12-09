@@ -22,9 +22,18 @@ import (
 // Baud : débit du port.
 const Baud = 115200
 
-// WriteTimeout : une écriture qui ne passe pas dans ce délai (carte figée qui
-// ne lit plus, tampon plein) échoue avec os.ErrDeadlineExceeded.
+// WriteTimeout : part fixe du délai d'une écriture (WriteTimeoutFor) ; une
+// écriture qui ne passe pas dans son délai (carte figée qui ne lit plus,
+// tampon plein) échoue avec os.ErrDeadlineExceeded.
 const WriteTimeout = 2 * time.Second
+
+// WriteTimeoutFor : délai d'une écriture de n octets, WriteTimeout plus le
+// temps de les passer à Baud (10 bits par octet : 8N1). Au travers du pont
+// CH340 du CrowPanel, 64 Kio prennent près de 6 s : un délai fixe de 2 s
+// déclarerait la carte figée à chaque gros instantané.
+func WriteTimeoutFor(n int) time.Duration {
+	return WriteTimeout + time.Duration(n)*10*time.Second/Baud
+}
 
 // CloseTimeout : au-delà, Close abandonne la fermeture (macOS peut bloquer
 // en fermant un port dont la carte ne lit plus) et renvoie une erreur.
@@ -38,7 +47,7 @@ var ErrNotCallout = errors.New("seuls les ports /dev/cu.* sont ouverts")
 var ErrUnsupported = errors.New("port série non pris en charge sur ce système")
 
 // Port : un port série ouvert. Read peut bloquer (une goroutine de lecture,
-// débloquée par Close). Chaque Write a WriteTimeout pour passer, sauf si
+// débloquée par Close). Chaque Write a WriteTimeoutFor(len(b)) pour passer, sauf si
 // l'appelant a posé son propre délai par SetWriteDeadline (le temps zéro
 // rend le délai par défaut). Close vide la file de sortie et abandonne
 // après CloseTimeout ; l'appeler de nouveau rend la même erreur.

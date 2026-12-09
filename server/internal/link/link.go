@@ -15,7 +15,7 @@
 //     avec cette réponse dans le dernier instantané qu'il a reçu ; rien
 //     d'autre (liaison perdue, carte figée, message illisible) ne décide ;
 //   - une carte figée ne bloque que sa propre liaison : écriture abandonnée
-//     après 2 s, fermeture bornée, nouvel essai après 30 s.
+//     après 2 s plus le temps de passer la ligne, fermeture bornée, nouvel essai après 30 s.
 //
 // Voir docs/serveur.md et protocol/README.md.
 package link
@@ -43,9 +43,12 @@ import (
 const (
 	// HelloTimeout : sans hello valide dans ce délai après l'ouverture, le
 	// port est fermé et n'est plus rouvert avant rebranchement ou Retry.
-	HelloTimeout = 15 * time.Second
-	// WriteTimeout : une écriture qui ne passe pas dans ce délai = carte
-	// figée.
+	// Plus long que protocol.HelloResume + quelques hello : un firmware qui
+	// croit encore la liaison vivante (redémarrage du serveur, Libérer puis
+	// Reprendre…) ne recommence ses hello qu'après 12 s sans message.
+	HelloTimeout = 45 * time.Second
+	// WriteTimeout : part fixe du délai d'écriture ; une ligne de n octets
+	// a serial.WriteTimeoutFor(n) pour passer, sinon carte figée.
 	WriteTimeout = serial.WriteTimeout
 	// RetryDelay : carte figée ou ouverture impossible : nouvel essai après
 	// ce délai.
@@ -116,6 +119,7 @@ func signal(ch chan struct{}) {
 // run : toute la vie de la liaison, de l'ouverture du port à sa fermeture.
 func (l *link) run(ctx context.Context) {
 	e := l.serve(ctx)
+	l.m.closing(l, e)
 	if l.unsub != nil {
 		l.unsub()
 	}
@@ -129,6 +133,15 @@ func (l *link) run(ctx context.Context) {
 }
 
 func (l *link) serve(ctx context.Context) end {
+	// Fermeture demandée, ou serveur arrêté, avant même l'ouverture : le
+	// port n'est pas ouvert du tout.
+	select {
+	case <-ctx.Done():
+		return end{}
+	case <-l.stop:
+		return end{}
+	default:
+	}
 	port, err := l.m.open(l.path)
 	if err != nil {
 		return end{retry: StateOpenFailed, reason: err.Error()}
@@ -143,6 +156,7 @@ func (l *link) serve(ctx context.Context) end {
 	lines := make(chan []byte)
 	readErr := make(chan error, 1)
 	go readLines(port, lines, readErr, l.quit)
+	go cutOnStop(port, l.stop, l.quit)
 
 	for {
 		var e *end
@@ -179,6 +193,17 @@ func (l *link) serve(ctx context.Context) end {
 		if e != nil {
 			return *e
 		}
+	}
+}
+
+// cutOnStop : la fermeture demandée coupe une écriture en cours (carte
+// figée) au lieu d'attendre son délai ; l'arrêt du serveur n'attend ainsi
+// que la fermeture bornée du port.
+func cutOnStop(port serial.Port, stop, quit <-chan struct{}) {
+	select {
+	case <-stop:
+		port.SetWriteDeadline(time.Now())
+	case <-quit:
 	}
 }
 
@@ -258,6 +283,8 @@ func (l *link) onHello(h protocol.Hello) *end {
 	}
 	if err := l.m.claim(h.ID, l); errors.Is(err, errClosing) {
 		return &end{}
+	} else if errors.Is(err, errOtherClosing) {
+		return nil
 	} else if err != nil {
 		l.writeMsg(protocol.Error{Type: protocol.TypeError, Text: fmt.Sprintf(TextDuplicate, h.ID)})
 		return &end{block: StateDuplicate, reason: err.Error()}
@@ -371,20 +398,29 @@ func (l *link) writeMsg(m any) *end {
 	return l.write(data)
 }
 
-// write : une ligne, abandonnée après WriteTimeout (carte figée). Rien
-// n'est écrit une fois la fermeture demandée.
+// write : une ligne, abandonnée après son délai (WriteTimeout plus le temps
+// de la passer à 115 200 bauds : carte figée). Rien n'est écrit une fois la
+// fermeture demandée.
 func (l *link) write(data []byte) *end {
 	select {
 	case <-l.stop:
 		return &end{}
 	default:
 	}
-	if err := l.port.SetWriteDeadline(time.Now().Add(l.m.writeTimeout())); err != nil {
+	wait := l.m.writeTimeout(len(data))
+	if err := l.port.SetWriteDeadline(time.Now().Add(wait)); err != nil {
 		return &end{block: StateLost, reason: "délai d'écriture : " + err.Error()}
+	}
+	// Fermeture demandée entre-temps : cutOnStop a peut-être déjà coupé,
+	// avant le délai posé ci-dessus.
+	select {
+	case <-l.stop:
+		return &end{}
+	default:
 	}
 	if _, err := l.port.Write(data); err != nil {
 		if errors.Is(err, os.ErrDeadlineExceeded) {
-			return &end{retry: StateFrozen, reason: fmt.Sprintf("écriture bloquée plus de %s", l.m.writeTimeout())}
+			return &end{retry: StateFrozen, reason: fmt.Sprintf("écriture bloquée plus de %s", wait.Round(100*time.Millisecond))}
 		}
 		return &end{block: StateLost, reason: "écriture : " + err.Error()}
 	}

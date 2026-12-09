@@ -76,7 +76,7 @@ type port struct {
 	closeFile func() error // f.Close ; remplacé par les tests
 
 	mu       sync.Mutex
-	deadline time.Time // posé par l'appelant ; zéro = WriteTimeout par écriture
+	deadline time.Time // posé par l'appelant ; zéro = WriteTimeoutFor(len(b)) par écriture
 
 	closeOnce sync.Once
 	closeErr  error
@@ -89,7 +89,7 @@ func (p *port) Write(b []byte) (int, error) {
 	d := p.deadline
 	p.mu.Unlock()
 	if d.IsZero() {
-		if err := p.f.SetWriteDeadline(time.Now().Add(WriteTimeout)); err != nil {
+		if err := p.f.SetWriteDeadline(time.Now().Add(WriteTimeoutFor(len(b)))); err != nil {
 			return 0, err
 		}
 	}

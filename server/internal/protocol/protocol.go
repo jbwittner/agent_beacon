@@ -37,6 +37,14 @@ const (
 	// considère la liaison perdue (l'afficheur montre « Déconnecté » et
 	// oublie tout).
 	LinkTimeout = 30 * time.Second
+	// HelloResume : sans message du serveur pendant ce délai, l'afficheur
+	// recommence ses hello toutes les HelloEvery (sans attendre LinkTimeout
+	// ni montrer « Déconnecté » pour autant) : un serveur redémarré, ou un
+	// port rouvert, ne lit qu'un hello. Le serveur attend un hello
+	// link.HelloTimeout (45 s) après l'ouverture.
+	HelloResume = 12 * time.Second
+	// HelloEvery : rythme des hello tant que le serveur ne répond pas.
+	HelloEvery = 2 * time.Second
 )
 
 // Taille maximale d'un message du serveur, en octets UTF-8, saut de ligne

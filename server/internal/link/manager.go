@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"log"
+	"maps"
 	"slices"
 	"strings"
 	"sync"
@@ -77,8 +78,12 @@ type Manager struct {
 	// Input construit l'entrée d'un instantané (quotas, message) ; nil :
 	// cœur seul, quotas du cœur.
 	Input func(core.Snapshot, time.Time) protocol.Input
+	// OnChange est appelée (depuis Run, hors verrou) quand l'état d'un port
+	// change : la page et l'icône se rafraîchissent sans attendre leur
+	// prochain rendu. nil : rien.
+	OnChange func()
 
-	writeDelay time.Duration // tests ; zéro : WriteTimeout
+	writeDelay time.Duration // tests ; zéro : serial.WriteTimeoutFor
 
 	mu       sync.Mutex
 	ctx      context.Context // nil avant Run
@@ -88,6 +93,8 @@ type Manager struct {
 	links    map[string]*link      // liaisons ouvertes ou en fermeture, par chemin
 	ids      map[string]*link      // liaisons reliées, par identifiant d'écran
 	wg       sync.WaitGroup
+	changed  chan struct{} // un état a changé : OnChange à appeler
+	shown    string        // empreinte des états à la dernière annonce
 }
 
 // portState : un port du relevé et ce qu'on a le droit d'en faire.
@@ -96,6 +103,21 @@ type portState struct {
 	block   string    // pas rouvert avant Retry, Resume ou rebranchement ; vide : libre
 	retryAt time.Time // pas rouvert avant
 	st      Status
+	// refused : st montre un refus (désactivé, fiches à corriger, exclu…) ;
+	// held : l'état de blocage ou d'attente à remontrer quand il est levé.
+	refused bool
+	held    struct {
+		state, reason string
+		since         time.Time
+	}
+}
+
+// hold : état de blocage ou d'attente du port, montré et gardé pour être
+// remontré après un refus (sinon le texte du refus resterait, et la page
+// perdrait le bouton Réessayer ou Reprendre).
+func (ps *portState) hold(state, reason string, now time.Time) {
+	ps.st.set(state, reason, now)
+	ps.held.state, ps.held.reason, ps.held.since = ps.st.State, ps.st.Reason, ps.st.Since
 }
 
 func (m *Manager) now() time.Time {
@@ -118,11 +140,12 @@ func (m *Manager) open(path string) (serial.Port, error) {
 	return serial.Open(path)
 }
 
-func (m *Manager) writeTimeout() time.Duration {
+// writeTimeout : délai d'écriture de n octets (serial.WriteTimeoutFor).
+func (m *Manager) writeTimeout(n int) time.Duration {
 	if m.writeDelay > 0 {
 		return m.writeDelay
 	}
-	return WriteTimeout
+	return serial.WriteTimeoutFor(n)
 }
 
 func (m *Manager) input() protocol.Input {
@@ -144,6 +167,7 @@ func (m *Manager) input() protocol.Input {
 func (m *Manager) init() {
 	if m.seen == nil {
 		m.seen, m.links, m.ids = map[string]*portState{}, map[string]*link{}, map[string]*link{}
+		m.changed = make(chan struct{}, 1)
 	}
 }
 
@@ -176,6 +200,10 @@ func (m *Manager) Run(ctx context.Context) {
 			return
 		case <-t.C:
 			m.tick()
+		case <-m.changed:
+			if m.OnChange != nil {
+				m.OnChange()
+			}
 		}
 	}
 }
@@ -196,10 +224,40 @@ func (m *Manager) tick() {
 // liaisons. Un port qui disparaît ferme sa liaison et oublie son état (un
 // port sans hello redevient essayable une fois rebranché).
 func (m *Manager) Ports(ports []usb.Port) {
+	m.refresh(ports, true)
+}
+
+// Reload : relit seulement afficheurs.json, sans relevé (ioreg en erreur) :
+// les ports, leurs liaisons et leurs blocages restent tels quels. Une liste
+// vide passée à Ports, elle, fermerait tout et oublierait qu'un écran a été
+// libéré pour être flashé.
+func (m *Manager) Reload() {
+	m.refresh(nil, false)
+}
+
+// refresh : afficheurs.json relu, puis le relevé ports adopté s'il y en a
+// un (withPorts).
+func (m *Manager) refresh(ports []usb.Port, withPorts bool) {
 	changed := m.Store.Reload()
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	m.init()
+	if withPorts {
+		m.adopt(ports)
+	}
+	m.reconcile()
+	if changed {
+		for _, l := range m.links {
+			if l.req == nil {
+				signal(l.reapply)
+			}
+		}
+	}
+}
+
+// adopt (verrou tenu) : le relevé devient la liste des ports vus ; un port
+// parti ferme sa liaison et oublie son état.
+func (m *Manager) adopt(ports []usb.Port) {
 	present := map[string]bool{}
 	for _, p := range ports {
 		present[p.Path] = true
@@ -221,14 +279,6 @@ func (m *Manager) Ports(ports []usb.Port) {
 		if l := m.links[path]; l != nil {
 			m.logf("afficheur %s : débranché", path)
 			m.stopLink(l, end{})
-		}
-	}
-	m.reconcile()
-	if changed {
-		for _, l := range m.links {
-			if l.req == nil {
-				signal(l.reapply)
-			}
 		}
 	}
 }
@@ -258,13 +308,13 @@ func (m *Manager) Release(id string) error {
 	defer m.mu.Unlock()
 	m.init()
 	l := m.ids[id]
-	if l == nil {
+	if l == nil || l.req != nil {
 		return fmt.Errorf("écran %s non relié", id)
 	}
 	delete(m.ids, id)
 	if ps := m.seen[l.path]; ps != nil {
 		ps.block = StateReleased
-		ps.st.set(StateReleased, "libéré depuis la page", m.now())
+		ps.hold(StateReleased, "libéré depuis la page", m.now())
 	}
 	m.logf("afficheur %s : %s libéré", l.path, id)
 	m.stopLink(l, end{})
@@ -341,10 +391,26 @@ func (m *Manager) refusal(ps *portState, f displays.File, broken error) (string,
 		return StateDisabled, ""
 	case broken != nil:
 		return StateBroken, broken.Error()
-	case slices.Contains(f.Excluded, p.Path):
+	case slices.ContainsFunc(f.Excluded, func(x string) bool { return samePort(x, p.Path) }):
 		return StateExcluded, "dans ports_exclus"
 	}
 	return "", ""
+}
+
+// samePort : même port, aux jumeaux près (/dev/tty.X exclu à la main exclut
+// /dev/cu.X : c'est le même appareil).
+func samePort(a, b string) bool {
+	return a == b || twin(a) == twin(b)
+}
+
+// twin : le nom du port sans /dev/tty. ni /dev/cu. ; tel quel sinon.
+func twin(p string) string {
+	for _, prefix := range []string{"/dev/tty.", "/dev/cu."} {
+		if rest, ok := strings.CutPrefix(p, prefix); ok && rest != "" {
+			return "/dev/" + rest
+		}
+	}
+	return p
 }
 
 // reconcile (verrou tenu) : ferme les liaisons des ports qui ne sont plus
@@ -371,7 +437,15 @@ func (m *Manager) reconcile() {
 				m.stopLink(l, end{})
 			}
 			ps.st.set(state, reason, now)
+			ps.refused = true
 			continue
+		}
+		if ps.refused {
+			// Refus levé : l'attente ou le blocage d'avant reparaît.
+			ps.refused = false
+			if ps.block != "" || now.Before(ps.retryAt) {
+				ps.st.State, ps.st.Reason, ps.st.Since = ps.held.state, ps.held.reason, ps.held.since
+			}
 		}
 		if l != nil || ps.block != "" || now.Before(ps.retryAt) {
 			continue
@@ -381,6 +455,24 @@ func (m *Manager) reconcile() {
 			continue
 		}
 		m.start(ps, now)
+	}
+	m.publish()
+}
+
+// publish (verrou tenu) : prévient Run (OnChange) si l'état, la raison ou
+// l'écran d'un port a changé depuis la dernière annonce, ou si un port est
+// apparu ou parti. Les tailles d'instantané, qui changent à chaque envoi,
+// n'y comptent pas.
+func (m *Manager) publish() {
+	paths := slices.Sorted(maps.Keys(m.seen))
+	var b strings.Builder
+	for _, p := range paths {
+		st := m.seen[p].st
+		fmt.Fprintf(&b, "%q %q %q %q %q\n", p, st.State, st.Reason, st.ID, st.Name)
+	}
+	if key := b.String(); key != m.shown {
+		m.shown = key
+		signal(m.changed)
 	}
 }
 
@@ -414,12 +506,19 @@ func (m *Manager) stopLink(l *link, e end) {
 // errClosing : la liaison est déjà en fermeture.
 var errClosing = errors.New("liaison en fermeture")
 
+// errOtherClosing : l'identifiant est encore tenu par une liaison en
+// fermeture ; le hello est ignoré, le suivant (2 s plus tard) reliera.
+var errOtherClosing = errors.New("identifiant tenu par une liaison en fermeture")
+
 // claim : l'identifiant id est à cette liaison ; refusé s'il est déjà relié
-// par une autre.
+// par une autre liaison vivante.
 func (m *Manager) claim(id string, l *link) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	if other := m.ids[id]; other != nil && other != l {
+		if other.req != nil {
+			return errOtherClosing
+		}
 		return fmt.Errorf("%s déjà relié par %s", id, other.path)
 	}
 	if l.req != nil {
@@ -441,6 +540,18 @@ func (m *Manager) update(l *link, fn func(*Status)) {
 	defer m.mu.Unlock()
 	if ps := m.seen[l.path]; ps != nil && m.links[l.path] == l && l.req == nil {
 		fn(&ps.st)
+		m.publish()
+	}
+}
+
+// closing : la liaison a fini de servir et ferme son port ; sa fin est
+// notée (si le gestionnaire n'en a pas demandé une) pour que son
+// identifiant ne bloque plus un autre port pendant la fermeture.
+func (m *Manager) closing(l *link, e end) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if l.req == nil {
+		l.req = &e
 	}
 }
 
@@ -469,10 +580,10 @@ func (m *Manager) ended(l *link, e end) {
 		switch {
 		case e.block != "":
 			ps.block = e.block
-			ps.st.set(e.block, e.reason, now)
+			ps.hold(e.block, e.reason, now)
 		case e.retry != "":
 			ps.retryAt = now.Add(RetryDelay)
-			ps.st.set(e.retry+" "+ps.retryAt.Format("15:04:05"), e.reason, now)
+			ps.hold(e.retry+" "+ps.retryAt.Format("15:04:05"), e.reason, now)
 		}
 	}
 	m.reconcile()

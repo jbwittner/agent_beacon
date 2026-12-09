@@ -248,12 +248,14 @@ type rig struct {
 	store *displays.Store
 	file  string
 	log   *syncBuf
+	// stop arrête le gestionnaire et le cœur et attend la fin de Run.
+	stop func()
 }
 
 // newRig : cœur réel avec la source factice « essai » (qui sait répondre),
 // fiches dans un dossier temporaire (contenu initial file, vide : absent),
 // gestionnaire lancé.
-func newRig(t *testing.T, file string) *rig {
+func newRig(t *testing.T, file string, opts ...func(*Manager)) *rig {
 	t.Helper()
 	clk := &clock{t: t0}
 	buf := &syncBuf{}
@@ -277,17 +279,23 @@ func newRig(t *testing.T, file string) *rig {
 	op := &opener{calls: map[string]int{}, fail: map[string]error{}, ready: map[string]chan *display{}, t: t}
 	store := displays.Open(path)
 	m := &Manager{Core: c, Store: store, Version: "test", Now: clk.Now, Open: op.open, Log: log.New(buf, "", 0)}
+	for _, o := range opts {
+		o(m)
+	}
 	runDone := make(chan struct{})
 	go func() { m.Run(ctx); close(runDone) }()
-	t.Cleanup(func() {
+	stop := func() {
 		cancel()
 		<-runDone
+	}
+	t.Cleanup(func() {
+		stop()
 		<-coreDone
 		if t.Failed() {
 			t.Logf("journal :\n%s", buf)
 		}
 	})
-	r := &rig{t: t, m: m, core: c, src: src, clk: clk, op: op, store: store, file: path, log: buf}
+	r := &rig{t: t, m: m, core: c, src: src, clk: clk, op: op, store: store, file: path, log: buf, stop: stop}
 	eventually(t, "gestionnaire lancé", func() bool {
 		m.mu.Lock()
 		defer m.mu.Unlock()
@@ -380,7 +388,7 @@ func (r *rig) linked(path, id string) (*display, protocol.Snapshot) {
 	return d, snap
 }
 
-// Rien n'est écrit sur le port avant un hello valide, même après 14 s, même
+// Rien n'est écrit sur le port avant un hello valide, même après 44 s, même
 // si l'écran envoie autre chose.
 func TestLinkSilentUntilHello(t *testing.T) {
 	r := newRig(t, "")
@@ -389,7 +397,7 @@ func TestLinkSilentUntilHello(t *testing.T) {
 	if s := r.waitState(pathA, StateWaitHello); s.ID != "" {
 		t.Errorf("identifiant avant hello : %+v", s)
 	}
-	r.advance(14 * time.Second)
+	r.advance(44 * time.Second)
 	d.send(`{"type":"ping"}`)
 	d.send(`{"type":"decision","request_id":"essai/r1","answer":"allow_once"}`)
 	d.send(`{"type":"hello","protocol":1,"id":"","model":"round-s3","firmware":"1"}`) // id invalide
@@ -470,13 +478,14 @@ func TestLinkProtocolMismatch(t *testing.T) {
 	}
 }
 
-// Pas de hello en 15 s : fermé sans rien écrire, pas rouvert avant
-// rebranchement ou Retry.
+// Pas de hello en 45 s : fermé sans rien écrire, pas rouvert avant
+// rebranchement ou Retry. 45 s laissent au firmware, qui ne recommence ses
+// hello qu'après 12 s sans message du serveur, le temps de se manifester.
 func TestLinkNoHello(t *testing.T) {
 	r := newRig(t, "")
 	r.m.Ports([]usb.Port{round(pathA)})
 	d := r.op.next(pathA)
-	r.advance(14 * time.Second)
+	r.advance(44 * time.Second)
 	d.silent(50 * time.Millisecond)
 	r.advance(time.Second)
 	d.closed()
@@ -490,7 +499,7 @@ func TestLinkNoHello(t *testing.T) {
 	r.m.Ports(nil)
 	r.m.Ports([]usb.Port{round(pathA)})
 	d = r.op.next(pathA)
-	r.advance(15 * time.Second)
+	r.advance(45 * time.Second)
 	d.closed()
 	r.waitState(pathA, StateNoHello)
 	// Réessayer : rouvert.
@@ -750,4 +759,100 @@ func TestLinkOpenFailed(t *testing.T) {
 	}
 	r.advance(time.Second)
 	r.op.next(pathA)
+}
+
+// deadlinePort note le délai de chaque SetWriteDeadline (durée restante).
+type deadlinePort struct {
+	serial.Port
+	mu    sync.Mutex
+	waits []time.Duration
+}
+
+func (p *deadlinePort) SetWriteDeadline(t time.Time) error {
+	p.mu.Lock()
+	p.waits = append(p.waits, time.Until(t))
+	p.mu.Unlock()
+	return p.Port.SetWriteDeadline(t)
+}
+
+func (p *deadlinePort) last() time.Duration {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if len(p.waits) == 0 {
+		return 0
+	}
+	return p.waits[len(p.waits)-1]
+}
+
+// Le délai d'écriture d'un instantané est proportionnel à sa taille (pont
+// CH340 à 115 200 bauds) : un gros instantané n'est pas pris pour une carte
+// figée.
+func TestLinkWriteDeadlineBySize(t *testing.T) {
+	r := newRig(t, "")
+	for i := range 40 {
+		r.session(fmt.Sprintf("s%d", i))
+	}
+	dps := make(chan *deadlinePort, 1)
+	r.m.Open = func(path string) (serial.Port, error) {
+		p, err := r.op.open(path)
+		if err != nil {
+			return nil, err
+		}
+		dp := &deadlinePort{Port: p}
+		dps <- dp
+		return dp, nil
+	}
+	r.m.Ports([]usb.Port{round(pathA)})
+	d := r.op.next(pathA)
+	d.send(hello("rond-1", true))
+	_, line := d.next()
+	want := serial.WriteTimeoutFor(len(line) + 1)
+	if want-serial.WriteTimeout < 300*time.Millisecond {
+		t.Fatalf("instantané trop petit pour le test : %d octets", len(line))
+	}
+	dp := <-dps
+	if got := dp.last(); got < want-100*time.Millisecond || got > want {
+		t.Errorf("délai d'écriture %s pour %d octets, attendu ≈ %s", got, len(line)+1, want)
+	}
+}
+
+// À l'arrêt, une écriture bloquée (carte figée) est coupée aussitôt : Run
+// revient sans attendre le délai d'écriture ni abandonner la fermeture.
+func TestManagerStopCutsWrite(t *testing.T) {
+	r := newRig(t, "")
+	r.m.writeDelay = 10 * time.Second
+	r.m.Ports([]usb.Port{round(pathA)})
+	d := r.op.nextIdle(pathA) // ne lit jamais : l'instantané reste bloqué
+	d.send(hello("rond-1", true))
+	r.waitState(pathA, StateLinked)
+	time.Sleep(100 * time.Millisecond) // la liaison est dans son écriture
+	start := time.Now()
+	r.stop()
+	if took := time.Since(start); took > time.Second {
+		t.Errorf("arrêt en %s", took)
+	}
+	if strings.Contains(r.log.String(), "abandonnée") {
+		t.Errorf("fermeture abandonnée : %s", r.log)
+	}
+}
+
+// Une liaison dont la fermeture est déjà demandée (ou le serveur arrêté)
+// n'ouvre pas son port.
+func TestLinkNoOpenOnceStopped(t *testing.T) {
+	opened := 0
+	m := &Manager{Open: func(string) (serial.Port, error) { opened++; return nil, errors.New("ouvert") }}
+	l := &link{m: m, path: pathA, stop: make(chan struct{})}
+	close(l.stop)
+	if e := l.serve(context.Background()); e != (end{}) {
+		t.Errorf("fin %+v", e)
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	l = &link{m: m, path: pathA, stop: make(chan struct{})}
+	if e := l.serve(ctx); e != (end{}) {
+		t.Errorf("fin %+v", e)
+	}
+	if opened != 0 {
+		t.Errorf("%d ouvertures", opened)
+	}
 }

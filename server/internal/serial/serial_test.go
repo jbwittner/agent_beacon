@@ -139,8 +139,10 @@ func TestWriteTimeout(t *testing.T) {
 	if !errors.Is(err, os.ErrDeadlineExceeded) {
 		t.Fatalf("erreur %v, attendu un délai dépassé", err)
 	}
-	if took < WriteTimeout-200*time.Millisecond || took > WriteTimeout+time.Second {
-		t.Fatalf("écriture abandonnée après %s, attendu ≈ %s", took, WriteTimeout)
+	// Délai par défaut proportionnel à la taille de l'écriture (4 096 octets).
+	want := WriteTimeoutFor(4096)
+	if took < want-200*time.Millisecond || took > want+time.Second {
+		t.Fatalf("écriture abandonnée après %s, attendu ≈ %s", took, want)
 	}
 	// Une fois le tampon plein, Close revient quand même vite.
 	start := time.Now()
@@ -247,4 +249,21 @@ func TestNoControlLines(t *testing.T) {
 		t.Fatalf("erreur %v non reconnue comme absence de lignes", lineErr)
 	}
 	ptyPort(t)
+}
+
+func TestWriteTimeoutFor(t *testing.T) {
+	// Délai proportionnel : 2 s, plus le temps de passer les octets à
+	// 115 200 bauds (10 bits par octet) au travers d'un pont CH340.
+	for _, c := range []struct {
+		n    int
+		want time.Duration
+	}{
+		{0, 2 * time.Second},
+		{11520, 3 * time.Second},
+		{65536, 2*time.Second + 5688888888*time.Nanosecond},
+	} {
+		if got := WriteTimeoutFor(c.n); got != c.want {
+			t.Errorf("WriteTimeoutFor(%d) = %s, attendu %s", c.n, got, c.want)
+		}
+	}
 }

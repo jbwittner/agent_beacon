@@ -7,5 +7,5 @@
   "can_reply": true,
   "sounds": true,
   "sections": ["quotas", "agents", "notifications", "requests", "sessions"],
-  "max_bytes": 65536
+  "max_bytes": 32768
 }
