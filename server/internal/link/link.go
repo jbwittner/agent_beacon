@@ -7,9 +7,9 @@
 //
 //   - rien n'est écrit sur un port avant un hello valide : jusque-là, la
 //     liaison lit seulement (journal de démarrage de la carte ignoré) ;
-//   - un port exclu, d'un VID:PID inconnu, autre qu'un /dev/cu.*, ou quand
-//     afficheurs.json est invalide ou displays.enabled faux, n'est jamais
-//     ouvert ;
+//   - un port exclu, d'un VID:PID inconnu, autre qu'un /dev/cu.* ou que le
+//     pty d'un simulateur vivant (internal/sims), ou quand afficheurs.json
+//     est invalide ou displays.enabled faux, n'est jamais ouvert ;
 //   - une decision n'est transmise au cœur que si l'écran a annoncé
 //     can_reply, reçoit la rubrique requests, et que la demande figurait
 //     avec cette réponse dans le dernier instantané qu'il a reçu ; rien
@@ -82,8 +82,9 @@ type result struct {
 // sont touchés que par la goroutine de la liaison (le Stream n'est pas sûr
 // en concurrence et Last partage ses tranches).
 type link struct {
-	m    *Manager
-	path string
+	m       *Manager
+	path    string
+	simFile string // pty d'un simulateur : son fichier de déclaration (internal/sims) ; vide : port USB
 
 	stop     chan struct{} // fermé par le gestionnaire : fermer la liaison
 	stopOnce sync.Once
@@ -143,7 +144,7 @@ func (l *link) serve(ctx context.Context) end {
 		return end{}
 	default:
 	}
-	port, err := l.m.open(l.path)
+	port, err := l.m.open(l.path, l.simFile)
 	if err != nil {
 		return end{retry: StateOpenFailed, reason: err.Error()}
 	}

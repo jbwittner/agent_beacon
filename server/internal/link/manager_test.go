@@ -444,3 +444,22 @@ func TestManagerReload(t *testing.T) {
 	dA.closed()
 	r.waitState(pathA, StateExcluded)
 }
+
+// Le pty d'un simulateur (internal/sims) est un candidat sans VID:PID ni
+// /dev/cu.* ; exclu, il n'est jamais ouvert, comme un port USB.
+func TestManagerSimulatorPort(t *testing.T) {
+	const sim = "/dev/ttys042"
+	r := newRig(t, "")
+	r.m.Ports([]usb.Port{{Path: sim, Product: "simulateur sim-console", Sim: "sim-console"}})
+	d := r.op.next(sim)
+	d.send(hello("sim-console", true))
+	if s := d.snapshot(); s.Seq != 1 {
+		t.Fatalf("instantané : %+v", s)
+	}
+	r.waitState(sim, StateLinked)
+
+	r2 := newRig(t, `{"ports_exclus":["`+sim+`"]}`)
+	r2.m.Ports([]usb.Port{{Path: sim, Sim: "sim-console"}})
+	r2.waitState(sim, StateExcluded)
+	r2.noOpen()
+}

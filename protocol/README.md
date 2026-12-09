@@ -1,6 +1,6 @@
 # Protocole serveur ↔ afficheurs (v1)
 
-Ce document suffit pour écrire un afficheur sans lire le code du serveur. Les exemples de `examples/` font partie de la spécification : le serveur les vérifie dans ses tests (`server/internal/protocol`), et `displays/common/` les lira dans les siens.
+Ce document suffit pour écrire un afficheur sans lire le code du serveur. Les exemples de `examples/` font partie de la spécification : le serveur les vérifie dans ses tests (`server/internal/protocol`), et `displays/common/` dans les siens (C++ commun aux écrans).
 
 Principe : **le serveur décide, l'afficheur dessine**. Le serveur envoie un instantané complet de ce qu'il faut montrer, conclusions comprises (niveaux, textes français déjà formatés, durées, ordre) ; l'afficheur ne recopie aucune règle, ne garde aucun historique, et ne renvoie que deux gestes : une décision et un acquittement.
 
@@ -235,6 +235,10 @@ Le port est réglé à **115 200 bauds** : sans effet sur l'USB natif de l'ESP32
 | Textes, en caractères, « … » compris | nom de session et titre 80 ; projet, libellé, modèle, légendes 40 ; branche 60 ; commande ou question 400 ; description 200 ; message plein écran 200 |
 
 Ces longueurs sont un garde-fou de taille ; l'écran tronque ensuite à sa police. Les caractères de contrôle (sauts de ligne compris) deviennent des espaces.
+
+## Côté afficheur
+
+[`displays/common/`](../displays/common/) (C++17 sans dépendance, testé sur le Mac) lit et écrit ces messages (`protocol.h` : `decode`, `encode_hello`, `encode_decision`, `encode_dismiss`, `encode_ping`) et tient la liaison (`link.h` : rythme des `hello`, reprise à 12 s, `ping`, perte à 30 s, refus, gestes permis seulement, son une fois, comptes à rebours entre deux instantanés). Ses tests lisent les exemples de `examples/` : un champ d'instantané que le C++ ne lit pas les fait échouer. Le simulateur console (`./dev.sh sim`) s'en sert derrière un pty que le serveur ouvre comme une carte, et `./dev.sh scenario` joue le serveur devant un écran ; voir [`docs/afficheurs/commun.md`](../docs/afficheurs/commun.md).
 
 ## Côté serveur
 

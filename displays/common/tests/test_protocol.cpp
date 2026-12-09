@@ -1,0 +1,248 @@
+// test_protocol.cpp — messages du protocole, à partir des exemples de
+// protocol/examples/ (la spécification) : ce que le serveur construit doit
+// se lire ici, et ce que l'afficheur écrit doit valoir les exemples.
+#include "../protocol.h"
+
+#include <set>
+
+#include "../json.h"
+#include "check.h"
+
+#ifndef EXAMPLES_DIR
+#error "EXAMPLES_DIR (chemin de protocol/examples) doit être défini à la compilation"
+#endif
+
+using namespace beacon;
+
+namespace {
+
+std::string example(const std::string& name) { return check::read_file(std::string(EXAMPLES_DIR) + "/" + name); }
+
+// equal : mêmes valeurs JSON, ordre des membres d'objet indifférent.
+bool equal(const json::Value& a, const json::Value& b) {
+  if (a.type != b.type) return false;
+  switch (a.type) {
+    case json::Type::Null: return true;
+    case json::Type::Bool: return a.boolean == b.boolean;
+    case json::Type::Number: return a.number == b.number;
+    case json::Type::String: return a.text == b.text;
+    case json::Type::Array:
+      if (a.items.size() != b.items.size()) return false;
+      for (size_t i = 0; i < a.items.size(); ++i) {
+        if (!equal(a.items[i], b.items[i])) return false;
+      }
+      return true;
+    case json::Type::Object:
+      if (a.members.size() != b.members.size()) return false;
+      for (const auto& [key, value] : a.members) {
+        const json::Value* other = b.find(key);
+        if (!other || !equal(value, *other)) return false;
+      }
+      return true;
+  }
+  return false;
+}
+
+// same_json : le message encodé vaut l'exemple.
+void same_json(const std::string& encoded, const std::string& example_name) {
+  json::Value got, want;
+  CHECK(json::parse(encoded, got));
+  CHECK(json::parse(example(example_name), want));
+  if (!equal(got, want)) check::fail(__FILE__, __LINE__, example_name + " : encodé " + encoded);
+}
+
+// Champs que protocol.cpp lit, par sorte d'objet : un exemple qui en porte
+// un autre veut dire que le serveur envoie un champ que les écrans ignorent
+// encore (à ajouter ici et dans protocol.cpp).
+const std::set<std::string> kSnapshotKeys = {"type", "seq", "server", "paused", "message", "sound", "quotas", "agents",
+                                             "sessions", "sessions_more", "requests", "requests_more", "notifications",
+                                             "notifications_more", "more"};
+const std::set<std::string> kQuotaKeys = {"provider", "name", "title", "detail", "windows", "refresh", "age_s",
+                                          "next_in_s", "stale", "test"};
+const std::set<std::string> kWindowKeys = {"name", "caption", "level", "percent", "arc", "value", "reset",
+                                           "reset_in_s", "count"};
+const std::set<std::string> kAgentKeys = {"provider", "name", "count", "badge"};
+const std::set<std::string> kSessionKeys = {"id", "tool", "label", "provider", "project", "title", "name", "model",
+                                            "branch", "state", "state_label", "autonomous", "context", "duration",
+                                            "duration_s"};
+const std::set<std::string> kRequestKeys = {"id", "session_id", "kind", "title", "session", "project", "label", "text",
+                                            "description", "answers", "since_text", "since_s", "remaining_s"};
+const std::set<std::string> kNotificationKeys = {"id", "seq", "kind", "title", "session", "project", "label", "tool",
+                                                 "provider", "request_id", "since_text", "since_s", "new"};
+
+void known_keys(const json::Value& v, const std::set<std::string>& keys, const std::string& where) {
+  for (const auto& [key, value] : v.members) {
+    if (!keys.count(key)) check::fail(__FILE__, __LINE__, where + " : champ non lu par protocol.cpp : " + key);
+  }
+}
+
+void all_known(const std::string& name) {
+  json::Value v;
+  CHECK(json::parse(example(name), v));
+  known_keys(v, kSnapshotKeys, name);
+  for (const auto& q : v.find("quotas")->items) {
+    known_keys(q, kQuotaKeys, name + " quotas");
+    for (const auto& w : q.find("windows")->items) known_keys(w, kWindowKeys, name + " windows");
+  }
+  for (const auto& a : v.find("agents")->items) known_keys(a, kAgentKeys, name + " agents");
+  for (const auto& s : v.find("sessions")->items) known_keys(s, kSessionKeys, name + " sessions");
+  for (const auto& r : v.find("requests")->items) known_keys(r, kRequestKeys, name + " requests");
+  for (const auto& n : v.find("notifications")->items) known_keys(n, kNotificationKeys, name + " notifications");
+}
+
+Snapshot snapshot_of(const std::string& name) {
+  ServerMessage m = decode(example(name));
+  CHECK(m.type == MessageType::Snapshot);
+  return m.snapshot;
+}
+
+}  // namespace
+
+TEST(protocole_exemples_tous_les_champs_lus) {
+  for (const char* name : {"snapshot-crowpanel-p4.json", "snapshot-round-s3.json", "snapshot-empty.json"}) {
+    all_known(name);
+  }
+}
+
+TEST(protocole_instantane_crowpanel) {
+  Snapshot s = snapshot_of("snapshot-crowpanel-p4.json");
+  CHECK_EQ(s.seq, uint64_t(1));
+  CHECK_EQ(s.server, std::string("2.0.0"));
+  CHECK(!s.paused);
+  CHECK_EQ(s.quotas.size(), size_t(2));
+  CHECK_EQ(s.quotas[0].provider, std::string("claude"));
+  CHECK_EQ(s.quotas[0].windows.size(), size_t(2));
+  const Window& w = s.quotas[0].windows[1];
+  CHECK_EQ(w.name, std::string("seven_day"));
+  CHECK_EQ(w.level, std::string("warning"));
+  CHECK_EQ(w.percent, int64_t(83));
+  CHECK_EQ(w.reset_in_s, int64_t(273600));
+  CHECK_EQ(s.quotas[1].windows[0].count, std::string("2 371 / 6 000"));
+  CHECK(s.quotas[0].test);
+  CHECK_EQ(s.quotas[0].age_s, int64_t(180));
+  CHECK_EQ(s.agents.size(), size_t(2));
+  CHECK_EQ(s.agents[0].badge, std::string("2"));
+  CHECK_EQ(s.sessions.size(), size_t(4));
+  CHECK_EQ(s.sessions[0].state, std::string("waiting"));
+  CHECK_EQ(s.sessions[1].title, std::string("Menu burger \xF0\x9F\x8D\x94 cass\xC3\xA9"));
+  CHECK(s.sessions[2].autonomous);
+  CHECK_EQ(s.sessions[3].duration_s, int64_t(10800));
+  CHECK_EQ(s.requests.size(), size_t(2));
+  const Request* r = s.request("claude-code/toolu_01ABCD");
+  CHECK(r != nullptr);
+  CHECK(r && r->offers(kAllowOnce) && r->offers(kDeny));
+  CHECK(r && r->remaining_s == 205);
+  CHECK(s.requests[1].answers.empty());
+  CHECK(!s.request("absente"));
+  CHECK(s.notifications.size() >= 3);
+  CHECK_EQ(s.notifications[0].seq, uint64_t(1796810305));
+  CHECK_EQ(s.notifications[0].request_id, std::string("claude-code/toolu_01ABCD"));
+  CHECK(s.notification("claude-code/sess-3#1796810400") != nullptr);
+}
+
+TEST(protocole_instantane_rond) {
+  Snapshot s = snapshot_of("snapshot-round-s3.json");
+  CHECK(s.requests.empty());
+  CHECK(s.sessions.empty());
+  CHECK(!s.notifications.empty());
+  CHECK(!s.notifications[0].session.empty());  // session_details coché
+}
+
+TEST(protocole_instantane_vide) {
+  Snapshot s = snapshot_of("snapshot-empty.json");
+  CHECK_EQ(s.quotas.size(), size_t(2));
+  CHECK_EQ(s.quotas[0].title, std::string("En attente de donn\xC3\xA9" "es"));
+  CHECK(s.quotas[0].windows.empty());
+  CHECK_EQ(s.quotas[0].age_s, int64_t(-1));
+  CHECK(s.sessions.empty() && s.requests.empty() && s.notifications.empty());
+}
+
+TEST(protocole_result_et_error) {
+  ServerMessage ok = decode(example("result-ok.json"));
+  CHECK(ok.type == MessageType::Result);
+  CHECK(ok.result.ok && ok.result.what == "decision" && ok.result.id == "claude-code/toolu_01ABCD");
+  ServerMessage paused = decode(example("result-paused.json"));
+  CHECK(paused.type == MessageType::Result);
+  CHECK(!paused.result.ok);
+  CHECK_EQ(paused.result.text, std::string("En pause : aucune d\xC3\xA9" "cision accept\xC3\xA9" "e"));
+  ServerMessage err = decode(example("error-protocol.json"));
+  CHECK(err.type == MessageType::Error);
+  CHECK(err.error.find("Protocole 2") == 0);
+}
+
+TEST(protocole_messages_de_l_afficheur_valent_les_exemples) {
+  Hello round{"rond-3c84a1f0", "round-s3", "2.0.0", false, true, {"quotas", "agents", "notifications"}, 16384};
+  same_json(encode_hello(round), "hello-round-s3.json");
+  Hello crow{"crowpanel-9f2e04b7", "crowpanel-p4", "1.0.0", true, true,
+             {"quotas", "agents", "notifications", "requests", "sessions"}, 32768};
+  same_json(encode_hello(crow), "hello-crowpanel-p4.json");
+  same_json(encode_decision("claude-code/toolu_01ABCD", kAllowOnce), "decision-allow.json");
+  same_json(encode_decision("claude-code/toolu_01ABCD", kDeny), "decision-deny.json");
+  same_json(encode_dismiss("claude-code/sess-3#1796810400"), "dismiss.json");
+  same_json(encode_ping(), "ping.json");
+  // Une ligne, sans saut de ligne (Link l'ajoute), et sous la limite de 1 Kio.
+  CHECK(encode_hello(crow).find('\n') == std::string::npos);
+  CHECK(encode_hello(crow).size() < kMaxDisplayMessage);
+}
+
+TEST(protocole_messages_de_l_afficheur_ignores_par_l_afficheur) {
+  for (const char* name : {"hello-round-s3.json", "decision-allow.json", "dismiss.json", "ping.json"}) {
+    CHECK(decode(example(name)).type == MessageType::Unknown);
+  }
+}
+
+TEST(protocole_lecture_tolerante) {
+  // Champ inconnu ignoré, à tous les niveaux.
+  ServerMessage m = decode(
+      R"({"type":"snapshot","seq":3,"futur":{"x":1},"sessions":[{"id":"a","nouveau":true,"state":"running"}]})");
+  CHECK(m.type == MessageType::Snapshot);
+  CHECK_EQ(m.snapshot.seq, uint64_t(3));
+  CHECK_EQ(m.snapshot.sessions.size(), size_t(1));
+  // Champs facultatifs absents : défauts.
+  CHECK(m.snapshot.quotas.empty() && m.snapshot.message.empty());
+  CHECK_EQ(m.snapshot.sessions[0].duration_s, int64_t(-1));
+  // Type inconnu : à ignorer sans couper.
+  CHECK(decode(R"({"type":"futur","x":1})").type == MessageType::Unknown);
+}
+
+TEST(protocole_messages_invalides) {
+  const char* bad[] = {
+      "pas du json",
+      "[1,2]",
+      R"({"seq":1})",                                                  // sans type
+      R"({"type":1})",                                                 // type pas un texte
+      R"({"type":"snapshot"})",                                        // sans seq
+      R"({"type":"snapshot","seq":-1})",                               // seq négatif
+      R"({"type":"snapshot","seq":"1"})",                              // seq pas un nombre
+      R"({"type":"snapshot","seq":1,"paused":"oui"})",                 // mauvais type
+      R"({"type":"snapshot","seq":1,"sessions":{}})",                  // liste attendue
+      R"({"type":"snapshot","seq":1,"requests":[{"text":"ls"}]})",     // demande sans id
+      R"({"type":"snapshot","seq":1,"requests":[{"id":"a","answers":[1]}]})",
+      R"({"type":"snapshot","seq":1,"quotas":[{"name":"Claude"}]})",   // quota sans fournisseur
+      R"({"type":"snapshot","seq":1,"agents":[{"provider":"c","count":1.5}]})",
+      R"({"type":"result","for":"decision","id":"a"})",                // sans ok
+      R"({"type":"result","id":"a","ok":true})",                       // sans for
+      R"({"type":"error"})",                                           // sans texte
+  };
+  for (const char* s : bad) {
+    if (decode(s).type != MessageType::Invalid) check::fail(__FILE__, __LINE__, std::string("accepté à tort : ") + s);
+  }
+}
+
+TEST(protocole_identifiant_et_taille) {
+  CHECK(valid_id("rond-3c84a1f0"));
+  CHECK(valid_id("a.b_c-D9"));
+  CHECK(!valid_id(""));
+  CHECK(!valid_id("avec espace"));
+  CHECK(!valid_id("é"));
+  CHECK(valid_id(std::string(64, 'a')));
+  CHECK(!valid_id(std::string(65, 'a')));
+  Hello h;
+  CHECK_EQ(effective_max_bytes(h), kDefaultMaxBytes);
+  h.max_bytes = 100;
+  CHECK_EQ(effective_max_bytes(h), kMinMaxBytes);
+  h.max_bytes = 1 << 20;
+  CHECK_EQ(effective_max_bytes(h), kMaxMaxBytes);
+  h.max_bytes = 32768;
+  CHECK_EQ(effective_max_bytes(h), size_t(32768));
+}

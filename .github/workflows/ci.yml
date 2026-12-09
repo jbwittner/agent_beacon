@@ -3,7 +3,10 @@
 # Chaque jour à 5 h 17 UTC et à la main (onglet Actions, « Run workflow ») ;
 # pas à chaque push pour l'instant.
 #
-#   1. Tests unitaires du serveur (go vet, go test -race). Aucun secret.
+#   1. Tests unitaires du serveur (go vet, go test -race), tests C++ de
+#      displays/common (./dev.sh test-common), et le simulateur console relié
+#      par pty à un serveur de test avec la démo (./dev.sh e2e sim). Aucun
+#      secret.
 #   2. Tests de bout en bout avec le vrai Claude Code (./dev.sh e2e claude),
 #      contre sa dernière version : une mise à jour de Claude qui change les
 #      hooks ou les dialogues se voit le lendemain. Ceux d'opencode
@@ -50,6 +53,13 @@ jobs:
       - name: 1. Tests unitaires du serveur
         working-directory: server
         run: go vet ./... && go vet -tags e2e ./e2e/ && go test -race ./...
+
+      - name: 1. Tests C++ de displays/common (g++ du runner)
+        run: ./dev.sh test-common
+
+      - name: "1. e2e : simulateur console relié par pty à un serveur de test"
+        # Ni Claude ni secret : la démo du serveur et le simulateur.
+        run: ./dev.sh e2e sim
 
       # --- 2. Tests de bout en bout ---------------------------------------
 

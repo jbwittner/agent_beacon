@@ -25,7 +25,7 @@ func ptyPort(t *testing.T) (*os.File, Port) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { master.Close() })
-	p, err := open(slaveName)
+	p, err := open(slaveName, nil)
 	if err != nil {
 		t.Fatalf("ouverture d'un pty (sans lignes de contrôle) : %v", err)
 	}
@@ -331,11 +331,11 @@ func TestOpenExclusive(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer master.Close()
-	p, err := open(slaveName)
+	p, err := open(slaveName, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if p2, err := open(slaveName); !errors.Is(err, ErrBusy) {
+	if p2, err := open(slaveName, nil); !errors.Is(err, ErrBusy) {
 		if p2 != nil {
 			p2.Close()
 		}
@@ -344,9 +344,110 @@ func TestOpenExclusive(t *testing.T) {
 	if err := p.Close(); err != nil {
 		t.Fatal(err)
 	}
-	p, err = open(slaveName)
+	p, err = open(slaveName, nil)
 	if err != nil {
 		t.Fatalf("réouverture après fermeture : %v", err)
+	}
+	p.Close()
+}
+
+func TestIsPTY(t *testing.T) {
+	var ok, bad []string
+	switch runtime.GOOS {
+	case "darwin":
+		ok = []string{"/dev/ttys0", "/dev/ttys012"}
+		bad = []string{"/dev/ttys", "/dev/ttysx", "/dev/tty.usbmodem1101", "/dev/cu.usbmodem1101", "/dev/pts/3", "/dev/ttys01/../ttys02", "ttys012", "/tmp/ttys012"}
+	case "linux":
+		ok = []string{"/dev/pts/0", "/dev/pts/17"}
+		bad = []string{"/dev/pts/", "/dev/pts/x", "/dev/ttyUSB0", "/dev/ttys012", "/dev/pts/1/../2", "pts/3"}
+	default:
+		t.Skip("ni macOS ni Linux")
+	}
+	for _, p := range ok {
+		if !IsPTY(p) {
+			t.Errorf("IsPTY(%q) faux", p)
+		}
+	}
+	for _, p := range bad {
+		if IsPTY(p) {
+			t.Errorf("IsPTY(%q) vrai", p)
+		}
+		if _, err := OpenPTY(p, nil); !errors.Is(err, ErrNotPTY) {
+			t.Errorf("OpenPTY(%q) : %v, attendu ErrNotPTY", p, err)
+		}
+	}
+}
+
+func TestOpenPTYReopenWhileSimulatorHoldsSlave(t *testing.T) {
+	// Le simulateur garde l'esclave ouvert (pour ne pas recevoir d'erreur
+	// à chaque fermeture) : le serveur doit pouvoir fermer puis rouvrir le
+	// port, malgré l'exclusivité posée à l'ouverture.
+	master, slaveName, err := pty.Pair()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer master.Close()
+	held, err := os.OpenFile(slaveName, os.O_RDWR|syscall.O_NOCTTY, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer held.Close()
+	for i := 0; i < 3; i++ {
+		p, err := OpenPTY(slaveName, nil)
+		if err != nil {
+			t.Fatalf("ouverture %d : %v", i+1, err)
+		}
+		if _, err := p.Write([]byte("x\n")); err != nil {
+			t.Fatal(err)
+		}
+		if got := readN(t, master, 2); string(got) != "x\n" {
+			t.Fatalf("lu %q", got)
+		}
+		if p2, err := OpenPTY(slaveName, nil); !errors.Is(err, ErrBusy) {
+			if p2 != nil {
+				p2.Close()
+			}
+			t.Fatalf("seconde ouverture pendant la liaison : %v, attendu ErrBusy", err)
+		}
+		if err := p.Close(); err != nil {
+			t.Fatal(err)
+		}
+	}
+}
+
+func TestOpenPTYSimulatorGoneLeavesTerminalUntouched(t *testing.T) {
+	// Le simulateur est parti entre son relevé et l'ouverture : le pty
+	// (peut-être déjà un vrai terminal) est refermé sans être réglé.
+	master, slaveName, err := pty.Pair()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer master.Close()
+	gone := errors.New("simulateur arrêté")
+	if p, err := OpenPTY(slaveName, func() error { return gone }); !errors.Is(err, gone) {
+		if p != nil {
+			p.Close()
+		}
+		t.Fatalf("ouverture : %v, attendu %v", err, gone)
+	}
+	f, err := os.OpenFile(slaveName, os.O_RDWR|syscall.O_NOCTTY, 0)
+	if err != nil {
+		t.Fatalf("pty resté tenu : %v", err)
+	}
+	defer f.Close()
+	rc, _ := f.SyscallConn()
+	var tio syscall.Termios
+	rc.Control(func(fd uintptr) { err = ioctlPtr(fd, ioctlGetAttr, unsafe.Pointer(&tio)) })
+	if err != nil {
+		t.Fatal(err)
+	}
+	if tio.Lflag&syscall.ECHO == 0 || tio.Lflag&syscall.ICANON == 0 {
+		t.Errorf("pty passé en mode brut malgré le refus (lflag %#x)", tio.Lflag)
+	}
+	// Vivant : ouvert et réglé.
+	p, err := OpenPTY(slaveName, func() error { return nil })
+	if err != nil {
+		t.Fatal(err)
 	}
 	p.Close()
 }

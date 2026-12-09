@@ -72,7 +72,7 @@ func Open(path string) (Port, error) {
 	if runtime.GOOS == "darwin" && !isCallout(path) {
 		return nil, ErrNotCallout
 	}
-	return open(path)
+	return open(path, nil)
 }
 
 // isCallout : chemin propre de la forme /dev/cu.<nom>.
@@ -80,4 +80,53 @@ func isCallout(path string) bool {
 	base := filepath.Base(path)
 	return filepath.Clean(path) == path && filepath.Dir(path) == "/dev" &&
 		strings.HasPrefix(base, "cu.") && len(base) > len("cu.")
+}
+
+// ErrNotPTY : OpenPTY n'ouvre que le côté esclave d'un pseudo-terminal.
+var ErrNotPTY = errors.New("pas le côté esclave d'un pseudo-terminal (/dev/ttys… sous macOS, /dev/pts/… sous Linux)")
+
+// IsPTY : chemin propre du côté esclave d'un pseudo-terminal, /dev/ttysNNN
+// sous macOS, /dev/pts/N sous Linux (le port simulé d'un simulateur
+// d'afficheur, voir internal/sims).
+func IsPTY(path string) bool {
+	if filepath.Clean(path) != path {
+		return false
+	}
+	dir, base := filepath.Dir(path), filepath.Base(path)
+	switch runtime.GOOS {
+	case "darwin":
+		return dir == "/dev" && digits(strings.TrimPrefix(base, "ttys")) && strings.HasPrefix(base, "ttys")
+	case "linux":
+		return dir == "/dev/pts" && digits(base)
+	}
+	return false
+}
+
+func digits(s string) bool {
+	if s == "" {
+		return false
+	}
+	for _, c := range s {
+		if c < '0' || c > '9' {
+			return false
+		}
+	}
+	return true
+}
+
+// OpenPTY ouvre le port simulé d'un simulateur d'afficheur (côté esclave
+// d'un pseudo-terminal, IsPTY), avec les mêmes réglages et la même
+// exclusivité qu'Open (flock ; TIOCEXCL n'a d'effet sur un pty que sous
+// Linux). Le simulateur garde aussi l'esclave ouvert : Close lève
+// l'exclusivité (TIOCNXCL) pour que le port se rouvre ensuite.
+//
+// alive est appelée une fois le pty ouvert, avant tout réglage : le
+// simulateur a pu s'arrêter depuis son relevé et son numéro de pty passer à
+// un vrai terminal, qu'il ne faut pas toucher. Son erreur referme le pty
+// sans l'avoir réglé ; nil : pas de vérification.
+func OpenPTY(path string, alive func() error) (Port, error) {
+	if !IsPTY(path) {
+		return nil, ErrNotPTY
+	}
+	return open(path, alive)
 }

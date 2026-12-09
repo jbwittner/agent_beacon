@@ -416,7 +416,7 @@
   {{- with .Excluded}}
   <p>Exclus, pas branchés : {{range $i, $p := .}}{{if $i}} · {{end}}<code>{{$p}}</code>{{if $.CardsEdit}} <button type="button" class="petit autoriser" hx-post="/action/afficheur" hx-vals="{{$p.Vals "autoriser"}}" hx-include="#afficheurs-version" hx-target="#retour">Autoriser</button>{{end}}{{end}}</p>
   {{- end}}
-  <p class="desc">Ports relus toutes les 10 s dans le registre USB. Seuls les <code>/dev/cu.*</code> d'un modèle connu ({{range $i, $k := .KnownUSB}}{{if $i}}, {{end}}<code>{{$k}}</code>{{end}}){{with .ExtraUSB}} ou de <code>usb_en_plus</code> ({{range $i, $k := .}}{{if $i}}, {{end}}<code>{{$k}}</code>{{end}}){{end}} sont ouverts, DTR et RTS bas, et rien n'y est écrit avant un <code>hello</code> valide ; un port exclu ne l'est jamais. Sans hello en 15 s, le port n'est pas rouvert avant un rebranchement ou « Réessayer ».</p>
+  <p class="desc">Ports relus toutes les 10 s dans le registre USB. Seuls les <code>/dev/cu.*</code> d'un modèle connu ({{range $i, $k := .KnownUSB}}{{if $i}}, {{end}}<code>{{$k}}</code>{{end}}){{with .ExtraUSB}} ou de <code>usb_en_plus</code> ({{range $i, $k := .}}{{if $i}}, {{end}}<code>{{$k}}</code>{{end}}){{end}} sont ouverts, DTR et RTS bas, et rien n'y est écrit avant un <code>hello</code> valide ; un port exclu ne l'est jamais. Sans hello en 45 s, le port n'est pas rouvert avant un rebranchement ou « Réessayer ». Un simulateur d'afficheur (<code>./dev.sh sim</code>) apparaît ici avec son pty, modèle « simulateur » : il est ouvert comme un port connu.</p>
   {{- else}}
   <p class="vide">Ports USB non suivis.</p>
   {{- end}}

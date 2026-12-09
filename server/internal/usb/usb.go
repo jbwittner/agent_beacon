@@ -11,6 +11,7 @@ package usb
 
 import (
 	"bufio"
+	"errors"
 	"fmt"
 	"io"
 	"os/exec"
@@ -21,17 +22,29 @@ import (
 	"strings"
 )
 
-// Port : un port série et l'appareil USB qui le porte.
+// Port : un port série et l'appareil USB qui le porte, ou le port simulé
+// d'un simulateur d'afficheur (Sim, voir internal/sims).
 type Port struct {
-	Path    string // /dev/cu.…
+	Path    string // /dev/cu.… ; pty du simulateur : /dev/ttys…
 	VID     uint16
 	PID     uint16
 	Product string // nom annoncé par l'appareil
 	Serial  string // numéro de série USB, s'il en a un
+	// Sim : nom du simulateur (fichier <nom>.pty du dossier des simulateurs) ;
+	// vide pour un vrai port USB. Pas de VID/PID.
+	Sim string
+	// SimFile : fichier de déclaration du simulateur (sims.Alive le revérifie
+	// à l'ouverture) ; vide pour un vrai port USB.
+	SimFile string
 }
 
-// ID : « 303A:1001 ».
-func (p Port) ID() string { return fmt.Sprintf("%04X:%04X", p.VID, p.PID) }
+// ID : « 303A:1001 » ; « pty » pour un simulateur.
+func (p Port) ID() string {
+	if p.Sim != "" {
+		return "pty"
+	}
+	return fmt.Sprintf("%04X:%04X", p.VID, p.PID)
+}
 
 // Model : modèle d'afficheur probable pour un VID/PID.
 type Model struct {
@@ -46,8 +59,12 @@ var Known = []Model{
 	{0x1A86, 0x7522, "CrowPanel 10.1\" ESP32-P4 ?"},
 }
 
-// Guess : modèle probable du port, vide si son VID/PID n'est pas connu.
+// Guess : modèle probable du port, vide si son VID/PID n'est pas connu ;
+// « simulateur » pour un simulateur.
 func Guess(p Port) string {
+	if p.Sim != "" {
+		return "simulateur"
+	}
 	for _, m := range Known {
 		if m.VID == p.VID && m.PID == p.PID {
 			return m.Name
@@ -56,10 +73,14 @@ func Guess(p Port) string {
 	return ""
 }
 
-// List lit le registre IOKit (macOS seulement).
+// ErrUnsupported : système dont List ne sait pas lire les ports USB (tout
+// sauf macOS pour l'instant).
+var ErrUnsupported = errors.New("liste des ports USB : macOS seulement pour l'instant")
+
+// List lit le registre IOKit (macOS seulement ; ailleurs ErrUnsupported).
 func List() ([]Port, error) {
 	if runtime.GOOS != "darwin" {
-		return nil, fmt.Errorf("liste des ports USB : macOS seulement pour l'instant (système : %s)", runtime.GOOS)
+		return nil, fmt.Errorf("%w (système : %s)", ErrUnsupported, runtime.GOOS)
 	}
 	out, err := exec.Command("ioreg", "-r", "-c", "IOUSBHostDevice", "-l", "-w0").Output()
 	if err != nil {

@@ -1,0 +1,8 @@
+// Poignée de main refusée : l'écran montre le texte du serveur en plein
+// écran, puis ne reçoit plus rien (comme un firmware d'un autre protocole).
+//   ./dev.sh scenario displays/scenarios/refus.txt
+{"type":"snapshot","seq":1,"server":"2.0.0","paused":false,"message":"","sound":"","quotas":[{"provider":"claude","name":"Claude","title":"En attente de données","detail":"","windows":[],"refresh":"","age_s":-1,"next_in_s":-1,"stale":false,"test":false},{"provider":"copilot","name":"Copilot","title":"En attente de données","detail":"","windows":[],"refresh":"","age_s":-1,"next_in_s":-1,"stale":false,"test":false}],"agents":[{"provider":"claude","name":"Claude","count":0,"badge":""},{"provider":"copilot","name":"Copilot","count":0,"badge":""}],"sessions":[],"sessions_more":0,"requests":[],"requests_more":0,"notifications":[],"notifications_more":0,"more":""}
+@wait 2000
+{"type":"error","text":"Protocole 2 non pris en charge (serveur : 1). Mettre à jour le firmware ou le serveur."}
+@wait 40000
+@quit

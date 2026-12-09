@@ -115,6 +115,6 @@ Rien d'autre ne change : le cœur, les règles d'affichage, le protocole et les 
 ### Ajouter un afficheur
 
 1. Lire [`protocol/README.md`](../protocol/README.md) : `hello` avec son identifiant unique, les rubriques qu'il sait afficher et la taille maximale qu'il accepte, puis dessiner chaque `snapshot` tel quel ; renvoyer `decision` (si l'écran a des boutons), `dismiss`, `ping`.
-2. Rejouer les exemples de `protocol/examples/` dans ses tests ; les textes et niveaux sont déjà calculés.
+2. Un écran ESP-IDF reprend [`displays/common/`](../displays/common/) (lecture du protocole, liaison, gestes permis, comptes à rebours ; testé sur les exemples de `protocol/examples/`) et n'écrit que ses pilotes et sa mise en page ; un autre langage rejoue ces exemples dans ses tests. Les textes et niveaux sont déjà calculés. Le [simulateur console](afficheurs/commun.md#simulateur-console) et les [scénarios](afficheurs/commun.md#scénarios) servent d'écran et de serveur de référence.
 3. Rien à ajouter côté serveur : sa fiche est créée à son premier `hello` (rubriques cochées par défaut : tout ce qu'il annonce). Une rubrique nouvelle, elle, est du code serveur (`protocol.Catalog`).
 4. Sa page `docs/afficheurs/<écran>.md` : matériel, compilation, flashage, chaque état avec captures du simulateur.

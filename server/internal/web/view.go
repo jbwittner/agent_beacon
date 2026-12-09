@@ -122,6 +122,7 @@ type portView struct {
 	StateClass               string
 	Exclude, Allow, Try      bool // Ne jamais ouvrir, Autoriser, Essayer ce port
 	Retry                    bool // Réessayer
+	Sim                      bool // simulateur d'afficheur (pty), pas un port USB
 }
 
 // journalLine : une ligne du journal, son heure à part.
@@ -340,7 +341,7 @@ func (s *Server) ports(v *view) {
 	}
 	var probable []string
 	for _, p := range ports {
-		pv := portView{Path: p.Path, ID: p.ID(), Product: p.Product, Model: usb.Guess(p)}
+		pv := portView{Path: p.Path, ID: p.ID(), Product: p.Product, Model: usb.Guess(p), Sim: p.Sim != ""}
 		v.Ports = append(v.Ports, pv)
 		if pv.Model != "" {
 			probable = append(probable, pv.Model+" sur "+pv.Path)

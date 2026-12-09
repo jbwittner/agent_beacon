@@ -134,8 +134,8 @@ func (s *Server) displaysView(v *view, snap core.Snapshot, now time.Time) {
 			p.StateClass = portClass(st.State)
 		}
 		excluded := slices.Contains(file.Excluded, p.Path)
-		known := knownPort(p.ID, file.ExtraUSB)
-		cu := strings.HasPrefix(p.Path, "/dev/cu.")
+		known := p.Sim || knownPort(p.ID, file.ExtraUSB)
+		cu := p.Sim || strings.HasPrefix(p.Path, "/dev/cu.")
 		p.Allow = v.CardsEdit && excluded
 		p.Exclude = v.CardsEdit && !excluded && known && cu
 		p.Try = v.CardsEdit && !known && cu && p.ID != ""

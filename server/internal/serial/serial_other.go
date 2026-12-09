@@ -2,4 +2,4 @@
 
 package serial
 
-func open(path string) (Port, error) { return nil, ErrUnsupported }
+func open(string, func() error) (Port, error) { return nil, ErrUnsupported }

@@ -3,12 +3,13 @@
 //	agent-beacon [-config fichier] [-demo]  lance le serveur (Ctrl-C ou SIGTERM pour l'arrêter) ;
 //	                                        -demo ajoute la source de démonstration
 //	agent-beacon check [-config fichier]    vérifie la configuration et les outils, puis s'arrête
-//	agent-beacon devices                    liste les afficheurs branchés, sans ouvrir leur port
+//	agent-beacon devices                    liste les afficheurs branchés et les simulateurs, sans ouvrir leur port
 //	agent-beacon decide [-m msg] <id> <allow|deny>  décide une demande (serveur en marche, jeton local)
 //	agent-beacon dismiss <id>               acquitte une notification (une permission acquittée reste en attente)
 //	agent-beacon pause on|off                met en pause (aucune décision acceptée) ou reprend
 //	agent-beacon hooks [-hook chemin]       affiche le bloc « hooks » de settings.json pour Claude Code (essai)
 //	agent-beacon hooks install|uninstall|status  pose, retire ou vérifie ces hooks dans ~/.claude/settings.json
+//	agent-beacon scenario [-port p | -sim nom] fichier  rejoue un scénario vers un afficheur, à la place du serveur
 //	agent-beacon version                    affiche la version
 //
 // Le serveur tient un verrou (une instance par utilisateur), écrit son
@@ -19,6 +20,7 @@ package main
 
 import (
 	"context"
+	"errors"
 	"flag"
 	"fmt"
 	"io"
@@ -45,6 +47,7 @@ import (
 	"github.com/jbwittner/agent_beacon/server/internal/presence"
 	"github.com/jbwittner/agent_beacon/server/internal/quotas"
 	"github.com/jbwittner/agent_beacon/server/internal/ressources"
+	"github.com/jbwittner/agent_beacon/server/internal/sims"
 	"github.com/jbwittner/agent_beacon/server/internal/single"
 	"github.com/jbwittner/agent_beacon/server/internal/sources/claude"
 	"github.com/jbwittner/agent_beacon/server/internal/sources/demo"
@@ -81,10 +84,12 @@ func main() {
 		err = pause(args)
 	case "hooks":
 		err = hooks(args)
+	case "scenario":
+		err = scenarioCmd(args)
 	case "version":
 		fmt.Println(version)
 	default:
-		err = fmt.Errorf("commande inconnue %q (serve, check, devices, decide, dismiss, pause, hooks, version)", cmd)
+		err = fmt.Errorf("commande inconnue %q (serve, check, devices, decide, dismiss, pause, hooks, scenario, version)", cmd)
 	}
 	if err != nil {
 		fmt.Fprintln(os.Stderr, "agent-beacon :", err)
@@ -268,9 +273,9 @@ func serve(args []string) error {
 	}}
 	_, info.Icon = iconProgram(cfg.Config)
 
-	// Ports série USB (afficheurs branchés), relus toutes les 10 s sans en
-	// ouvrir aucun.
-	ports := &usb.Watcher{}
+	// Ports série USB (afficheurs branchés) et simulateurs d'afficheur
+	// vivants, relus toutes les 10 s sans en ouvrir aucun.
+	ports := &usb.Watcher{List: portLister(sims.Dir(cache))}
 
 	// Liaisons USB : fiches des écrans dans afficheurs.json (dossier de
 	// configuration), une liaison par port candidat ; displays.enabled = false
@@ -437,16 +442,22 @@ func check(args []string) error {
 	return nil
 }
 
+// devices : les ports série USB et les simulateurs d'afficheur vivants,
+// sans en ouvrir aucun.
 func devices(args []string) error {
 	if len(args) > 0 {
 		return fmt.Errorf("argument en trop : %s", args[0])
 	}
-	ports, err := usb.List()
+	cache, err := paths.CacheDir()
+	if err != nil {
+		return err
+	}
+	ports, err := portLister(sims.Dir(cache))()
 	if err != nil {
 		return err
 	}
 	if len(ports) == 0 {
-		fmt.Println("Aucun port série USB.")
+		fmt.Println("Aucun port série USB, aucun simulateur.")
 		return nil
 	}
 	tw := tabwriter.NewWriter(os.Stdout, 0, 0, 2, ' ', 0)
@@ -493,6 +504,25 @@ func logReprise(cache, quotaDir string, h *quotas.History, logger *log.Logger) {
 	}
 	logger.Printf("reprise de beacon-host : historique %d ligne(s) lue(s), %d reprise(s), %d écartée(s), %d illisible(s) ; état claude : %s, copilot : %s",
 		r.History.Read, r.History.Imported, r.History.Skipped, r.History.Unreadable, r.State[quotas.Claude], r.State[quotas.Copilot])
+}
+
+// portLister : les ports USB (ioreg) suivis des simulateurs d'afficheur
+// vivants du dossier simDir (internal/sims). Relevé USB en erreur : erreur,
+// pour que les liaisons gardent leurs ports (linkPorts) ; sur un système
+// dont les ports USB ne sont pas lus (Linux), les simulateurs seuls. Dossier
+// des simulateurs illisible : les ports USB seuls.
+func portLister(simDir string) func() ([]usb.Port, error) {
+	return func() ([]usb.Port, error) {
+		ports, err := usb.List()
+		if errors.Is(err, usb.ErrUnsupported) {
+			ports, err = nil, nil
+		}
+		if err != nil {
+			return nil, err
+		}
+		simulated, _ := sims.List(simDir)
+		return append(ports, simulated...), nil
+	}
 }
 
 // portsSink : ce que linkPorts appelle du gestionnaire des liaisons.

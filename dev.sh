@@ -8,6 +8,8 @@ BUILD=.build                       # programmes compilés (ignoré par git)
 SERVER_BIN="$BUILD/agent-beacon"
 MENUBAR_BIN="$BUILD/beacon-menubar"   # icône de barre des menus (cgo), à côté du serveur
 HOOK_BIN="$BUILD/beacon-hook"         # hook de Claude Code, à côté du serveur
+CONSOLE_BIN="$BUILD/sim-console"       # simulateur d'afficheur en mode texte (displays/console)
+COMMON_TESTS="$BUILD/tests-common"     # tests de displays/common
 
 # Versions épinglées des outils (docs/poste-de-dev.md).
 GO_MIN=1.27
@@ -43,11 +45,19 @@ Usage : ./dev.sh <commande> [arguments...]
                      (.build/beacon-hook) et, sur macOS, l'icône de barre des menus
                      (.build/beacon-menubar)
   test               go vet et tests du serveur et de l'icône (arguments en plus :
-                     go test, ex. -race)
+                     go test, ex. -race), puis tests C++ de displays/common
+  test-common        tests C++ de displays/common seuls (compilateur C++ du système)
   run [options]      compile et lance le serveur au premier plan (Ctrl-C arrête) ;
                      -demo ajoute une source de démonstration
   check [options]    vérifie la configuration (config.json) et les outils suivis
-  devices            liste les afficheurs branchés (port, VID/PID), sans ouvrir leur port
+  devices            liste les afficheurs branchés (port, VID/PID) et les simulateurs en
+                     marche, sans ouvrir leur port
+  sim [options]      compile et lance le simulateur d'afficheur en mode texte
+                     (displays/console) derrière un pty : le serveur en marche (service ou
+                     run) l'ouvre comme une carte ; on répond au clavier (a N, r N, x N)
+  scenario [-port p | -sim nom] fichier
+                     rejoue un scénario (displays/scenarios/) vers un afficheur, à la place
+                     du serveur : le simulateur en marche par défaut, une carte avec -port
   decide [-m msg] <demande> <allow|deny>
                      décide une demande du serveur en marche (jeton local), comme les
                      boutons de la page ; <demande> : identifiant montré par la page
@@ -69,6 +79,8 @@ Usage : ./dev.sh <commande> [arguments...]
                      tests de bout en bout avec le vrai service opencode du poste (lancer
                      opencode Desktop ou la TUI avant : en échec sinon) ; quelques
                      secondes, un peu de crédits du modèle (docs/sources.md)
+  e2e sim [args]     le simulateur console relié par pty à un serveur de test avec la
+                     démo : instantanés reçus, décision et acquittement renvoyés (~30 s)
                      [args] : passés à go test, par exemple -run 'TestE2E/refusée'
   doctor             vérifie le poste de dev (outils pour compiler et flasher), n'installe rien
   version            version du dépôt (celle injectée dans le serveur)
@@ -117,6 +129,37 @@ build_menubar() {
   (cd menubar && CGO_ENABLED=1 go build -o "../$MENUBAR_BIN" ./cmd/beacon-menubar)
 }
 
+
+# --- displays/common (C++, compilé sur le poste) ------------------------------
+# Le compilateur C++ du système (clang des outils en ligne de commande Xcode,
+# g++ ou clang sous Linux), sans cmake : quelques fichiers, aucune dépendance.
+CXXFLAGS_COMMON=(-std=c++17 -O1 -Wall -Wextra -Werror -Idisplays/common)
+COMMON_SRC=(displays/common/json.cpp displays/common/protocol.cpp displays/common/link.cpp)
+
+need_cxx() {
+  command -v "${CXX:-c++}" >/dev/null || {
+    echo "compilateur C++ introuvable (${CXX:-c++}) : ./dev.sh doctor" >&2
+    exit 1
+  }
+}
+
+# test_common : compile et lance les tests de displays/common (exemples du
+# protocole lus dans protocol/examples).
+test_common() {
+  need_cxx
+  mkdir -p "$BUILD"
+  "${CXX:-c++}" "${CXXFLAGS_COMMON[@]}" -DEXAMPLES_DIR="\"$PWD/protocol/examples\"" \
+    -o "$COMMON_TESTS" "${COMMON_SRC[@]}" displays/common/tests/*.cpp
+  "$COMMON_TESTS"
+}
+
+# build_console : le simulateur en mode texte (version du dépôt annoncée dans son hello).
+build_console() {
+  need_cxx
+  mkdir -p "$BUILD"
+  "${CXX:-c++}" "${CXXFLAGS_COMMON[@]}" -DBEACON_VERSION="\"$(repo_version)\"" \
+    -o "$CONSOLE_BIN" "${COMMON_SRC[@]}" displays/common/host/pty_port.cpp displays/console/main.cpp
+}
 
 # --- ESP-IDF -----------------------------------------------------------------
 # L'environnement Python d'IDF porte la version de Python dans son nom
@@ -170,19 +213,22 @@ sys.exit(0 if ok else 1)
 EOF
 }
 
-# e2e claude|opencode [args go test] : tests de bout en bout, un outil à la
-# fois. claude : le vrai Claude Code dans un terminal virtuel (celui de la
+# e2e claude|opencode|sim [args go test] : tests de bout en bout, un outil à
+# la fois. claude : le vrai Claude Code dans un terminal virtuel (celui de la
 # CI) ; opencode : le vrai service local d'opencode, exigé (en échec s'il ne
-# tourne pas). Un -run dans les arguments remplace celui de l'outil.
+# tourne pas) ; sim : le simulateur console relié par pty à un serveur de
+# test avec la démo. Un -run dans les arguments remplace celui de l'outil.
 e2e() {
   local target="${1:-}" run
   case "$target" in
     claude)   run='^TestE2E$' ;;
     opencode) run='^TestOpencode$' ;;
-    *) echo "usage : ./dev.sh e2e claude|opencode [arguments de go test]" >&2; exit 2 ;;
+    sim)      run='^TestSimulateur$' ;;
+    *) echo "usage : ./dev.sh e2e claude|opencode|sim [arguments de go test]" >&2; exit 2 ;;
   esac
   shift
   build_server
+  if [ "$target" = sim ]; then build_console; fi
   (cd server && go vet -tags e2e ./e2e/ &&
     BEACON_E2E_BUILD="$PWD/../$BUILD" BEACON_E2E_OPENCODE=$([ "$target" = opencode ] && echo required) \
       go test -tags e2e -count=1 -v -timeout 20m -run "$run" ./e2e/ "$@")
@@ -201,6 +247,11 @@ doctor() {
     miss "outils en ligne de commande Xcode" "xcode-select --install"
   fi
   if command -v git >/dev/null; then ok "git"; else miss "git" "xcode-select --install"; fi
+  if command -v "${CXX:-c++}" >/dev/null; then
+    ok "compilateur C++ ${CXX:-c++} (tests de displays/common, simulateur console)"
+  else
+    miss "compilateur C++ (${CXX:-c++})" "xcode-select --install"
+  fi
   if command -v go >/dev/null; then
     local gov
     gov="$(go env GOVERSION)"; gov="${gov#go}"
@@ -456,7 +507,10 @@ shift || true
 
 case "$cmd" in
   build)   build_server; echo "$SERVER_BIN ($(repo_version))"; echo "$HOOK_BIN"; [ -x "$MENUBAR_BIN" ] && echo "$MENUBAR_BIN" || true ;;
-  test)    need_go; (cd server && go vet ./... && go test ./... "$@") && (cd menubar && go vet ./... && go test ./... "$@") ;;
+  test)    need_go; (cd server && go vet ./... && go test ./... "$@") && (cd menubar && go vet ./... && go test ./... "$@") && test_common ;;
+  test-common) test_common ;;
+  sim)     build_console; exec "$CONSOLE_BIN" "$@" ;;
+  scenario) build_server; exec "$SERVER_BIN" scenario "$@" ;;
   run)     build_server; exec "$SERVER_BIN" serve "$@" ;;
   check)   build_server; "$SERVER_BIN" check "$@" ;;
   devices) build_server; "$SERVER_BIN" devices ;;

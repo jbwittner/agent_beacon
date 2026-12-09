@@ -15,6 +15,7 @@ import (
 	"github.com/jbwittner/agent_beacon/server/internal/displays"
 	"github.com/jbwittner/agent_beacon/server/internal/protocol"
 	"github.com/jbwittner/agent_beacon/server/internal/serial"
+	"github.com/jbwittner/agent_beacon/server/internal/sims"
 	"github.com/jbwittner/agent_beacon/server/internal/usb"
 )
 
@@ -133,9 +134,15 @@ func (m *Manager) logf(format string, args ...any) {
 	}
 }
 
-func (m *Manager) open(path string) (serial.Port, error) {
+// open : le port path ; simFile non vide : pty d'un simulateur
+// (serial.OpenPTY), dont le fichier de déclaration est revérifié une fois le
+// pty ouvert, avant de le régler (sims.Alive).
+func (m *Manager) open(path, simFile string) (serial.Port, error) {
 	if m.Open != nil {
 		return m.Open(path)
+	}
+	if simFile != "" {
+		return serial.OpenPTY(path, func() error { return sims.Alive(simFile, path) })
 	}
 	return serial.Open(path)
 }
@@ -379,10 +386,10 @@ func (m *Manager) Status() []Status {
 // vide : candidat.
 func (m *Manager) refusal(ps *portState, f displays.File, broken error) (string, string) {
 	p := ps.usb
-	if !strings.HasPrefix(p.Path, "/dev/cu.") {
+	if p.Sim == "" && !strings.HasPrefix(p.Path, "/dev/cu.") {
 		return StateUnknown, "seuls les ports /dev/cu.* sont ouverts"
 	}
-	known := slices.ContainsFunc(usb.Known, func(k usb.Model) bool { return k.VID == p.VID && k.PID == p.PID }) ||
+	known := p.Sim != "" || slices.ContainsFunc(usb.Known, func(k usb.Model) bool { return k.VID == p.VID && k.PID == p.PID }) ||
 		slices.ContainsFunc(f.ExtraUSB, func(v string) bool { return strings.EqualFold(v, p.ID()) })
 	switch {
 	case !known:
@@ -479,7 +486,7 @@ func (m *Manager) publish() {
 // start (verrou tenu) : une liaison sur ce port, ouverte dans sa goroutine.
 func (m *Manager) start(ps *portState, now time.Time) {
 	l := &link{
-		m: m, path: ps.usb.Path,
+		m: m, path: ps.usb.Path, simFile: ps.usb.SimFile,
 		stop: make(chan struct{}), wake: make(chan struct{}, 1), reapply: make(chan struct{}, 1), done: make(chan struct{}),
 	}
 	m.links[l.path] = l

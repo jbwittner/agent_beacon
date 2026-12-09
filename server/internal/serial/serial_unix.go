@@ -11,7 +11,10 @@ import (
 	"unsafe"
 )
 
-func open(path string) (Port, error) {
+// open ouvre path ; check, s'il est donné, est appelé une fois le port tenu
+// en exclusivité et avant tout réglage (OpenPTY : le simulateur est-il
+// toujours là ?) : son erreur referme le port sans y avoir rien changé.
+func open(path string, check func() error) (Port, error) {
 	// Non bloquant : l'ouverture n'attend pas la porteuse, et os.File passe
 	// par le poller (délais d'écriture, lecture débloquée par Close).
 	fd, err := syscall.Open(path, syscall.O_RDWR|syscall.O_NOCTTY|syscall.O_NONBLOCK|syscall.O_CLOEXEC, 0)
@@ -24,6 +27,13 @@ func open(path string) (Port, error) {
 	if err := exclusive(uintptr(fd)); err != nil {
 		syscall.Close(fd)
 		return nil, fmt.Errorf("ouverture de %s : %w", path, err)
+	}
+	if check != nil {
+		if err := check(); err != nil {
+			ioctlVal(uintptr(fd), syscall.TIOCNXCL, 0)
+			syscall.Close(fd)
+			return nil, fmt.Errorf("ouverture de %s : %w", path, err)
+		}
 	}
 	unset, err := setup(uintptr(fd))
 	if err != nil {
@@ -159,11 +169,22 @@ func (p *port) flush() {
 	}
 }
 
+// release lève l'exclusivité (TIOCNXCL) avant la fermeture : un vrai port
+// la perd à sa dernière fermeture, mais le port simulé d'un simulateur reste
+// ouvert de son côté, et sous Linux resterait fermé à toute réouverture
+// (EBUSY ; macOS n'applique pas TIOCEXCL à un pty, flock y suffit).
+func (p *port) release() {
+	if rc, err := p.f.SyscallConn(); err == nil {
+		rc.Control(func(fd uintptr) { ioctlVal(fd, syscall.TIOCNXCL, 0) }) // débranché : erreur sans conséquence
+	}
+}
+
 func (p *port) close() error {
 	// Vidage et fermeture dans une goroutine bornée : l'un comme l'autre
 	// peut bloquer sur une carte qui ne lit plus.
 	done := make(chan error, 1)
 	go func() {
+		p.release()
 		p.flushOut()
 		done <- p.closeFile()
 	}()

@@ -13,6 +13,7 @@ Ce document est mis à jour à chaque outil ajouté au projet.
 | Outil | Version | Pour |
 | --- | --- | --- |
 | Go | 1.27 ou plus | serveur, outils de dev |
+| Compilateur C++17 | clang des outils en ligne de commande Xcode | tests de `displays/common`, simulateur console |
 | ESP-IDF | **6.1.1** exactement | firmwares des deux écrans |
 | Cibles IDF | `esp32s3`, `esp32p4` | écran rond, CrowPanel |
 | cmake, ninja | ceux d'IDF (4.0.3, 1.12.1 pour IDF 6.1.1) | compilation des firmwares |
@@ -30,7 +31,7 @@ Les composants des firmwares (LVGL 9.5.0, `esp_lvgl_port`, pilotes d'écran) son
 xcode-select --install
 ```
 
-Les outils en ligne de commande suffisent (pas d'Xcode complet) : ils compilent l'icône de barre des menus (`beacon-menubar`, cgo) et fournissent `git`. Sa première compilation télécharge son unique dépendance, `fyne.io/systray`, par le proxy Go habituel ; le serveur, lui, n'a aucune dépendance.
+Les outils en ligne de commande suffisent (pas d'Xcode complet) : ils compilent l'icône de barre des menus (`beacon-menubar`, cgo), les tests C++ de `displays/common` et le simulateur console (`c++`, clang, sans cmake : `./dev.sh test`, `./dev.sh sim`, voir [afficheurs/commun.md](afficheurs/commun.md)), et fournissent `git`. Sa première compilation télécharge son unique dépendance, `fyne.io/systray`, par le proxy Go habituel ; le serveur, lui, n'a aucune dépendance.
 
 Puis [Homebrew](https://brew.sh), et :
 
