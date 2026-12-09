@@ -106,7 +106,7 @@ Dans le dossier de configuration (`paths.ConfigDir`, à côté de `config.json` 
 - **Oublier** : fiche supprimée ; recréée au prochain `hello`.
 - `ports_exclus` : chemins de port jamais ouverts (bouton « Ne jamais ouvrir » sur un port de la page, « Autoriser » pour le retirer).
 - `usb_en_plus` : VID:PID ouverts en plus des deux connus (`303A:1001` rond, `1A86:7522` CrowPanel) ; ajouté depuis la page à partir d'un port vu (« Essayer ce port »).
-- Fichier absent : aucune fiche, aucune exclusion. Fichier invalide (au démarrage ou plus tard) : une ligne de journal, **aucun port ouvert et les liaisons en cours fermées** tant qu'il n'est pas corrigé (un fichier cassé ne doit pas lever des exclusions), les actions de la page refusées (« afficheurs.json est à corriger ») pour ne jamais écraser le fichier de l'utilisateur ; corrigé, tout reprend dans les 10 s.
+- Fichier absent : aucune fiche, aucune exclusion. Fichier invalide (au démarrage ou plus tard ; vide ou blanc compris, ainsi qu'un nom de plus de 64 caractères ou avec un caractère de contrôle) : une ligne de journal, **aucun port ouvert et les liaisons en cours fermées** tant qu'il n'est pas corrigé (un fichier cassé ne doit pas lever des exclusions), les actions de la page refusées (« afficheurs.json est à corriger ») pour ne jamais écraser le fichier de l'utilisateur ; corrigé, tout reprend dans les 10 s.
 
 ### Liaison USB
 

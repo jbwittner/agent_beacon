@@ -389,8 +389,9 @@ func (s *Server) settingsOf(id string) (protocol.Settings, bool) {
 	return settings, true
 }
 
-// maxName : longueur maximale du nom d'un écran (en caractères).
-const maxName = 64
+// maxName : longueur maximale du nom d'un écran (en caractères), la même
+// que celle contrôlée au chargement d'afficheurs.json.
+const maxName = displays.MaxName
 
 var displayReply = template.Must(template.New("afficheur").Parse(`<p class="retour {{if .OK}}ok{{else}}erreur{{end}}">{{.Text}}</p>` +
 	`{{if .Version}}<input type="hidden" name="version" id="afficheurs-version" value="{{.Version}}" hx-swap-oob="true">{{end}}`))

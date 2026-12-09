@@ -8,6 +8,8 @@ import (
 	"sync"
 	"testing"
 	"time"
+	"unicode"
+	"unicode/utf8"
 
 	"github.com/jbwittner/agent_beacon/server/internal/protocol"
 )
@@ -180,6 +182,12 @@ func TestInvalidContents(t *testing.T) {
 		"rubrique":      `{"ecrans":{"a":{"rubriques":{"zzz":true}}}}`,
 		"port vide":     `{"ports_exclus":[""]}`,
 		"texte en trop": `{} {}`,
+		// Vide ou blanc : un fichier tronqué, pas « aucune fiche » (seul un
+		// fichier absent vaut vide) ; sinon une exclusion serait levée.
+		"vide":            ``,
+		"blanc":           " \n\t ",
+		"nom trop long":   `{"ecrans":{"a":{"nom":"` + strings.Repeat("é", 65) + `"}}}`,
+		"nom de contrôle": `{"ecrans":{"a":{"nom":"Rond\u0007"}}}`,
 	} {
 		p := filepath.Join(t.TempDir(), FileName)
 		write(t, p, []byte(content))
@@ -275,13 +283,17 @@ func TestModeAndSymlinkKept(t *testing.T) {
 func TestConcurrent(t *testing.T) {
 	s, _ := newStore(t)
 	var wg sync.WaitGroup
+	errs := make(chan error, 8*10)
 	for i := range 8 {
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
 			id := string(rune('a' + i))
 			for range 10 {
-				mustHello(t, s, hello(id))
+				// Pas de t.Fatal hors de la goroutine du test : l'erreur remonte.
+				if _, _, err := s.Hello(hello(id), t0); err != nil {
+					errs <- err
+				}
 				s.Settings(id, hello(id))
 				s.Snapshot()
 				s.Reload()
@@ -290,6 +302,10 @@ func TestConcurrent(t *testing.T) {
 		}()
 	}
 	wg.Wait()
+	close(errs)
+	for err := range errs {
+		t.Error(err)
+	}
 	if f, _ := s.Snapshot(); len(f.Cards) != 8 {
 		t.Errorf("%d fiches", len(f.Cards))
 	}
@@ -384,5 +400,29 @@ func TestNew(t *testing.T) {
 	// Relue au démarrage : pas nouvelle.
 	if Open(p).New("a") {
 		t.Error("fiche relue marquée nouvelle")
+	}
+}
+
+// Le nom créé au premier hello reste un nom valide (64 caractères, pas de
+// caractère de contrôle) même si le modèle annoncé est bizarre : le fichier
+// écrit doit se relire.
+func TestHelloNameAlwaysValid(t *testing.T) {
+	s, p := newStore(t)
+	h := hello("rond-1")
+	h.Model = "rond\u0007" + strings.Repeat("m", 100)
+	c, _, err := s.Hello(h, t0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if utf8.RuneCountInString(c.Name) > MaxName || strings.ContainsFunc(c.Name, unicode.IsControl) {
+		t.Errorf("nom %q", c.Name)
+	}
+	if err := Open(p).Broken(); err != nil {
+		t.Errorf("fichier écrit illisible : %v", err)
+	}
+	ok := filepath.Join(t.TempDir(), FileName)
+	write(t, ok, []byte(`{"ecrans":{"a":{"nom":"`+strings.Repeat("é", MaxName)+`"}}}`))
+	if err := Open(ok).Broken(); err != nil {
+		t.Errorf("nom de %d caractères refusé : %v", MaxName, err)
 	}
 }

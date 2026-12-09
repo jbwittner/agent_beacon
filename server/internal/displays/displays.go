@@ -22,6 +22,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+	"unicode"
+	"unicode/utf8"
 
 	"github.com/jbwittner/agent_beacon/server/internal/config"
 	"github.com/jbwittner/agent_beacon/server/internal/protocol"
@@ -80,12 +82,39 @@ func Open(path string) *Store {
 	return s
 }
 
+// MaxName : longueur maximale du nom d'un écran, en caractères.
+const MaxName = 64
+
+// ValidName : nom d'écran d'au plus MaxName caractères, sans caractère de
+// contrôle (vide accepté : la page refuse un nom vide, pas le fichier).
+func ValidName(name string) bool {
+	return utf8.ValidString(name) && utf8.RuneCountInString(name) <= MaxName && !strings.ContainsFunc(name, unicode.IsControl)
+}
+
+// cleanName : un nom valide tiré de s (caractères de contrôle retirés, coupé
+// à MaxName caractères).
+func cleanName(s string) string {
+	s = strings.ToValidUTF8(s, "")
+	s = strings.Map(func(r rune) rune {
+		if unicode.IsControl(r) {
+			return -1
+		}
+		return r
+	}, s)
+	if r := []rune(s); len(r) > MaxName {
+		s = string(r[:MaxName])
+	}
+	return strings.TrimSpace(s)
+}
+
 // parse décode et valide un contenu ; les clés inconnues sont refusées (une
-// faute de frappe dans ports_exclus ne doit pas lever une exclusion).
+// faute de frappe dans ports_exclus ne doit pas lever une exclusion). Un
+// contenu vide ou blanc est invalide (fichier tronqué) : seul un fichier
+// absent vaut « aucune fiche ».
 func parse(data []byte) (File, error) {
 	var f File
 	if len(bytes.TrimSpace(data)) == 0 {
-		return normalize(f), nil
+		return File{}, errors.New("fichier vide")
 	}
 	dec := json.NewDecoder(bytes.NewReader(data))
 	dec.DisallowUnknownFields()
@@ -98,6 +127,9 @@ func parse(data []byte) (File, error) {
 	for id, c := range f.Cards {
 		if !protocol.ValidID(id) {
 			return File{}, fmt.Errorf("identifiant d'écran invalide : %q", id)
+		}
+		if !ValidName(c.Name) {
+			return File{}, fmt.Errorf("nom de %s invalide (au plus %d caractères, sans caractère de contrôle)", id, MaxName)
 		}
 		for sec := range c.Sections {
 			if !slices.Contains(protocol.Catalog, sec) {
@@ -163,7 +195,8 @@ func cloneSections(m map[protocol.Section]bool) map[protocol.Section]bool {
 // contenu valide reste en mémoire.
 func (s *Store) refresh() bool {
 	data, err := os.ReadFile(s.path)
-	if os.IsNotExist(err) {
+	absent := os.IsNotExist(err)
+	if absent {
 		data, err = nil, nil
 	}
 	if err != nil {
@@ -177,7 +210,10 @@ func (s *Store) refresh() bool {
 		return false
 	}
 	s.loaded = true
-	f, perr := parse(data)
+	f, perr := normalize(File{}), error(nil) // absent : aucune fiche
+	if !absent {
+		f, perr = parse(data)
+	}
 	s.disk = v
 	if perr != nil {
 		s.version = v
@@ -185,7 +221,7 @@ func (s *Store) refresh() bool {
 		return true
 	}
 	s.file, s.broken = f, nil
-	s.version = pageVersion(f, data == nil)
+	s.version = pageVersion(f, absent)
 	return true
 }
 
@@ -276,7 +312,7 @@ func (s *Store) Hello(h protocol.Hello, now time.Time) (Card, bool, error) {
 			if len(tail) > 4 {
 				tail = tail[len(tail)-4:]
 			}
-			c = Card{Name: strings.TrimSpace(h.Model + " " + tail), Sections: defaults(h)}
+			c = Card{Name: cleanName(h.Model + " " + tail), Sections: defaults(h)}
 		}
 		c.Model, c.Firmware, c.Seen = h.Model, h.Firmware, now
 		f.Cards[h.ID] = c
