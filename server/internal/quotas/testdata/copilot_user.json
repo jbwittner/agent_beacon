@@ -1,0 +1,17 @@
+{
+  "copilot_plan": "business",
+  "login": "quelquun",
+  "quota_reset_date": "2027-01-01",
+  "quota_reset_date_utc": "2027-01-01T00:00:00.000Z",
+  "quota_snapshots": {
+    "chat": {"unlimited": true, "entitlement": 0, "remaining": 0, "percent_remaining": 100.0},
+    "completions": {"unlimited": true, "entitlement": 0, "remaining": 0, "percent_remaining": 100.0},
+    "premium_interactions": {
+      "overage_count": 0, "overage_permitted": true, "percent_remaining": 60.5,
+      "quota_id": "premium_interactions", "quota_remaining": 3628.7, "unlimited": false,
+      "timestamp_utc": "2026-12-09T08:38:07.789Z", "has_quota": true, "quota_reset_at": 0,
+      "token_based_billing": true, "credits_used": 2371, "overage_entitlement": 0,
+      "remaining": 3628, "entitlement": 6000
+    }
+  }
+}
