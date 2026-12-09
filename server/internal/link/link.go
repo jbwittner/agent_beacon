@@ -15,7 +15,8 @@
 //     avec cette réponse dans le dernier instantané qu'il a reçu ; rien
 //     d'autre (liaison perdue, carte figée, message illisible) ne décide ;
 //   - une carte figée ne bloque que sa propre liaison : écriture abandonnée
-//     après 2 s plus le temps de passer la ligne, fermeture bornée, nouvel essai après 30 s.
+//     après 2 s plus le temps de passer la ligne, fermeture bornée, nouvel
+//     essai après 30 s.
 //
 // Voir docs/serveur.md et protocol/README.md.
 package link
