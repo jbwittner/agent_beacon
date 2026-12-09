@@ -99,8 +99,12 @@ func (p *Poller) saveState() {
 	p.stateErr = text
 }
 
-func writeStateFile(path string, st savedState) error {
-	data, err := json.Marshal(st)
+func writeStateFile(path string, st savedState) error { return writeJSONFile(path, st) }
+
+// writeJSONFile écrit `v` en JSON, de façon atomique : fichier temporaire 0600
+// puis renommage, dossier 0700.
+func writeJSONFile(path string, v any) error {
+	data, err := json.Marshal(v)
 	if err != nil {
 		return err
 	}

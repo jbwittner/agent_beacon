@@ -287,3 +287,49 @@ func readLine(r *bufio.Reader) (line []byte, tooLong bool, err error) {
 	}
 	return line, false, err
 }
+
+// Merge ajoute des mesures venues d'ailleurs (reprise de beacon-host) : celles
+// de plus de HistoryKeep à `now`, sans fournisseur ou sans date, ou déjà
+// présentes (même fournisseur, même seconde UTC) sont écartées, et une
+// mesure déjà gardée l'emporte. Le résultat est trié par date et écrit d'un
+// coup (une seule réécriture atomique, aucune s'il n'y a rien à ajouter) ;
+// si l'écriture échoue, la mémoire reste comme avant. Rend le nombre de
+// mesures ajoutées. h nil : rien.
+func (h *History) Merge(points []Point, now time.Time) (imported int, err error) {
+	if h == nil {
+		return 0, nil
+	}
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	type key struct {
+		provider string
+		second   int64
+	}
+	seen := make(map[key]struct{}, len(h.points)+len(points))
+	for _, p := range h.points {
+		seen[key{p.Provider, p.At.UTC().Unix()}] = struct{}{}
+	}
+	limit := now.Add(-HistoryKeep)
+	merged := slices.Clone(h.points)
+	for _, p := range points {
+		k := key{p.Provider, p.At.UTC().Unix()}
+		if _, dup := seen[k]; dup || p.Provider == "" || p.At.IsZero() || p.At.Before(limit) {
+			continue
+		}
+		seen[k] = struct{}{}
+		p.At = p.At.UTC()
+		merged = append(merged, p)
+		imported++
+	}
+	if imported == 0 {
+		return 0, nil
+	}
+	slices.SortStableFunc(merged, func(a, b Point) int { return a.At.Compare(b.At) })
+	old := h.points
+	h.points = merged
+	if err := h.rewrite(); err != nil {
+		h.points = old
+		return 0, err
+	}
+	return imported, nil
+}
