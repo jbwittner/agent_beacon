@@ -66,7 +66,7 @@ type Poller struct {
 	interval   time.Duration // 0 : defaultInterval
 	staleAfter time.Duration // 0 : display.StaleAfter
 	next       time.Time     // prochaine mesure, heure murale ; zéro : tout de suite
-	backoff    time.Duration // attente après 429 en cours ; 0 sinon
+	backoff    time.Duration // attente après 429, gardée jusqu'à une réussite ; 0 sinon
 	measure    *savedMeasure // dernière mesure réussie
 	status     core.QuotaStatus
 	incident   *Incident
@@ -85,7 +85,7 @@ type Details struct {
 	Enabled  bool          // rempli par le gestionnaire
 	Stopped  string        // raison quand arrêté ; vide sinon
 	NextAt   time.Time     // zéro : tout de suite
-	Backoff  time.Duration // attente après 429 en cours ; 0 sinon
+	Backoff  time.Duration // attente après 429, gardée jusqu'à une réussite ; 0 sinon
 	Incident *Incident
 }
 
@@ -156,7 +156,9 @@ func (p *Poller) Run(ctx context.Context) {
 // Poll fait une mesure, planifie la suivante, publie le résultat et rend
 // l'attente choisie :
 //   - requête réussie, ou erreur après connexion (500, délai, accès
-//     refusé…) : l'intervalle ± 10 % ; l'attente après 429 est remise à zéro ;
+//     refusé…) : l'intervalle ± 10 % ; seule une réussite remet l'attente
+//     après 429 à zéro (toute autre erreur la garde : un 429 suivant la
+//     double) ;
 //   - limité (429) : Retry-After s'il est non nul, tel quel mais jamais
 //     moins que l'intervalle ; sinon l'attente doublée à chaque 429, de
 //     2 × l'intervalle jusqu'à MaxBackoff, jamais moins que l'intervalle,
@@ -191,7 +193,6 @@ func (p *Poller) Poll(ctx context.Context) time.Duration {
 	case !res.Requested || unreached(err) || waitsForCredentials(err):
 		wait = Recheck
 	default:
-		p.backoff = 0
 		wait = p.jitter(interval)
 	}
 	p.next = now.Add(wait)
@@ -204,6 +205,7 @@ func (p *Poller) Poll(ctx context.Context) time.Duration {
 		}
 		p.measure = &savedMeasure{MeasuredAt: at.Round(0), Windows: slices.Clone(res.Windows)}
 		p.status = core.QuotaOK
+		p.backoff = 0 // seule une réussite remet l'attente après 429 à zéro
 		p.History.Record(p.Provider, at, res.Windows)
 	} else {
 		p.status = publishedStatus(err, p.measure != nil)

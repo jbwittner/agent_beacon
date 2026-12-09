@@ -240,6 +240,11 @@ func TestPollerWaits(t *testing.T) {
 		{"identifiants perdus après requête", 0, []step{{err: noCreds}}, []time.Duration{Recheck}},
 		{"réussite après 429 : attente remise à zéro", 0,
 			[]step{limited, limited, {used: 0.4}, limited}, []time.Duration{20 * m, 30 * m, 10 * m, 20 * m}},
+		{"erreur après 429 : attente gardée", 0,
+			[]step{limited, {err: err500}, limited}, []time.Duration{20 * m, 10 * m, 30 * m}},
+		{"accès refusé, dial, sans identifiants après 429 : attente gardée", 0,
+			[]step{limited, {err: refused}, {err: dialErr}, {err: noCreds, noRequest: true}, limited},
+			[]time.Duration{20 * m, 10 * m, Recheck, Recheck, 30 * m}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			k := newPoller()
