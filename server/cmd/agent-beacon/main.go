@@ -223,9 +223,13 @@ func serve(args []string) error {
 	// réglable à chaud. Avec -demo, aucun : ni identifiant lu ni requête,
 	// seulement les quotas de test de la source de démonstration.
 	var quotaManager *quotas.Manager
+	// quotaDetails : onglet Quotas de la page, jamais un *quotas.Manager nil
+	// (interface non nulle qui planterait au premier rendu).
+	var quotaDetails web.QuotaDetails
 	quotaSettings := settingsFrom(cfg.Quotas)
 	if withDemo {
 		logger.Print("quotas : données de test (-demo), aucune mesure")
+		quotaDetails = quotas.NewDemo(time.Now()) // historique de test en mémoire, jamais écrit
 	} else {
 		quotaDir := filepath.Join(cache, "quotas")
 		history, err := quotas.OpenHistory(filepath.Join(quotaDir, quotas.HistoryFile), time.Now(), logger)
@@ -235,6 +239,7 @@ func serve(args []string) error {
 		}
 		quotaManager = &quotas.Manager{Dir: quotaDir, Meters: quotaMeters(), History: history, Log: logger,
 			Publish: func(q core.Quota) { c.SetQuota(q) }, Clear: c.ClearQuota}
+		quotaDetails = quotaManager
 		for _, l := range quotaManager.Startup(ctx, quotaSettings) {
 			logger.Print(l.Text)
 			info.Tools = append(info.Tools, web.Check{OK: l.OK, Optional: l.Optional, Text: l.Text})
@@ -275,7 +280,7 @@ func serve(args []string) error {
 	}
 	live := &liveConfig{path: cfg.Path, core: c, logw: file, log: logger, icon: icon, timeout: &liveTimeout, hooks: hooksCheck, applied: cfg.Config, quotas: quotaManager}
 	page := &web.Server{Core: c, Version: version, Port: cfg.Web.Port, Log: logger, Info: info, Usage: usage, Token: token, Claude: claudeSrc, Hooks: hooksCheck,
-		PageToken: pageToken, HooksAction: hooksAction(currentTimeout), Journal: recent, USB: ports, Config: live, IconStatus: icon.Status}
+		PageToken: pageToken, HooksAction: hooksAction(currentTimeout), Journal: recent, USB: ports, Config: live, IconStatus: icon.Status, Quotas: quotaDetails}
 	ports.OnChange = page.Refresh
 	accessWritten := ""
 	var ln net.Listener

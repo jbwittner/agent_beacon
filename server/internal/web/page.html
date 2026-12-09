@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Agent Beacon{{if eq .Tab "statut"}} · Statut{{else if eq .Tab "afficheurs"}} · Afficheurs{{else if eq .Tab "journal"}} · Journal{{else if eq .Tab "reglages"}} · Réglages{{end}}</title>
+<title>Agent Beacon{{if eq .Tab "quotas-detail"}} · Quotas{{else if eq .Tab "statut"}} · Statut{{else if eq .Tab "afficheurs"}} · Afficheurs{{else if eq .Tab "journal"}} · Journal{{else if eq .Tab "reglages"}} · Réglages{{end}}</title>
 <meta name="htmx-config" content='{"allowEval":false,"allowScriptTags":false,"includeIndicatorStyles":false,"selfRequestsOnly":true,"responseHandling":[{"code":"204","swap":false},{"code":"...","swap":true}]}'>
 <link rel="stylesheet" href="/static/page.css">
 <script src="/static/vendor/htmx-2.0.11.min.js" defer></script>
@@ -20,7 +20,9 @@
 <div id="onglets" sse-swap="onglets">{{template "onglets" .}}</div>
 <div id="retour" class="retours" aria-live="polite"></div>
 </div>
-{{- if eq .Tab "statut"}}
+{{- if eq .Tab "quotas-detail"}}
+<main id="quotas-detail" sse-swap="quotas-detail">{{template "quotas-detail" .}}</main>
+{{- else if eq .Tab "statut"}}
 <main id="statut" sse-swap="statut">{{template "statut" .}}</main>
 {{- else if eq .Tab "afficheurs"}}
 <main id="afficheurs" sse-swap="afficheurs">{{template "afficheurs" .}}</main>
@@ -41,7 +43,7 @@
 </html>
 
 {{/* Tous les morceaux à la suite : GET /etat (débogage, tests). */}}
-{{define "etat"}}{{template "onglets" .}}{{template "notifications" .}}{{template "demandes" .}}{{template "quotas" .}}{{template "encours" .}}{{template "statut" .}}{{template "afficheurs" .}}{{template "journal" .}}{{end}}
+{{define "etat"}}{{template "onglets" .}}{{template "notifications" .}}{{template "demandes" .}}{{template "quotas" .}}{{template "quotas-detail" .}}{{template "encours" .}}{{template "statut" .}}{{template "afficheurs" .}}{{template "journal" .}}{{end}}
 
 {{/* Barre des onglets, commune aux deux pages ; l'onglet actif est marqué
      par l'attribut data-page du body (feuille de style). Pas « data-onglet » :
@@ -49,6 +51,7 @@
 {{define "onglets"}}
 <nav class="onglets">
   <a href="/" class="onglet encours">En cours{{if .Requests}} <span class="nb attente">{{len .Requests}}</span>{{else if .Active}} <span class="nb actif">{{len .Active}}</span>{{end}}</a>
+  <a href="/quotas" class="onglet quotas-detail">Quotas</a>
   <a href="/statut" class="onglet statut">Statut{{if .Alert}} <span class="alerte" title="à regarder">●</span>{{end}}</a>
   <a href="/afficheurs" class="onglet afficheurs">Afficheurs{{if .PluggedOK}} <span class="branche" title="afficheur probable branché">●</span>{{end}}</a>
   <a href="/journal" class="onglet journal">Journal</a>
@@ -126,13 +129,14 @@
 </section>
 {{end}}
 
-{{/* Quotas : mêmes textes et niveaux que sur les écrans (paquet display).
-     Mesures réelles à l'étape 7 ; -demo publie des données de test. */}}
+{{/* Quotas : mêmes textes et niveaux que sur les écrans (paquet display) ;
+     le titre mène à l'onglet Quotas (détail et graphes). -demo publie des
+     données de test. */}}
 {{define "quotas"}}
 <section>
-  <h2>Quotas</h2>
+  <h2><a href="/quotas">Quotas</a></h2>
   {{- if not .Quotas}}
-  <p class="vide">Aucun abonnement utilisé ni mesuré pour l'instant : une carte apparaît dès qu'une session utilise Claude ou Copilot (mesures à l'étape 7 ; <code>-demo</code> publie des données de test).</p>
+  <p class="vide">Aucun abonnement utilisé ni mesuré pour l'instant : une carte apparaît dès qu'une session utilise Claude ou Copilot, ou dès leur première mesure.</p>
   {{- end}}
   <div class="quotas">
   {{- range .Quotas}}
@@ -154,6 +158,49 @@
   {{- end}}
   </div>
 </section>
+{{end}}
+
+{{/* Onglet « Quotas » : une carte par fournisseur (Claude et Copilot
+     toujours), statut en clair, mesure, fenêtres, planificateur, dernier
+     incident, puis le graphe de l'historique, gardé quand la mesure échoue
+     ou que le fournisseur est désactivé. Aucune heure à la seconde du
+     rendu : le morceau n'est renvoyé que si la minute ou les données
+     changent. */}}
+{{define "quotas-detail"}}
+{{- range .QuotaCards}}
+<section class="quota-detail" id="quota-{{.Provider}}">
+  <h2>{{.Name}} <span class="badge {{.StateClass}}">{{.State}}</span>{{if .Test}} <span class="fournisseur">données de test</span>{{end}}</h2>
+  <div class="quota-colonnes">
+  <div class="quota-infos">
+  {{- if .Key}}
+  <p class="desc">Clé <code>{{.Key}}</code> à <code>false</code> : aucune mesure, aucun identifiant lu, aucune requête. L'historique déjà mesuré reste ci-contre. Voir l'onglet <a href="/reglages">Réglages</a>.</p>
+  {{- end}}
+  <table class="infos">
+    <tbody>
+      {{- if .Measured.Text}}<tr><th>Mesure</th><td>{{template "date" .Measured}} · {{.MeasuredAgo}}</td></tr>{{end}}
+      {{- if .Next.Text}}<tr><th>Prochaine mesure</th><td>{{template "date" .Next}} · {{.NextIn}}</td></tr>{{end}}
+      {{- range .Windows}}
+      <tr><th>{{.Caption}}</th><td>
+        <div class="fenetre {{.Level}}">
+          <div class="ligne"><strong>{{.Value}}</strong>{{if .Count}}<span>{{.Count}}</span>{{end}}</div>
+          <progress class="jauge" max="100" value="{{.Arc}}" aria-label="{{.Caption}}"></progress>
+          <div class="desc">{{.Reset}}{{if .ResetAt.Text}} · {{template "date" .ResetAt}}{{end}}</div>
+        </div>
+      </td></tr>
+      {{- end}}
+      {{- if .Origin}}<tr><th>Identifiants</th><td>{{.Origin}}</td></tr>{{end}}
+      {{- if .Interval}}<tr><th>Intervalle</th><td>{{.Interval}}{{with .Backoff}} · <span class="badge waiting">en attente après 429</span> jusqu'à {{template "date" .}}{{end}}</td></tr>{{end}}
+      {{- with .Incident}}<tr><th>Dernier incident</th><td>{{template "date" .At}} · {{.Text}}{{if .Retry.Text}}<div class="desc">réessai prévu {{template "date" .Retry}}</div>{{end}}</td></tr>{{end}}
+    </tbody>
+  </table>
+  </div>
+  {{- if .Chart}}
+  <div class="quota-graphe">{{.Chart}}</div>
+  {{- end}}
+  </div>
+</section>
+{{- end}}
+<p class="maj">Graphes jusqu'à {{.QuotasTo}} : mesures gardées 35 jours au plus, une toutes les 10 min au plus ; seuils à 80 et 95 %. Une mesure ratée ne trace rien (trou dans la courbe).</p>
 {{end}}
 
 {{/* Sessions : celles qui travaillent ou attendent une réponse d'abord (avec
@@ -235,6 +282,19 @@
   <p class="vide">Aucune source.</p>
   {{- end}}
 </section>
+{{- if .QuotaLines}}
+<section>
+  <h2>Quotas <span class="nb">{{len .QuotaLines}}</span></h2>
+  <table class="infos">
+    <tbody>
+    {{- range .QuotaLines}}
+      <tr><th>{{.Name}}</th><td{{if not .Running}} class="desc"{{end}}>{{.Text}}{{with .Until}} · en attente après 429 jusqu'à {{template "date" .}}{{else}}{{if .Next.Text}} · prochaine mesure {{template "date" .Next}}{{end}}{{end}}</td></tr>
+    {{- end}}
+    </tbody>
+  </table>
+  <p class="desc">Un planificateur par fournisseur ; détail et graphes dans l'onglet <a href="/quotas">Quotas</a>.</p>
+</section>
+{{- end}}
 <p class="maj">Mis à jour à {{.Updated}}</p>
 {{end}}
 

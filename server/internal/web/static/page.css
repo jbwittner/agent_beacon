@@ -114,6 +114,7 @@ nav.onglets {
 }
 .onglet:hover { color: var(--texte); }
 body[data-page="encours"] .onglet.encours,
+body[data-page="quotas-detail"] .onglet.quotas-detail,
 body[data-page="statut"] .onglet.statut,
 body[data-page="afficheurs"] .onglet.afficheurs,
 body[data-page="journal"] .onglet.journal,
@@ -273,3 +274,36 @@ table[data-tableau="sessions"] th:nth-child(5), table[data-tableau="repos"] th:n
 table[data-tableau="sessions"] th:nth-child(6), table[data-tableau="repos"] th:nth-child(6) { width: 11%; }
 table[data-tableau="sessions"] th:nth-child(7), table[data-tableau="repos"] th:nth-child(7) { width: 10%; }
 table[data-tableau="sessions"] td, table[data-tableau="repos"] td { overflow-wrap: anywhere; }
+
+/* Onglet Quotas (S27) : une carte par fournisseur, détail à gauche, graphe
+   à droite (dessous sur un écran étroit). Graphes SVG de internal/charts :
+   aucun style en ligne, tout est ici. */
+section h2 a { color: inherit; text-decoration: none; }
+section h2 a:hover { color: var(--bleu); text-decoration: underline; }
+.quota-colonnes { display: grid; grid-template-columns: minmax(300px, 1fr) minmax(420px, 2fr); gap: 16px; align-items: start; }
+@media (max-width: 1000px) { .quota-colonnes { grid-template-columns: 1fr; } }
+.quota-infos table.infos th { width: 130px; }
+.quota-infos .fenetre .ligne span { color: var(--doux); font-size: 12px; }
+.quota-infos > p.desc { margin: 0 0 8px; }
+.quota-graphe { min-width: 0; }
+svg.graphe { display: block; width: 100%; height: auto; max-width: 900px; font: 11px -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; }
+svg.graphe .titre-graphe { fill: var(--texte); font-size: 12px; font-weight: 600; }
+svg.graphe .grille { stroke: var(--trait); stroke-width: 1; }
+svg.graphe .graduation-x { stroke: var(--trait); stroke-width: 1; stroke-dasharray: 2 3; }
+svg.graphe .etiquette-y, svg.graphe .etiquette-x, svg.graphe .legende-texte { fill: var(--doux); }
+svg.graphe .aucune-mesure { fill: var(--doux); font-size: 13px; }
+svg.graphe .seuil-attention { stroke: var(--orange); stroke-width: 1; stroke-dasharray: 5 4; opacity: 0.8; }
+svg.graphe .seuil-critique { stroke: var(--rouge); stroke-width: 1; stroke-dasharray: 5 4; opacity: 0.8; }
+svg.graphe .serie, svg.graphe .legende-trait { fill: none; stroke-width: 2; stroke-linejoin: round; stroke-linecap: round; }
+svg.graphe .serie-point { stroke: none; }
+/* Une couleur par fenêtre, distincte des niveaux (vert, orange, rouge). */
+:root { --serie-5h: #7c3aed; --serie-7j: #0e7490; --serie-mois: #2563eb; }
+@media (prefers-color-scheme: dark) {
+  :root { --serie-5h: #b794f6; --serie-7j: #5ec8dc; --serie-mois: #6ea8fe; }
+}
+svg.graphe .serie.serie-five_hour, svg.graphe .legende-trait.serie-five_hour { stroke: var(--serie-5h); }
+svg.graphe .serie.serie-seven_day, svg.graphe .legende-trait.serie-seven_day { stroke: var(--serie-7j); }
+svg.graphe .serie.serie-month, svg.graphe .legende-trait.serie-month { stroke: var(--serie-mois); }
+svg.graphe .serie-point.serie-five_hour { fill: var(--serie-5h); }
+svg.graphe .serie-point.serie-seven_day { fill: var(--serie-7j); }
+svg.graphe .serie-point.serie-month { fill: var(--serie-mois); }

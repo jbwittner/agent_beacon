@@ -102,11 +102,15 @@ func demoCopilot(now time.Time) []Point {
 	return out
 }
 
+// demoIntervals : les intervalles par défaut de la configuration
+// (quotas.<fournisseur>.interval_min), montrés pour les données de test.
+var demoIntervals = map[string]time.Duration{Claude: defaultInterval, Copilot: 2 * time.Minute}
+
 // Details : Claude puis Copilot, origine « données de test ».
 func (d *Demo) Details() []Details {
 	var out []Details
 	for _, p := range providers {
-		out = append(out, Details{Provider: p, Origin: DemoOrigin, Interval: defaultInterval, Enabled: true})
+		out = append(out, Details{Provider: p, Origin: DemoOrigin, Interval: demoIntervals[p], Enabled: true})
 	}
 	return out
 }

@@ -11,6 +11,7 @@ import (
 	"github.com/jbwittner/agent_beacon/server/internal/core"
 	"github.com/jbwittner/agent_beacon/server/internal/display"
 	"github.com/jbwittner/agent_beacon/server/internal/protocol"
+	"github.com/jbwittner/agent_beacon/server/internal/quotas"
 	"github.com/jbwittner/agent_beacon/server/internal/ressources"
 	"github.com/jbwittner/agent_beacon/server/internal/usb"
 )
@@ -64,6 +65,12 @@ type view struct {
 	// le plus proche de sa limite, au seuil d'alerte.
 	Quotas     []display.QuotaView
 	QuotaAlert *display.Alert
+	// QuotaCards : onglet Quotas, Claude et Copilot toujours ; QuotaLines :
+	// planificateurs (onglet Statut ; vide sans Server.Quotas) ; QuotasTo :
+	// fin des graphes, à la minute.
+	QuotaCards []quotaCard
+	QuotaLines []quotaLine
+	QuotasTo   string
 	// Config : onglet Réglages (page complète seulement) ; nil : lecture
 	// seule.
 	Config *configView
@@ -204,19 +211,24 @@ func (s *Server) view(snap core.Snapshot) view {
 	// mesure est prévue (Claude, Copilot : « En attente de données »).
 	used := usedProviders(snap)
 	for _, p := range used {
-		var q *core.Quota
-		for i := range snap.Quotas {
-			if snap.Quotas[i].Provider == p {
-				q = &snap.Quotas[i]
-			}
-		}
-		if q != nil || measured[p] {
+		if q := quotaOf(snap, p); q != nil || measured[p] {
 			v.Quotas = append(v.Quotas, display.Quota(p, q, now))
 		}
 	}
 	if a, ok := display.QuotaAlert(snap.Quotas, now); ok {
 		v.QuotaAlert = &a
 	}
+	var details map[string]quotas.Details
+	if s.Quotas != nil {
+		ds := s.Quotas.Details()
+		details = map[string]quotas.Details{}
+		for _, d := range ds {
+			details[d.Provider] = d
+		}
+		v.QuotaLines = quotaLines(ds, now)
+	}
+	v.QuotaCards = s.quotaCards(snap, details, now)
+	v.QuotasTo = now.Truncate(time.Minute).Local().Format("15:04")
 
 	a := display.Build(snap, now)
 	for _, x := range a.Sessions {
@@ -372,7 +384,7 @@ var displayModels = []struct{ model, name string }{
 }
 
 // protocolInput : ce que le serveur sait, pour un instantané du protocole.
-// Quotas : ceux du cœur (données de test avec -demo, mesures à l'étape 7) ;
+// Quotas : ceux du cœur (mesures des planificateurs, données de test avec -demo) ;
 // un fournisseur sans mesure est montré « en attente ».
 func (s *Server) protocolInput(snap core.Snapshot, now time.Time) protocol.Input {
 	return protocol.Input{Core: snap, Quotas: snap.Quotas, Server: s.Version, Now: now}
@@ -432,8 +444,8 @@ func fieldID(prefix, id string) string {
 	return b.String()
 }
 
-// measured : abonnements dont les quotas seront mesurés (étape 7) : sans
-// mesure encore, leur carte dit « En attente de données ».
+// measured : abonnements dont les quotas sont mesurés (paquet quotas) :
+// sans mesure encore, leur carte dit « En attente de données ».
 var measured = map[string]bool{"claude": true, "copilot": true}
 
 // usedProviders : les abonnements d'une session suivie (quel que soit son

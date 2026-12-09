@@ -108,6 +108,11 @@ type Server struct {
 	// IconStatus : état de l'icône de barre des menus, relu à chaque rendu
 	// (elle peut être lancée ou arrêtée en marche) ; nil : Info.Icon.
 	IconStatus func() string
+	// Quotas : détail des planificateurs de quotas et historique des mesures
+	// (onglet Quotas, lignes de l'onglet Statut) ; nil : onglet sans détail ni
+	// graphe (cartes du cœur seulement). Lu à chaque rendu : ne doit jamais
+	// attendre la configuration (voir quotas.go).
+	Quotas QuotaDetails
 
 	kmu   sync.Mutex
 	kicks map[chan struct{}]struct{}
@@ -179,6 +184,7 @@ func (s *Server) Serve(ctx context.Context, ln net.Listener) error {
 func (s *Server) Handler() http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /{$}", s.servePage)
+	mux.HandleFunc("GET /quotas", s.serveQuotas)
 	mux.HandleFunc("GET /statut", s.serveStatus)
 	mux.HandleFunc("GET /afficheurs", s.serveDisplays)
 	mux.HandleFunc("GET /journal", s.serveJournal)
@@ -346,19 +352,24 @@ func (s *Server) guard(next http.Handler) http.Handler {
 // Onglets de la page : chacun a son adresse et son événement SSE, du même nom
 // que son gabarit.
 const (
-	tabActivity = "encours"    // demandes et sessions (/)
-	tabStatus   = "statut"     // serveur et sources (/statut)
-	tabDisplays = "afficheurs" // afficheurs branchés et instantané du protocole par écran (/afficheurs)
-	tabJournal  = "journal"    // dernières lignes du journal (/journal)
-	tabConfig   = "reglages"   // configuration modifiable (/reglages), sans flux : le formulaire ne bouge pas
-	navEvent    = "onglets"    // barre des onglets avec leurs compteurs, et la pause
+	tabActivity = "encours"       // demandes et sessions (/)
+	tabQuotas   = "quotas-detail" // quotas en détail avec leurs graphes (/quotas) ; « quotas » est la section d'En cours
+	tabStatus   = "statut"        // serveur et sources (/statut)
+	tabDisplays = "afficheurs"    // afficheurs branchés et instantané du protocole par écran (/afficheurs)
+	tabJournal  = "journal"       // dernières lignes du journal (/journal)
+	tabConfig   = "reglages"      // configuration modifiable (/reglages), sans flux : le formulaire ne bouge pas
+	navEvent    = "onglets"       // barre des onglets avec leurs compteurs, et la pause
 )
 
 // htmlEvents : les morceaux poussés à chaque rendu, dans l'ordre.
-var htmlEvents = []string{navEvent, "notifications", "quotas", "demandes", tabActivity, tabStatus, tabDisplays, tabJournal}
+var htmlEvents = []string{navEvent, "notifications", "quotas", tabQuotas, "demandes", tabActivity, tabStatus, tabDisplays, tabJournal}
 
 func (s *Server) servePage(w http.ResponseWriter, r *http.Request) {
 	s.render(w, "page.html", tabActivity)
+}
+
+func (s *Server) serveQuotas(w http.ResponseWriter, r *http.Request) {
+	s.render(w, "page.html", tabQuotas)
 }
 
 func (s *Server) serveStatus(w http.ResponseWriter, r *http.Request) {

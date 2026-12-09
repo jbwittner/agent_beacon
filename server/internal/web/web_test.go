@@ -62,7 +62,7 @@ func TestHostChecked(t *testing.T) {
 		}
 	}
 	for _, host := range []string{"evil.example:7342", "127.0.0.1", "127.0.0.1:80", "localhost:7343", "", "127.0.0.1.evil.example:7342"} {
-		for _, path := range []string{"/", "/statut", "/etat", "/events", "/static/page.js", "/api/etat", "/api/events"} {
+		for _, path := range []string{"/", "/statut", "/quotas", "/etat", "/events", "/static/page.js", "/api/etat", "/api/events"} {
 			if w := get(t, s, "GET", host, path); w.Code != http.StatusMisdirectedRequest {
 				t.Errorf("%q %s : %d", host, path, w.Code)
 			}

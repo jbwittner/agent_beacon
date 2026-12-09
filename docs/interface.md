@@ -1,4 +1,4 @@
- ; « +N » ; les acquittées sur une ligne à part (leur demande reste en attente) |# L'interface
+# L'interface
 
 Deux vues sur le serveur : une **page de suivi** dans le navigateur, qui sait aussi agir (autoriser, refuser, acquitter, pause, hooks, réglages), et une **[icône dans la barre des menus](#icône-de-barre-des-menus)** (demandes, alerte de quota, Pause).
 
@@ -8,13 +8,14 @@ Le serveur sert la **page de suivi** dans le navigateur, sur `http://127.0.0.1:7
 
 ![L'onglet En cours pendant la démonstration : alerte de quota orange dans la barre (Claude · 7 jours : 83 %), quotas de test de Claude et Copilot avec leurs jauges, deux sessions en cours avec les pastilles d'agents, une session au repos en dessous](interface/page-quotas-demo.jpg)
 
-Depuis S10, elle montre les **textes calculés par le serveur** ([règles d'affichage](serveur.md#règles-daffichage)), les mêmes que sur les écrans : file de notifications triée avec « +N », libellés français, « depuis 3 min », durées, pastilles d'agents ; elle garde quelques valeurs brutes utiles au suivi (identifiants, heures). L'onglet Statut reste brut. Depuis S14, elle **agit** : voir [Actions](#actions) et leur [sécurité](#sécurité) ; l'onglet Afficheurs montre l'instantané du protocole que recevrait chaque écran (S11). Depuis S15, elle montre les afficheurs branchés, le journal récent et l'état de chaque source en clair avec sa raison ; depuis S16, elle **modifie la configuration** ([Réglages](#réglages)) ; depuis S17, elle montre les quotas (données de test avec `-demo`) et l'alerte de quota.
+Depuis S10, elle montre les **textes calculés par le serveur** ([règles d'affichage](serveur.md#règles-daffichage)), les mêmes que sur les écrans : file de notifications triée avec « +N », libellés français, « depuis 3 min », durées, pastilles d'agents ; elle garde quelques valeurs brutes utiles au suivi (identifiants, heures). L'onglet Statut reste brut. Depuis S14, elle **agit** : voir [Actions](#actions) et leur [sécurité](#sécurité) ; l'onglet Afficheurs montre l'instantané du protocole que recevrait chaque écran (S11). Depuis S15, elle montre les afficheurs branchés, le journal récent et l'état de chaque source en clair avec sa raison ; depuis S16, elle **modifie la configuration** ([Réglages](#réglages)) ; depuis S17, elle montre les quotas (données de test avec `-demo`) et l'alerte de quota ; depuis S27, les quotas mesurés par le serveur, en détail et en graphes ([onglet Quotas](#onglet-quotas)).
 
 ## Ce qu'elle montre
 
-Cinq onglets, chacun à son adresse (favori possible), tous en direct sauf Réglages (un formulaire ne bouge pas pendant la saisie) :
+Six onglets, chacun à son adresse (favori possible), tous en direct sauf Réglages (un formulaire ne bouge pas pendant la saisie) :
 
 - **En cours** (`/`, par défaut) : ce que font les agents, demandes en attente, quotas et sessions.
+- **Quotas** (`/quotas`) : les quotas de Claude et Copilot en détail, avec l'historique en graphes (voir [Onglet Quotas](#onglet-quotas)).
 - **Statut** (`/statut`) : le serveur et ses sources.
 - **Afficheurs** (`/afficheurs`) : les afficheurs branchés (ports série USB relevés, modèle probable), puis l'instantané du [protocole](../protocol/README.md) que recevrait l'écran rond et le CrowPanel s'ils se branchaient maintenant (capacités, nombre d'éléments envoyés et coupés, taille, JSON tel qu'envoyé).
 - **Journal** (`/journal`) : les 300 dernières lignes du journal du serveur, la plus récente en haut, poussées à chaque nouvelle ligne.
@@ -27,10 +28,12 @@ La barre des onglets annonce ce qui attend dans l'autre : à côté de « En cou
 | tous | En-tête | version du serveur, état de la liaison avec le serveur (« en direct », ou « serveur injoignable » : la page se reconnecte seule) |
 | En cours | Notifications | la file montrée aux afficheurs, la plus urgente d'abord : titre (« Autorisation demandée », « Question posée », « Échec », « Terminé »), session, outil, « à l'instant » / « depuis 3 min » / « il y a 5 min », heure, identifiant, bouton **Acquitter** ; « +N » ; les acquittées sur une ligne à part (leur demande reste en attente) |
 | En cours | Demandes en attente | titre et identifiant (`claude-code/r1`, à donner à `./dev.sh decide`), session avec outil et origine, texte exact et description, boutons **Autoriser une fois** et **Refuser** (bien séparés) avec un champ « message joint au refus », ou « montrée seulement » (question, outil qui ne sait pas répondre), décision en cours, « depuis », secondes avant le délai (décomptées dans la page) |
-| En cours | Quotas | une carte par abonnement **selon l'usage** : celui d'une session suivie ou d'une mesure (Claude et Copilot sans mesure encore : « En attente de données » ; un autre fournisseur, sans mesure de quota prévue, n'a pas de carte ; aucun usage : une phrase le dit) : chaque fenêtre (« Session 5 h », « 7 jours », « Crédits du mois ») avec sa valeur, une jauge colorée selon le niveau (vert, orange dès 80 %, rouge dès 95 %, gris pour une mesure ancienne), « reset dans 2 h 14 », le compteur de crédits, la prochaine mesure ; « données de test » tant que ce ne sont pas de vraies mesures. Textes et niveaux des règles d'affichage, les mêmes que sur les écrans. Mesures réelles à l'étape 7 ; `-demo` publie des données de test qui passent par tous les niveaux |
+| En cours | Quotas | une carte par abonnement **selon l'usage** : celui d'une session suivie ou d'une mesure (Claude et Copilot sans mesure encore : « En attente de données » ; un autre fournisseur, sans mesure de quota prévue, n'a pas de carte ; aucun usage : une phrase le dit) : chaque fenêtre (« Session 5 h », « 7 jours », « Crédits du mois ») avec sa valeur, une jauge colorée selon le niveau (vert, orange dès 80 %, rouge dès 95 %, gris pour une mesure ancienne), « reset dans 2 h 14 », le compteur de crédits, la prochaine mesure ; « données de test » tant que ce ne sont pas de vraies mesures. Textes et niveaux des règles d'affichage, les mêmes que sur les écrans. Le titre « Quotas » mène à l'onglet Quotas. Mesures du serveur ([docs/sources.md](sources.md)) ; `-demo` publie des données de test qui passent par tous les niveaux |
 | En cours | Sessions en cours, Sessions au repos | deux tableaux, pour lire d'un coup d'œil ce qui tourne : **en cours** les sessions qui travaillent ou attendent une réponse, avec dans le titre les **agents par abonnement**, un par abonnement utilisé par une session suivie, Claude, Copilot ou un autre fournisseur d'opencode (OpenAI, Gemini…), aucun d'office (pastilles du rond, qui comptent les mêmes sessions : Claude pour le quota Claude, Copilot pour les crédits GitHub Copilot, quel que soit le modèle choisi dans opencode) ; **au repos** celles au repos ou en échec, en retrait. Mêmes colonnes, alignées, chacun son tri et son filtre. Pour chaque session : « projet · titre », outil (« Claude · Desktop », « opencode » ; marque « autonome » pour `claude -p` et le SDK), état en clair (« Travaille », « Attend une réponse », « Au repos », « En échec »), modèle avec l'abonnement qui le paie (« claude-opus-5.5 · via Copilot » : un modèle Claude pris par opencode sur l'abonnement Copilot consomme les crédits Copilot), branche, « 84 846 tokens », début (avec le jour) et durée depuis, **dernière activité** (« il y a 3 min » et sa date : dernier message, réponse ou appel d'outil dans la session, donné par l'outil ; « (vue) » quand l'outil ne la donne pas et que c'est le dernier changement vu par le serveur, qui bouge à chaque redémarrage). Titre, modèle, branche, contexte, début et dernière activité viennent du transcript de Claude Code ou du service opencode ([docs/sources.md](sources.md#transcript)) |
 | Statut | Serveur | heure de démarrage, durée de marche, pid ; fichier de configuration lu (ou valeurs par défaut) et **toutes** les valeurs effectives ; fichier du journal ; outils suivis (Claude Code, opencode et leurs apps Desktop : trouvés, absents, ou absents mais facultatifs en gris, avec le chemin et quoi faire) ; hooks de Claude Code dans `~/.claude/settings.json` (**installés** en vert, **absents** en gris avec la commande pour les poser, **à revoir** en rouge : autre `beacon-hook`, délais anciens, entrées incomplètes ; relu à chaque affichage ; bouton **Installer**, **Réinstaller** ou **Retirer**, ce dernier après confirmation) ; icône de barre des menus (lancée, désactivée, introuvable : relu à chaque affichage, elle peut être lancée ou arrêtée depuis les Réglages) ; ressources ; pause ; **afficheur** (« absent » avec sa raison : aucun port série USB d'un modèle connu, ou « branché, pas relié » : un modèle probable est branché mais la liaison USB n'arrive qu'à l'étape 4). Ce que le serveur écrit dans son journal au démarrage, sans ouvrir le journal. Une clé de configuration ajoutée y apparaît seule ; les valeurs suivent les Réglages. |
+| Quotas | Claude, Copilot | voir [Onglet Quotas](#onglet-quotas) |
 | Statut | Sources | chaque source : état en clair (« démarrage », « branchée », « en erreur », « arrêtée »), depuis quand, **raison** (service opencode arrêté, `désactivée (opencode.enabled = false)`…), si elle sait répondre aux permissions. Une source désactivée reste dans la liste, arrêtée avec sa raison |
+| Statut | Quotas | une ligne par planificateur de quotas, comme les sources : « mesure toutes les 10 min » et la prochaine mesure, « en attente après 429 jusqu'à 22:40 », ou « arrêtée : désactivée (quotas.copilot.enabled = false) » ; détail dans l'onglet Quotas |
 | Afficheurs | Branchés | les ports série USB relevés toutes les 10 s dans le registre (sans jamais en ouvrir un) : port, VID:PID, nom annoncé, modèle probable ; une phrase dit si un afficheur est branché et pourquoi il n'est pas encore relié. Le VID/PID ne prouve pas le modèle : le `hello` de l'afficheur le dira, avec la version de son firmware (étape 4) |
 | Afficheurs | Écran rond, CrowPanel | capacités de référence (celles des exemples de `hello`), résumé de l'instantané (sessions, demandes, notifications envoyées et coupées, octets sur 16 Kio), et l'instantané en JSON (quotas compris) |
 | Journal | Journal | les dernières lignes (300 au plus, gardées en mémoire, le fichier n'est jamais relu), l'heure à part, la plus récente en haut ; les lignes d'erreur, de refus ou d'échec en rouge ; combien de lignes depuis le démarrage, et le fichier complet (`./dev.sh logs`). Le journal ne contient aucun secret (ni jeton, ni mot de passe, ni texte de commande) |
@@ -41,6 +44,21 @@ La barre des onglets annonce ce qui attend dans l'autre : à côté de « En cou
 ![L'onglet Afficheurs pendant la démonstration : aucun afficheur branché avec sa raison, puis capacités de l'écran rond, résumé et début de l'instantané JSON](interface/page-afficheurs-demo.jpg)
 
 ![L'onglet Journal pendant la démonstration : les dernières lignes, la plus récente en haut, l'alerte de quota rouge dans la barre](interface/page-journal-demo.jpg)
+
+### Onglet Quotas
+
+Depuis S27, l'onglet **Quotas** (`/quotas`, entre En cours et Statut) montre une carte par fournisseur, Claude et Copilot toujours (un autre fournisseur seulement s'il a une mesure) :
+
+- le **statut en clair** : « À jour », « Périmé » (mesure plus vieille que [`quotas.stale_min`](configuration.md), valeurs gardées et grisées), « En attente de données », ou ce qu'il faut faire : « Jeton expiré : ouvre Claude Code », « Accès refusé : reconnecte Copilot dans opencode », « Identifiants introuvables : connecte-toi à Claude Code », « Désactivé dans les réglages » avec la clé (`quotas.claude.enabled`) — désactivé, ni intervalle ni prochaine mesure ;
+- l'heure de la **mesure** et son âge, la **prochaine mesure** (« dans 8 min », « en cours ») ;
+- chaque **fenêtre** : pourcentage, jauge colorée selon le niveau, compteur de crédits, réinitialisation en durée et en date (« reset dans 1 h 30 · 11:30:00 ») ;
+- l'**origine des identifiants** (trousseau macOS, fichier d'opencode ; jamais leur contenu), l'**intervalle** (« toutes les 10 min ») et l'attente après un 429 en cours ;
+- le **dernier incident** (date, texte, réessai prévu), gardé après une réussite ;
+- le **graphe** de l'historique, à droite (dessous sur un écran étroit) : Claude sur 7 jours (courbes « 5 h » et « 7 jours », un repère par jour), Copilot sur 30 jours (« crédits du mois »), seuils à 80 et 95 % en pointillés, une couleur par fenêtre en clair comme en sombre. Il reste visible quand la mesure échoue ou que le fournisseur est désactivé (l'historique est gardé). Une mesure manquée de plus de 45 min laisse un trou dans la courbe.
+
+Les données de test (`-demo`) sont marquées « données de test » ; leur historique est calculé en mémoire au démarrage, jamais écrit. L'onglet est un morceau du flux comme les autres (événement `quotas-detail`), rendu à chaque changement du cœur et toutes les 15 s ; ses dates sont à la minute et ses graphes s'arrêtent à la minute : il n'est renvoyé que si la minute ou les mesures changent. Il ne lit que le cœur et le détail des planificateurs, jamais la configuration.
+
+![L'onglet Quotas pendant la démonstration : carte Claude « À jour » avec mesure, prochaine mesure, fenêtres 5 h et 7 jours, origine et intervalle, et le graphe des 7 derniers jours avec les deux courbes et les seuils ; carte Copilot avec les crédits du mois et le graphe des 30 derniers jours](interface/page-quotas-detail-demo.jpg)
 
 ### Dates, tri et filtre
 
@@ -71,10 +89,10 @@ sequenceDiagram
     participant N as Navigateur
     participant P as Page (internal/web)
     participant C as Cœur
-    N->>P: GET / (ou /statut, /afficheurs, /journal, /reglages)
+    N->>P: GET / (ou /quotas, /statut, /afficheurs, /journal, /reglages)
     P-->>N: page complète (onglet rendu en HTML, jeton de la page)
     N->>P: GET /events (SSE)
-    P-->>N: event: onglets, notifications, quotas, demandes, encours, statut, afficheurs, journal
+    P-->>N: event: onglets, notifications, quotas, quotas-detail, demandes, encours, statut, afficheurs, journal
     loop à chaque changement du cœur, ligne du journal, port USB, et toutes les 15 s
         C-->>P: changement (Subscribe)
         P-->>N: seulement les morceaux qui ont changé
@@ -86,19 +104,20 @@ sequenceDiagram
     P-->>N: event: demandes (la demande a disparu)
 ```
 
-- Le serveur rend le HTML avec `html/template` ; la page le reçoit par **htmx** et son **extension SSE** (`hx-ext="sse"` et `sse-connect="/events"` sur la page, `sse-swap` sur chaque zone : barre, notifications, quotas, demandes, sessions, statut, afficheurs, journal), qui remplacent chaque zone et se reconnectent seuls. Un morceau identique au dernier envoyé sur le flux n'est **pas renvoyé** : les boutons d'une demande ne sont remplacés que si elle change (un bouton remplacé sous le pointeur perdrait le clic). `page.js` affiche l'état de la liaison, décompte le délai des demandes chaque seconde (heure limite donnée par le serveur, `data-fin`), garde le curseur dans le champ de message pendant un remplacement (le champ lui-même est gardé par `hx-preserve`), efface les retours d'action réussis après 8 s, et trie et filtre les tableaux ([plus haut](#dates-tri-et-filtre)). Aucune règle d'affichage dans le navigateur.
+- Le serveur rend le HTML avec `html/template` ; la page le reçoit par **htmx** et son **extension SSE** (`hx-ext="sse"` et `sse-connect="/events"` sur la page, `sse-swap` sur chaque zone : barre, notifications, quotas, détail des quotas, demandes, sessions, statut, afficheurs, journal), qui remplacent chaque zone et se reconnectent seuls. Un morceau identique au dernier envoyé sur le flux n'est **pas renvoyé** : les boutons d'une demande ne sont remplacés que si elle change (un bouton remplacé sous le pointeur perdrait le clic). `page.js` affiche l'état de la liaison, décompte le délai des demandes chaque seconde (heure limite donnée par le serveur, `data-fin`), garde le curseur dans le champ de message pendant un remplacement (le champ lui-même est gardé par `hx-preserve`), efface les retours d'action réussis après 8 s, et trie et filtre les tableaux ([plus haut](#dates-tri-et-filtre)). Aucune règle d'affichage dans le navigateur.
 - La page est rendue à chaque changement du cœur, à chaque ligne du journal, à chaque changement des ports USB ou des réglages, et toutes les 15 s (durées, « depuis 3 min », durée de marche) ; sans rien de neuf, un commentaire garde la liaison. Le flux JSON (`/api/events`) n'envoie que l'état qui a changé.
 - Tout est embarqué dans le programme (`go:embed`) : aucun CDN, la page marche hors ligne. htmx **2.0.11** et htmx-ext-sse **2.2.4** sont copiés du registre npm, versions figées, empreintes vérifiées et notées dans [`static/vendor/README.md`](../server/internal/web/static/vendor/README.md) (avec la façon de les mettre à jour) ; un test fige leur SHA-256.
 
 | Route | Réponse |
 | --- | --- |
 | `GET /` | la page, onglet En cours |
+| `GET /quotas` | la page, onglet Quotas |
 | `GET /statut` | la page, onglet Statut |
 | `GET /afficheurs` | la page, onglet Afficheurs |
 | `GET /journal` | la page, onglet Journal |
 | `GET /reglages` | la page, onglet Réglages (formulaire, hors du flux) |
 | `GET /etat` | tous les morceaux à la suite (HTML, pour le débogage) |
-| `GET /events` | flux SSE : `onglets` (barre, alerte de quota et pause), `notifications`, `quotas`, `demandes`, `encours` (sessions), `statut`, `afficheurs`, `journal`, chacun seulement s'il a changé ; chaque page ne remplace que les siens (`sse-swap`) |
+| `GET /events` | flux SSE : `onglets` (barre, alerte de quota et pause), `notifications`, `quotas`, `quotas-detail` (onglet Quotas), `demandes`, `encours` (sessions), `statut`, `afficheurs`, `journal`, chacun seulement s'il a changé ; chaque page ne remplace que les siens (`sse-swap`) |
 | `GET /static/…` | feuille de style et script de la page |
 | `GET /api/etat` | l'état du cœur en JSON (le `Snapshot` du paquet `core` : pause, sources, sessions, demandes, notifications, quotas, au premier niveau), `resources`, la consommation de chaque processus (`ressources.Stat` : pid, CPU moyen en %, RSS actuel, moyen et pic en octets, durée couverte), et `quota_alert`, le quota le plus proche de sa limite s'il passe le seuil (`display.Alert` : `level` `warning` ou `critical`, `provider`, `window`, `percent`, `text` « Claude · 7 jours : 96 % », `test` ; absent sinon), pour les clients locaux |
 | `GET /api/events` | flux SSE, événement `etat` : le même JSON sur une ligne, à chaque changement (la consommation y est celle du moment de l'envoi, elle ne déclenche pas d'envoi) |

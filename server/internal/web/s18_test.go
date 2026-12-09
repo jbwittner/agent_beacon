@@ -94,7 +94,7 @@ func TestProvidersByUsage(t *testing.T) {
 		t.Error("Copilot montré sans session ni mesure")
 	}
 	// OpenAI n'a pas de mesure de quota prévue : pas de carte.
-	quotas := body[strings.Index(body, "<h2>Quotas</h2>"):strings.Index(body, `<section class="actives">`)]
+	quotas := body[strings.Index(body, `<h2><a href="/quotas">Quotas</a></h2>`):strings.Index(body, `<section class="actives">`)]
 	if strings.Contains(quotas, "OpenAI") || !strings.Contains(quotas, "Claude") {
 		t.Errorf("cartes de quota : %s", quotas)
 	}

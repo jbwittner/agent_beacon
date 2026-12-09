@@ -1,0 +1,271 @@
+package web
+
+import (
+	"bufio"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/jbwittner/agent_beacon/server/internal/core"
+	"github.com/jbwittner/agent_beacon/server/internal/quotas"
+)
+
+// fakeDetails : détail des planificateurs et historique, fixés par le test.
+type fakeDetails struct {
+	details []quotas.Details
+	points  map[string][]quotas.Point
+}
+
+func (f *fakeDetails) Details() []quotas.Details { return f.details }
+
+func (f *fakeDetails) Since(provider string, from time.Time) []quotas.Point {
+	var out []quotas.Point
+	for _, p := range f.points[provider] {
+		if !p.At.Before(from) {
+			out = append(out, p)
+		}
+	}
+	return out
+}
+
+// quotaSetup : la page avec un détail des planificateurs (Claude : 10 min,
+// trousseau, dernier incident 429 ; Copilot : 2 min) et quelques mesures.
+func quotaSetup(t *testing.T) (*Server, *fakeDetails, *core.Core) {
+	t.Helper()
+	s, _, c := setup(t)
+	s.Info.Started = t0.Add(-time.Hour) // bloc Serveur de l'onglet Statut (ligne Pause)
+	f := &fakeDetails{
+		details: []quotas.Details{
+			{Provider: quotas.Claude, Origin: "trousseau macOS (« Claude Code-credentials »)", Interval: 10 * time.Minute, Enabled: true,
+				NextAt:   t0.Add(8 * time.Minute),
+				Incident: &quotas.Incident{At: t0.Add(-time.Hour), Text: "trop de requêtes (429), réessai dans 20 min", RetryAt: t0.Add(-40 * time.Minute), RateLimited: true}},
+			{Provider: quotas.Copilot, Origin: "fichier ~/.local/share/opencode/auth.json", Interval: 2 * time.Minute, Enabled: true, NextAt: t0.Add(time.Minute)},
+		},
+		points: map[string][]quotas.Point{
+			quotas.Claude: {
+				{At: t0.Add(-2 * time.Hour), Provider: quotas.Claude, Windows: map[string]quotas.Value{core.WindowFiveHour: {Used: 0.2}, core.WindowSevenDay: {Used: 0.4}}},
+				{At: t0.Add(-time.Hour), Provider: quotas.Claude, Windows: map[string]quotas.Value{core.WindowFiveHour: {Used: 0.3}, core.WindowSevenDay: {Used: 0.41}}},
+			},
+			quotas.Copilot: {
+				{At: t0.Add(-time.Hour), Provider: quotas.Copilot, Windows: map[string]quotas.Value{core.WindowMonth: {Used: 0.1, Count: 600, Limit: 6000}}},
+			},
+		},
+	}
+	s.Quotas = f
+	c.SetQuota(core.Quota{Provider: "claude", Status: core.QuotaOK, MeasuredAt: t0.Add(-2 * time.Minute), NextAt: t0.Add(8 * time.Minute),
+		Windows: []core.QuotaWindow{
+			{Name: core.WindowFiveHour, Known: true, Used: 0.3, ResetAt: t0.Add(90 * time.Minute)},
+			{Name: core.WindowSevenDay, Known: true, Used: 0.41, ResetAt: t0.Add(3 * 24 * time.Hour)},
+		}})
+	c.SetQuota(core.Quota{Provider: "copilot", Status: core.QuotaOK, MeasuredAt: t0.Add(-time.Minute), NextAt: t0.Add(time.Minute),
+		Windows: []core.QuotaWindow{{Name: core.WindowMonth, Known: true, Used: 0.1, Count: 600, Limit: 6000, ResetAt: t0.Add(12 * 24 * time.Hour)}}})
+	return s, f, c
+}
+
+// cardOf : la carte d'un fournisseur dans l'onglet Quotas.
+func cardOf(t *testing.T, body, name string) string {
+	t.Helper()
+	i := strings.Index(body, `<section class="quota-detail" id="quota-`+name+`"`)
+	if i < 0 {
+		t.Fatalf("carte %s absente : %s", name, body)
+	}
+	card := body[i:]
+	if j := strings.Index(card, "</section>"); j >= 0 {
+		card = card[:j]
+	}
+	return card
+}
+
+func TestQuotasTab(t *testing.T) {
+	s, _, _ := quotaSetup(t)
+	w := get(t, s, "GET", "127.0.0.1:7342", "/quotas")
+	if w.Code != 200 {
+		t.Fatalf("GET /quotas : %d", w.Code)
+	}
+	body := w.Body.String()
+	for _, want := range []string{"Agent Beacon · Quotas", `data-page="quotas-detail"`, `<main id="quotas-detail" sse-swap="quotas-detail">`, `class="onglet quotas-detail"`} {
+		if !strings.Contains(body, want) {
+			t.Errorf("page sans %q", want)
+		}
+	}
+	claude := cardOf(t, body, "claude")
+	for _, want := range []string{
+		"Claude", `badge ok">À jour`, "<svg", "serie-five_hour", "serie-seven_day", "7 derniers jours",
+		"trousseau macOS", "toutes les 10 min", "Prochaine mesure", ">10:08:00</time>", "dans 8 min",
+		">09:58:00</time>", "il y a 2 min", // heure et âge de la mesure
+		"Session 5 h", "30 %", `value="30"`, "reset dans 1 h 30", ">11:30:00</time>", // fenêtre avec sa réinitialisation en durée et en date
+		"Dernier incident", "429", ">09:00:00</time>",
+	} {
+		if !strings.Contains(claude, want) {
+			t.Errorf("carte Claude sans %q", want)
+		}
+	}
+	copilot := cardOf(t, body, "copilot")
+	for _, want := range []string{"Copilot", "<svg", "serie-month", "30 derniers jours", "toutes les 2 min", "600 / 6 000", "auth.json"} {
+		if !strings.Contains(copilot, want) {
+			t.Errorf("carte Copilot sans %q", want)
+		}
+	}
+	if strings.Contains(copilot, "Dernier incident") {
+		t.Error("incident Copilot inventé")
+	}
+	if strings.Contains(body, " style=") {
+		t.Error("attribut style : interdit par la CSP")
+	}
+	// Une autre route, en lecture seule.
+	if w := get(t, s, "POST", "127.0.0.1:7342", "/quotas"); w.Code != 405 {
+		t.Errorf("POST /quotas : %d", w.Code)
+	}
+	if w := get(t, s, "GET", "evil.example:7342", "/quotas"); w.Code != 421 {
+		t.Errorf("Host étranger : %d", w.Code)
+	}
+
+	// Sans détail des planificateurs : les cartes du cœur, sans graphe.
+	s.Quotas = nil
+	body = get(t, s, "GET", "127.0.0.1:7342", "/quotas").Body.String()
+	if c := cardOf(t, body, "claude"); strings.Contains(c, "<svg") || !strings.Contains(c, "Session 5 h") || strings.Contains(c, "Intervalle") {
+		t.Errorf("carte sans détail : %s", c)
+	}
+}
+
+func TestQuotasTabStatusText(t *testing.T) {
+	s, f, c := quotaSetup(t)
+	c.SetQuota(core.Quota{Provider: "claude", Status: core.QuotaTokenExpired, MeasuredAt: t0.Add(-time.Hour)})
+	c.SetQuota(core.Quota{Provider: "copilot", Status: core.QuotaAuthRefused})
+	body := get(t, s, "GET", "127.0.0.1:7342", "/quotas").Body.String()
+	claude := cardOf(t, body, "claude")
+	for _, want := range []string{"Jeton expiré : ouvre Claude Code", "<svg", "serie-five_hour"} {
+		if !strings.Contains(claude, want) {
+			t.Errorf("jeton expiré : carte sans %q", want)
+		}
+	}
+	if !strings.Contains(cardOf(t, body, "copilot"), "Accès refusé : reconnecte Copilot dans opencode") {
+		t.Error("accès refusé : texte absent")
+	}
+
+	// Désactivé : la clé, ni intervalle ni prochaine mesure, l'historique gardé.
+	f.details[0].Enabled, f.details[0].Stopped, f.details[0].NextAt = false, quotas.StoppedText(quotas.Claude), time.Time{}
+	c.SetQuota(core.Quota{Provider: "claude", Status: core.QuotaDisabled})
+	claude = cardOf(t, get(t, s, "GET", "127.0.0.1:7342", "/quotas").Body.String(), "claude")
+	for _, want := range []string{"Désactivé dans les réglages", "quotas.claude.enabled", "<svg"} {
+		if !strings.Contains(claude, want) {
+			t.Errorf("désactivé : carte sans %q", want)
+		}
+	}
+	for _, unwanted := range []string{"Prochaine mesure", "toutes les 10 min"} {
+		if strings.Contains(claude, unwanted) {
+			t.Errorf("désactivé : carte avec %q", unwanted)
+		}
+	}
+
+	// Mesure ancienne : « Périmé », les valeurs gardées.
+	c.SetQuota(core.Quota{Provider: "copilot", Status: core.QuotaOK, MeasuredAt: t0.Add(-time.Hour),
+		Windows: []core.QuotaWindow{{Name: core.WindowMonth, Known: true, Used: 0.1, Count: 600, Limit: 6000}}})
+	if copilot := cardOf(t, get(t, s, "GET", "127.0.0.1:7342", "/quotas").Body.String(), "copilot"); !strings.Contains(copilot, "Périmé") || !strings.Contains(copilot, "il y a 1 h 00") {
+		t.Errorf("mesure ancienne : %s", copilot)
+	}
+
+	// Aucune mesure encore.
+	c.ClearQuota("copilot")
+	if copilot := cardOf(t, get(t, s, "GET", "127.0.0.1:7342", "/quotas").Body.String(), "copilot"); !strings.Contains(copilot, "En attente de données") {
+		t.Errorf("sans mesure : %s", copilot)
+	}
+}
+
+func TestQuotasTabTest(t *testing.T) {
+	s, _, c := quotaSetup(t)
+	c.SetQuota(core.Quota{Provider: "claude", Status: core.QuotaOK, Test: true, MeasuredAt: t0,
+		Windows: []core.QuotaWindow{{Name: core.WindowSevenDay, Known: true, Used: 0.5}}})
+	if claude := cardOf(t, get(t, s, "GET", "127.0.0.1:7342", "/quotas").Body.String(), "claude"); !strings.Contains(claude, "données de test") {
+		t.Errorf("données de test non dites : %s", claude)
+	}
+	if copilot := cardOf(t, get(t, s, "GET", "127.0.0.1:7342", "/quotas").Body.String(), "copilot"); strings.Contains(copilot, "données de test") {
+		t.Error("vraie mesure marquée « données de test »")
+	}
+}
+
+// readBatch lit les événements jusqu'à `until` compris et rend leurs noms.
+func readBatch(t *testing.T, r *bufio.Reader, until string) []string {
+	t.Helper()
+	var names []string
+	event := ""
+	for {
+		line, err := r.ReadString('\n')
+		if err != nil {
+			t.Fatalf("flux coupé : %v", err)
+		}
+		line = strings.TrimSuffix(line, "\n")
+		switch {
+		case strings.HasPrefix(line, "event: "):
+			event = strings.TrimPrefix(line, "event: ")
+		case line == "" && event != "":
+			names = append(names, event)
+			if event == until {
+				return names
+			}
+			event = ""
+		}
+	}
+}
+
+func TestQuotasTabSSE(t *testing.T) {
+	s, _, c := quotaSetup(t)
+	r, stop := openEvents(t, s)
+	defer stop()
+	first := readBatch(t, r, tabJournal)
+	found := false
+	for _, n := range first {
+		found = found || n == tabQuotas
+	}
+	if !found {
+		t.Fatalf("pas d'événement %s : %v", tabQuotas, first)
+	}
+
+	// Un changement qui ne touche pas les quotas (barre et onglet Statut,
+	// envoyés avant et après le détail) : le détail n'est pas renvoyé.
+	c.SetPaused(true)
+	if names := readBatch(t, r, tabStatus); strings.Contains(strings.Join(names, " "), tabQuotas) {
+		t.Errorf("détail renvoyé sans changement : %v", names)
+	}
+	// Un quota qui change : le détail repart.
+	c.SetQuota(core.Quota{Provider: "copilot", Status: core.QuotaOK, MeasuredAt: t0, NextAt: t0.Add(2 * time.Minute),
+		Windows: []core.QuotaWindow{{Name: core.WindowMonth, Known: true, Used: 0.2, Count: 1200, Limit: 6000}}})
+	if data := readEvent(t, r, tabQuotas); !strings.Contains(data, "1 200 / 6 000") {
+		t.Errorf("détail après changement : %s", data)
+	}
+}
+
+func TestStatusQuotaLines(t *testing.T) {
+	s, f, _ := quotaSetup(t)
+	f.details[0].Backoff = 20 * time.Minute
+	f.details[0].NextAt = t0.Add(15 * time.Minute)
+	f.details[0].Incident = &quotas.Incident{At: t0.Add(-5 * time.Minute), Text: "trop de requêtes (429)", RetryAt: t0.Add(15 * time.Minute), RateLimited: true}
+	f.details[1].Enabled, f.details[1].Stopped, f.details[1].NextAt = false, quotas.StoppedText(quotas.Copilot), time.Time{}
+	body := get(t, s, "GET", "127.0.0.1:7342", "/statut").Body.String()
+	for _, want := range []string{
+		"<h2>Quotas",
+		"mesure toutes les 10 min",
+		"en attente après 429 jusqu'à <time", ">10:15:00</time>",
+		"arrêtée : désactivée (quotas.copilot.enabled = false)",
+	} {
+		if !strings.Contains(body, want) {
+			t.Errorf("onglet Statut sans %q", want)
+		}
+	}
+	// Sans détail : pas de section.
+	s.Quotas = nil
+	if body := get(t, s, "GET", "127.0.0.1:7342", "/statut").Body.String(); strings.Contains(body, "mesure toutes les") {
+		t.Error("lignes de planificateur sans détail")
+	}
+}
+
+func TestActivityQuotasLink(t *testing.T) {
+	s, _, _ := quotaSetup(t)
+	body := get(t, s, "GET", "127.0.0.1:7342", "/").Body.String()
+	if !strings.Contains(body, `<h2><a href="/quotas">Quotas</a></h2>`) {
+		t.Error("titre Quotas d'En cours sans lien vers l'onglet")
+	}
+	if strings.Contains(body, "étape 7") {
+		t.Error("texte « étape 7 » resté")
+	}
+}

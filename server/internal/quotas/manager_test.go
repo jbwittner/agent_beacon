@@ -460,6 +460,10 @@ func TestDemoHistory(t *testing.T) {
 		details[0].Origin != "données de test" || !details[1].Enabled {
 		t.Fatalf("Details : %+v", details)
 	}
+	// Intervalles par défaut de la configuration : Claude 10 min, Copilot 2 min.
+	if details[0].Interval != 10*time.Minute || details[1].Interval != 2*time.Minute {
+		t.Errorf("intervalles : Claude %v, Copilot %v", details[0].Interval, details[1].Interval)
+	}
 
 	entries, _ := os.ReadDir(dir)
 	if len(entries) != 0 {
