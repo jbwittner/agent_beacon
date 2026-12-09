@@ -6,6 +6,9 @@
 // Le fichier est géré par le serveur mais peut être édité à la main : une
 // édition valide est adoptée (Reload), une édition invalide met le magasin
 // en état « cassé » (Broken) sans jamais réécrire le fichier de l'utilisateur.
+//
+// Une rubrique nouvellement proposée par un écran déjà connu (mise à jour du
+// firmware) reste décochée jusqu'à ce qu'on la coche dans la page.
 package displays
 
 import (
@@ -52,6 +55,11 @@ type File struct {
 	ExtraUSB []string        `json:"usb_en_plus"`
 }
 
+var idRe = regexp.MustCompile(`^[A-Za-z0-9._-]+$`)
+
+// validID : 1 à MaxID caractères parmi [A-Za-z0-9._-].
+func validID(id string) bool { return len(id) <= protocol.MaxID && idRe.MatchString(id) }
+
 var vidpid = regexp.MustCompile(`^[0-9A-Fa-f]{4}:[0-9A-Fa-f]{4}$`)
 
 // Store : le fichier, lu et écrit sous verrou. Sûr pour plusieurs
@@ -61,7 +69,8 @@ type Store struct {
 
 	mu      sync.Mutex
 	file    File   // dernier contenu valide lu
-	version string // empreinte du fichier tel que lu en dernier
+	disk    string // empreinte des octets du fichier tel que lu en dernier
+	version string // version rendue à la page : contenu éditable à la main (voir pageVersion)
 	loaded  bool
 	broken  error // nil ou ErrBroken enveloppée
 }
@@ -91,7 +100,7 @@ func parse(data []byte) (File, error) {
 		return File{}, errors.New("contenu après l'objet JSON")
 	}
 	for id, c := range f.Cards {
-		if id == "" || len(id) > protocol.MaxID {
+		if !validID(id) {
 			return File{}, fmt.Errorf("identifiant d'écran invalide : %q", id)
 		}
 		for sec := range c.Sections {
@@ -168,18 +177,37 @@ func (s *Store) refresh() bool {
 		return changed
 	}
 	v := config.Version(data)
-	if s.loaded && v == s.version {
+	if s.loaded && v == s.disk {
 		return false
 	}
 	s.loaded = true
 	f, perr := parse(data)
-	s.version = v
+	s.disk = v
 	if perr != nil {
+		s.version = v
 		s.broken = fmt.Errorf("%w : %v", ErrBroken, perr)
 		return true
 	}
 	s.file, s.broken = f, nil
+	s.version = pageVersion(f, data == nil)
 	return true
+}
+
+// pageVersion : la version que la page détient. Empreinte du contenu éditable
+// à la main : modèle, firmware et dernière vue (réécrits par chaque hello)
+// n'y comptent pas, pour qu'une reconnexion d'écran ne rende pas périmée la
+// page ouverte. « absent » si le fichier n'existe pas.
+func pageVersion(f File, absent bool) string {
+	if absent {
+		return config.Version(nil)
+	}
+	f = f.clone()
+	for id, c := range f.Cards {
+		c.Model, c.Firmware, c.Seen = "", "", time.Time{}
+		f.Cards[id] = c
+	}
+	data, _ := json.Marshal(f)
+	return config.Version(data)
 }
 
 // Reload relit le fichier si son empreinte a changé et adopte un contenu
@@ -230,7 +258,7 @@ func (s *Store) mutate(version string, fn func(*File) error) error {
 	if err := config.Save(s.path, data); err != nil {
 		return err
 	}
-	s.file, s.version = f, config.Version(data)
+	s.file, s.disk, s.version = f, config.Version(data), pageVersion(f, false)
 	return nil
 }
 
@@ -239,6 +267,9 @@ func (s *Store) mutate(version string, fn func(*File) error) error {
 // connue : modèle, firmware et dernière vue mis à jour, nom et rubriques
 // gardés. Rend la fiche et vrai si elle est nouvelle.
 func (s *Store) Hello(h protocol.Hello, now time.Time) (Card, bool, error) {
+	if !validID(h.ID) {
+		return Card{}, false, fmt.Errorf("identifiant d'écran invalide : %q", h.ID)
+	}
 	var card Card
 	var created bool
 	err := s.mutate("", func(f *File) error {

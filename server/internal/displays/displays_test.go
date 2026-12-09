@@ -4,6 +4,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -56,7 +57,7 @@ func TestHelloCreatesCard(t *testing.T) {
 
 func TestHelloUpdatesKeepsNameAndSections(t *testing.T) {
 	s, _ := newStore(t)
-	s.Hello(hello("rond-3c84a1f0"), t0)
+	mustHello(t, s, hello("rond-3c84a1f0"))
 	_, v := s.Snapshot()
 	if err := s.Update(v, "rond-3c84a1f0", func(c *Card) {
 		c.Name = "Bureau"
@@ -81,7 +82,7 @@ func TestHelloUpdatesKeepsNameAndSections(t *testing.T) {
 
 func TestUpdateForgetExcludedExtra(t *testing.T) {
 	s, _ := newStore(t)
-	s.Hello(hello("a"), t0)
+	mustHello(t, s, hello("a"))
 	_, v := s.Snapshot()
 	if err := s.SetExcluded(v, "/dev/cu.usbmodem2101", true); err != nil {
 		t.Fatal(err)
@@ -122,12 +123,10 @@ func TestUpdateForgetExcludedExtra(t *testing.T) {
 
 func TestStaleVersion(t *testing.T) {
 	s, p := newStore(t)
-	s.Hello(hello("a"), t0)
+	mustHello(t, s, hello("a"))
 	_, old := s.Snapshot()
 	// Édition à la main valide entre-temps.
-	if err := os.WriteFile(p, []byte(`{"ecrans":{},"ports_exclus":["/dev/cu.x"],"usb_en_plus":[]}`), 0o600); err != nil {
-		t.Fatal(err)
-	}
+	write(t, p, []byte(`{"ecrans":{},"ports_exclus":["/dev/cu.x"],"usb_en_plus":[]}`))
 	before, _ := os.ReadFile(p)
 	if err := s.SetExcluded(old, "/dev/cu.y", true); !errors.Is(err, ErrChanged) {
 		t.Fatalf("err = %v", err)
@@ -145,7 +144,7 @@ func TestStaleVersion(t *testing.T) {
 func TestBrokenFile(t *testing.T) {
 	_, p := newStore(t)
 	bad := []byte(`{"ecrans": [`)
-	os.WriteFile(p, bad, 0o600)
+	write(t, p, bad)
 	s := Open(p)
 	if err := s.Broken(); !errors.Is(err, ErrBroken) {
 		t.Fatalf("Broken = %v", err)
@@ -165,7 +164,7 @@ func TestBrokenFile(t *testing.T) {
 		t.Error("Reload a signalé un changement sans changement")
 	}
 	// Corrigé à la main : adopté.
-	os.WriteFile(p, []byte(`{"ecrans":{},"ports_exclus":["/dev/cu.x"],"usb_en_plus":[]}`), 0o600)
+	write(t, p, []byte(`{"ecrans":{},"ports_exclus":["/dev/cu.x"],"usb_en_plus":[]}`))
 	if !s.Reload() || s.Broken() != nil {
 		t.Fatalf("non adopté : %v", s.Broken())
 	}
@@ -183,7 +182,7 @@ func TestInvalidContents(t *testing.T) {
 		"texte en trop": `{} {}`,
 	} {
 		p := filepath.Join(t.TempDir(), FileName)
-		os.WriteFile(p, []byte(content), 0o600)
+		write(t, p, []byte(content))
 		if err := Open(p).Broken(); err == nil {
 			t.Errorf("%s : accepté", name)
 		}
@@ -195,18 +194,18 @@ func TestReloadAdoptsValidEditThenBrokenThenFixed(t *testing.T) {
 	if s.Reload() {
 		t.Error("changement sans fichier")
 	}
-	os.WriteFile(p, []byte(`{"ports_exclus":["/dev/cu.a"]}`), 0o600)
+	write(t, p, []byte(`{"ports_exclus":["/dev/cu.a"]}`))
 	if !s.Reload() {
 		t.Fatal("édition non vue")
 	}
 	if f, _ := s.Snapshot(); len(f.Excluded) != 1 {
 		t.Fatalf("%+v", f)
 	}
-	os.WriteFile(p, []byte(`{oops`), 0o600)
+	write(t, p, []byte(`{oops`))
 	if !s.Reload() || s.Broken() == nil {
 		t.Fatal("fichier cassé non signalé")
 	}
-	os.WriteFile(p, []byte(`{"ports_exclus":["/dev/cu.a"]}`), 0o600) // même contenu qu'avant la casse
+	write(t, p, []byte(`{"ports_exclus":["/dev/cu.a"]}`)) // même contenu qu'avant la casse
 	if !s.Reload() || s.Broken() != nil {
 		t.Fatal("correction non vue")
 	}
@@ -215,12 +214,14 @@ func TestReloadAdoptsValidEditThenBrokenThenFixed(t *testing.T) {
 func TestSettings(t *testing.T) {
 	s, _ := newStore(t)
 	h := hello("a")
-	s.Hello(h, t0)
+	mustHello(t, s, h)
 	_, v := s.Snapshot()
-	s.Update(v, "a", func(c *Card) {
+	if err := s.Update(v, "a", func(c *Card) {
 		c.Sections[protocol.SectionAgents] = false
 		c.Sections[protocol.SectionRequests] = true // cochée mais non annoncée
-	})
+	}); err != nil {
+		t.Fatal(err)
+	}
 	st := s.Settings("a", h)
 	if !st.Sections[protocol.SectionQuotas] || st.Sections[protocol.SectionAgents] || st.Sections[protocol.SectionRequests] {
 		t.Errorf("%v", st.Sections)
@@ -245,7 +246,10 @@ func TestSettings(t *testing.T) {
 func TestModeAndSymlinkKept(t *testing.T) {
 	dir := t.TempDir()
 	real := filepath.Join(dir, "reel.json")
-	os.WriteFile(real, []byte(`{}`), 0o640)
+	write(t, real, []byte(`{}`))
+	if err := os.Chmod(real, 0o640); err != nil {
+		t.Fatal(err)
+	}
 	link := filepath.Join(dir, FileName)
 	if err := os.Symlink(real, link); err != nil {
 		t.Fatal(err)
@@ -262,7 +266,7 @@ func TestModeAndSymlinkKept(t *testing.T) {
 	}
 	// Nouveau fichier : 0600.
 	p := filepath.Join(t.TempDir(), FileName)
-	Open(p).Hello(hello("a"), t0)
+	mustHello(t, Open(p), hello("a"))
 	if st, _ := os.Stat(p); st.Mode().Perm() != 0o600 {
 		t.Errorf("mode neuf = %v", st.Mode().Perm())
 	}
@@ -277,7 +281,7 @@ func TestConcurrent(t *testing.T) {
 			defer wg.Done()
 			id := string(rune('a' + i))
 			for range 10 {
-				s.Hello(hello(id), t0)
+				mustHello(t, s, hello(id))
 				s.Settings(id, hello(id))
 				s.Snapshot()
 				s.Reload()
@@ -288,5 +292,64 @@ func TestConcurrent(t *testing.T) {
 	wg.Wait()
 	if f, _ := s.Snapshot(); len(f.Cards) != 8 {
 		t.Errorf("%d fiches", len(f.Cards))
+	}
+}
+
+func mustHello(t *testing.T, s *Store, h protocol.Hello) {
+	t.Helper()
+	if _, _, err := s.Hello(h, t0); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func write(t *testing.T, p string, data []byte) {
+	t.Helper()
+	if err := os.WriteFile(p, data, 0o600); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestHelloDoesNotStaleVersion(t *testing.T) {
+	s, _ := newStore(t)
+	mustHello(t, s, hello("a"))
+	_, v := s.Snapshot()
+	h := hello("a")
+	h.Firmware = "9.9.9"
+	if _, _, err := s.Hello(h, t0.Add(time.Hour)); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.SetExcluded(v, "/dev/cu.x", true); err != nil {
+		t.Fatalf("version périmée par un hello : %v", err)
+	}
+}
+
+func TestHandEditNameStalesVersion(t *testing.T) {
+	s, p := newStore(t)
+	mustHello(t, s, hello("a"))
+	_, v := s.Snapshot()
+	data, err := os.ReadFile(p)
+	if err != nil {
+		t.Fatal(err)
+	}
+	write(t, p, []byte(strings.Replace(string(data), "round-s3 ", "Mon ", 1)))
+	if err := s.SetExcluded(v, "/dev/cu.x", true); !errors.Is(err, ErrChanged) {
+		t.Fatalf("err = %v", err)
+	}
+}
+
+func TestInvalidID(t *testing.T) {
+	s, p := newStore(t)
+	for _, id := range []string{"", "a b", "é", "a/b", strings.Repeat("x", 65)} {
+		if _, _, err := s.Hello(hello(id), t0); err == nil {
+			t.Errorf("id %q accepté", id)
+		}
+	}
+	if _, err := os.Stat(p); err == nil {
+		t.Error("fichier écrit")
+	}
+	bad := filepath.Join(t.TempDir(), FileName)
+	write(t, bad, []byte(`{"ecrans":{"a b":{}}}`))
+	if Open(bad).Broken() == nil {
+		t.Error("id de fiche invalide accepté")
 	}
 }
