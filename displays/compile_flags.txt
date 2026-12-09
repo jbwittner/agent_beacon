@@ -3,3 +3,9 @@
 -Wall
 -Wextra
 -Icommon
+-I../.cache/lvgl/lvgl-9.5.0
+-Icrowpanel-p4
+-I../.build/sim-crowpanel-p4
+-I/opt/homebrew/include/SDL2
+-DLV_CONF_INCLUDE_SIMPLE
+-DBEACON_SIM

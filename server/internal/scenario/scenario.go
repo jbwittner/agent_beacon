@@ -18,8 +18,9 @@
 //	              suivant) jusqu'au snapshot suivant du scénario
 //	// texte      commentaire ; ligne vide ignorée
 //	@wait <ms>    attente
-//	@shot <nom>   moment d'une capture (simulateurs graphiques, à venir) ;
-//	              ici une pause (Player.Pause) pour regarder l'écran
+//	@shot <nom>   moment d'une capture ; ici une pause (Player.Pause) pour
+//	              regarder l'écran (les simulateurs graphiques rejouent
+//	              eux-mêmes le scénario pour écrire le PNG : -captures)
 //	@quit         fin du scénario (sinon le joueur continue le battement
 //	              jusqu'à Ctrl-C)
 package scenario

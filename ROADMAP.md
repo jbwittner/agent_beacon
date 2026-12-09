@@ -132,7 +132,7 @@ Code jetable ; chaque essai laisse une note de constats dans `docs/essais/`.
 
 ## 5 · CrowPanel 10.1"
 
-- [ ] Simulateur SDL de la mise en page 1024×600 et scénarios de captures.
+- [x] Simulateur SDL de la mise en page 1024×600 et scénarios de captures. Fait en S21 : `./dev.sh sim crowpanel-p4` (fenêtre SDL2 reliée au serveur par un pty, comme le simulateur console) et `./dev.sh captures crowpanel-p4` (scénario rejoué sans fenêtre sur une horloge virtuelle, un PNG par `@shot`) ; même mise en page que la carte (`displays/crowpanel-p4/ui/`, LVGL et `displays/common` seulement) ; LVGL 9.5.0 téléchargé une fois et vérifié (sha256) par `dev.sh`, compilé par `make` sans cmake ; polices avec accents générées (`./dev.sh fonts`) ; page provisoire en attendant la mise en page ([doc](docs/afficheurs/crowpanel-p4.md)).
 - [ ] Cartes de session simultanées (projet, titre, origine, état, modèle, contexte) (F32).
 - [ ] Demandes en attente avec boutons Autoriser / Refuser bien séparés (F33).
 - [ ] Quotas des deux fournisseurs ensemble (données de test jusqu'à l'étape 7) (F34).

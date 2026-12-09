@@ -52,9 +52,17 @@ Usage : ./dev.sh <commande> [arguments...]
   check [options]    vérifie la configuration (config.json) et les outils suivis
   devices            liste les afficheurs branchés (port, VID/PID) et les simulateurs en
                      marche, sans ouvrir leur port
-  sim [options]      compile et lance le simulateur d'afficheur en mode texte
-                     (displays/console) derrière un pty : le serveur en marche (service ou
-                     run) l'ouvre comme une carte ; on répond au clavier (a N, r N, x N)
+  sim [console|<écran>] [options]
+                     compile et lance un simulateur d'afficheur derrière un pty : le serveur
+                     en marche (service ou run) l'ouvre comme une carte. console (défaut) :
+                     en mode texte, on répond au clavier (a N, r N, x N) ; crowpanel-p4 :
+                     la mise en page du CrowPanel dans une fenêtre SDL2 (LVGL téléchargé
+                     et vérifié au premier besoin)
+  captures <écran> [-o dossier] [scénario]
+                     rejoue un scénario (défaut : displays/scenarios/visite.txt) dans le
+                     simulateur de l'écran, sans fenêtre : un PNG par @shot (défaut :
+                     .build/captures/<écran>)
+  fonts <écran>      régénère les polices de displays/<écran>/ui/fonts (npx lv_font_conv)
   scenario [-port p | -sim nom] fichier
                      rejoue un scénario (displays/scenarios/) vers un afficheur, à la place
                      du serveur : le simulateur en marche par défaut, une carte avec -port
@@ -149,7 +157,8 @@ test_common() {
   need_cxx
   mkdir -p "$BUILD"
   "${CXX:-c++}" "${CXXFLAGS_COMMON[@]}" -DEXAMPLES_DIR="\"$PWD/protocol/examples\"" \
-    -o "$COMMON_TESTS" "${COMMON_SRC[@]}" displays/common/tests/*.cpp
+    -DSCENARIOS_DIR="\"$PWD/displays/scenarios\"" \
+    -o "$COMMON_TESTS" "${COMMON_SRC[@]}" displays/common/host/scenario.cpp displays/common/tests/*.cpp
   "$COMMON_TESTS"
 }
 
@@ -159,6 +168,135 @@ build_console() {
   mkdir -p "$BUILD"
   "${CXX:-c++}" "${CXXFLAGS_COMMON[@]}" -DBEACON_VERSION="\"$(repo_version)\"" \
     -o "$CONSOLE_BIN" "${COMMON_SRC[@]}" displays/common/host/pty_port.cpp displays/console/main.cpp
+}
+
+# --- Simulateurs graphiques (LVGL + SDL2, displays/<écran>/sim) ---------------
+# Même mise en page que la carte (displays/<écran>/ui), dans une fenêtre SDL
+# branchée au serveur par un pty, ou sans fenêtre pour les captures. LVGL est
+# téléchargé une fois (archive GitHub du tag, empreinte vérifiée) dans .cache/,
+# que ./dev.sh clean garde ; la compilation passe par make (displays/sim.mk),
+# sans cmake. Version : celle du firmware (idf_component.yml de l'écran).
+LVGL_VERSION=9.5.0
+LVGL_SHA256=34a955cdf3a2d005507b704e87357af669a114523b6d3f77b5344fdc68717bc6
+LVGL_CACHE=.cache/lvgl
+LVGL_DIR="$LVGL_CACHE/lvgl-$LVGL_VERSION"
+LV_FONT_CONV="lv_font_conv@1.5.3"   # version figée : polices reproductibles
+SCREENS=(crowpanel-p4)              # écrans qui ont un simulateur graphique
+
+need_sdl2() {
+  command -v sdl2-config >/dev/null || {
+    echo "SDL2 introuvable (simulateurs des écrans) : ./dev.sh doctor" >&2
+    exit 1
+  }
+}
+
+need_screen() {
+  local s
+  for s in "${SCREENS[@]}"; do [ "$1" = "$s" ] && return 0; done
+  echo "écran inconnu : $1 (écrans : ${SCREENS[*]})" >&2
+  exit 1
+}
+
+# lvgl_sources : sources de LVGL dans $LVGL_DIR (src/, lvgl.h, polices de
+# scripts/built_in_font), téléchargées et vérifiées au premier besoin.
+lvgl_sources() {
+  [ -f "$LVGL_DIR/.verifie" ] && return 0
+  local archive="$LVGL_CACHE/lvgl-$LVGL_VERSION.tar.gz" sum top="lvgl-$LVGL_VERSION"
+  mkdir -p "$LVGL_CACHE"
+  echo "Téléchargement de LVGL $LVGL_VERSION (archive GitHub, ~97 Mo, une seule fois)..." >&2
+  curl -fL# --proto '=https' --retry 2 -o "$archive.part" \
+    "https://github.com/lvgl/lvgl/archive/refs/tags/v$LVGL_VERSION.tar.gz"
+  sum="$(shasum -a 256 "$archive.part" | cut -d' ' -f1)"
+  if [ "$sum" != "$LVGL_SHA256" ]; then
+    rm -f "$archive.part"
+    echo "empreinte de l'archive LVGL inattendue : $sum (attendue $LVGL_SHA256) ; rien gardé" >&2
+    exit 1
+  fi
+  rm -rf "$LVGL_DIR"
+  tar -xzf "$archive.part" -C "$LVGL_CACHE" "$top/src" "$top/lvgl.h" "$top/lvgl_private.h" "$top/lv_version.h" \
+    "$top/LICENCE.txt" "$top/scripts/built_in_font"
+  rm -f "$archive.part"   # 97 Mo : les sources extraites suffisent
+  echo "$LVGL_SHA256" >"$LVGL_DIR/.verifie"
+}
+
+# build_sim <écran> : compile .build/sim-<écran> ; écrit son chemin dans SIM_BIN.
+build_sim() {
+  local screen=$1 out="$BUILD/sim-$1" version
+  need_screen "$screen"
+  need_sdl2
+  need_cxx
+  lvgl_sources
+  mkdir -p "$out"
+  version="#define BEACON_VERSION \"$(repo_version)\""
+  [ "$(cat "$out/version.h" 2>/dev/null)" = "$version" ] || echo "$version" >"$out/version.h"
+  # macOS : cible = version du système, comme la SDL2 de Homebrew (sinon ld
+  # avertit) ; remplace un MACOSX_DEPLOYMENT_TARGET plus ancien de l'environnement.
+  [ "$(uname -s)" = Darwin ] && export MACOSX_DEPLOYMENT_TARGET="$(sw_vers -productVersion | cut -d. -f1).0"
+  SIM_BIN="$out/sim-$screen"
+  make -s -f displays/sim.mk -j "$(getconf _NPROCESSORS_ONLN 2>/dev/null || echo 4)" \
+    ECRAN="displays/$screen" LVGL="$LVGL_DIR" SORTIE="$out" PROGRAMME="$SIM_BIN" \
+    CC="${CC:-cc}" CXX="${CXX:-c++}" SDL_CFLAGS="$(sdl2-config --cflags)" SDL_LIBS="$(sdl2-config --libs)"
+}
+
+# sim [console|<écran>] [options] : le simulateur console par défaut.
+sim() {
+  if [ $# -eq 0 ] || [ "${1#-}" != "$1" ]; then set -- console "$@"; fi
+  local which=$1
+  shift
+  if [ "$which" = console ]; then
+    build_console
+    exec "$CONSOLE_BIN" "$@"
+  fi
+  build_sim "$which"
+  exec "$SIM_BIN" "$@"
+}
+
+# captures <écran> [-o dossier] [scénario] : rejoue le scénario sans fenêtre
+# (horloge virtuelle) et écrit un PNG par @shot.
+captures() {
+  [ $# -ge 1 ] || { echo "Usage : ./dev.sh captures <écran> [-o dossier] [scénario]" >&2; exit 2; }
+  local screen=$1 dir scenario=displays/scenarios/visite.txt
+  shift
+  dir="$BUILD/captures/$screen"
+  while [ $# -gt 0 ]; do
+    case "$1" in
+      -o) [ $# -ge 2 ] || { echo "-o attend un dossier" >&2; exit 2; }; dir=$2; shift 2 ;;
+      *) scenario=$1; shift ;;
+    esac
+  done
+  build_sim "$screen"
+  mkdir -p "$dir"
+  "$SIM_BIN" -captures "$dir" "$scenario"
+}
+
+# fonts <écran> : régénère les polices de displays/<écran>/ui/fonts (Montserrat
+# Medium de LVGL, ASCII + Latin-1 + ponctuation française, et les symboles
+# intégrés de LVGL) par lv_font_conv (npx, Node.js). Les .c générés sont
+# commités : compiler n'a pas besoin de Node.
+fonts() {
+  [ $# -eq 1 ] || { echo "Usage : ./dev.sh fonts <écran>" >&2; exit 2; }
+  need_screen "$1"
+  command -v npx >/dev/null || { echo "npx introuvable (Node.js) : ./dev.sh doctor" >&2; exit 1; }
+  lvgl_sources
+  local out="displays/$1/ui/fonts" ttf="$LVGL_DIR/scripts/built_in_font/Montserrat-Medium.ttf"
+  local woff="$LVGL_DIR/scripts/built_in_font/FontAwesome5-Solid+Brands+Regular.woff"
+  # ASCII, Latin-1 (accents, « », °, ·), ’ – — … • → ; symboles LV_SYMBOL_* de LVGL.
+  local text="0x20-0x7E,0xA0-0xFF,0x2013,0x2014,0x2019,0x2022,0x2026,0x2192"
+  local syms="61441,61448,61451,61452,61453,61457,61459,61461,61465,61468,61473,61478,61479,61480,61502,61507,61512,61515,61516,61517,61521,61522,61523,61524,61543,61544,61550,61552,61553,61556,61559,61560,61561,61563,61587,61589,61636,61637,61639,61641,61664,61671,61674,61683,61724,61732,61787,61931,62016,62017,62018,62019,62020,62087,62099,62212,62189,62810,63426,63650"
+  local size name
+  mkdir -p "$out"
+  for size in $(cat "$out/tailles"); do
+    name="beacon_font_$size"
+    npx --yes "$LV_FONT_CONV" --no-compress --no-prefilter --bpp 4 --size "$size" \
+      --font "$ttf" --range "$text" --font "$woff" --range "$syms" \
+      --format lvgl --lv-include lvgl.h --lv-font-name "$name" --force-fast-kern-format -o "$out/$name.c"
+    # L'en-tête généré cite les chemins des polices : normalisés, pour que
+    # deux générations soient identiques d'un poste à l'autre.
+    sed -i.bak -e "s|--font [^ ]*/Montserrat-Medium.ttf|--font Montserrat-Medium.ttf|" \
+      -e "s|--font [^ ]*/FontAwesome5|--font FontAwesome5|" -e "s| -o [^ ]*$||" "$out/$name.c"
+    rm -f "$out/$name.c.bak"
+    echo "$out/$name.c"
+  done
 }
 
 # --- ESP-IDF -----------------------------------------------------------------
@@ -509,7 +647,9 @@ case "$cmd" in
   build)   build_server; echo "$SERVER_BIN ($(repo_version))"; echo "$HOOK_BIN"; [ -x "$MENUBAR_BIN" ] && echo "$MENUBAR_BIN" || true ;;
   test)    need_go; (cd server && go vet ./... && go test ./... "$@") && (cd menubar && go vet ./... && go test ./... "$@") && test_common ;;
   test-common) test_common ;;
-  sim)     build_console; exec "$CONSOLE_BIN" "$@" ;;
+  sim)     sim "$@" ;;
+  captures) captures "$@" ;;
+  fonts)   fonts "$@" ;;
   scenario) build_server; exec "$SERVER_BIN" scenario "$@" ;;
   run)     build_server; exec "$SERVER_BIN" serve "$@" ;;
   check)   build_server; "$SERVER_BIN" check "$@" ;;

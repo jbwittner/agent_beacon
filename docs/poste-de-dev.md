@@ -13,15 +13,15 @@ Ce document est mis à jour à chaque outil ajouté au projet.
 | Outil | Version | Pour |
 | --- | --- | --- |
 | Go | 1.27 ou plus | serveur, outils de dev |
-| Compilateur C++17 | clang des outils en ligne de commande Xcode | tests de `displays/common`, simulateur console |
+| Compilateur C++17, make | clang et make des outils en ligne de commande Xcode | tests de `displays/common`, simulateurs |
 | ESP-IDF | **6.1.1** exactement | firmwares des deux écrans |
 | Cibles IDF | `esp32s3`, `esp32p4` | écran rond, CrowPanel |
 | cmake, ninja | ceux d'IDF (4.0.3, 1.12.1 pour IDF 6.1.1) | compilation des firmwares |
 | SDL2 | version de Homebrew | simulateurs des écrans |
-| Node (`npx`) | version de Homebrew | génération des polices |
+| Node (`npx`) | version de Homebrew | génération des polices (`./dev.sh fonts`, `lv_font_conv` 1.5.3) |
 | Pilote WCH CH34x | 2.1 | port série du CrowPanel |
 
-Les composants des firmwares (LVGL 9.5.0, `esp_lvgl_port`, pilotes d'écran) sont épinglés par chaque firmware (`dependencies.lock`) et téléchargés par `idf.py` à la première compilation.
+Les composants des firmwares (LVGL 9.5.0, `esp_lvgl_port`, pilotes d'écran) sont épinglés par chaque firmware (`dependencies.lock`) et téléchargés par `idf.py` à la première compilation. Les simulateurs graphiques prennent la même version de LVGL, téléchargée une fois par `dev.sh` dans `.cache/lvgl/` (archive GitHub du tag, empreinte vérifiée : [afficheurs/crowpanel-p4.md](afficheurs/crowpanel-p4.md#compilation-sur-le-poste)).
 
 ## Pas à pas
 
@@ -31,7 +31,7 @@ Les composants des firmwares (LVGL 9.5.0, `esp_lvgl_port`, pilotes d'écran) son
 xcode-select --install
 ```
 
-Les outils en ligne de commande suffisent (pas d'Xcode complet) : ils compilent l'icône de barre des menus (`beacon-menubar`, cgo), les tests C++ de `displays/common` et le simulateur console (`c++`, clang, sans cmake : `./dev.sh test`, `./dev.sh sim`, voir [afficheurs/commun.md](afficheurs/commun.md)), et fournissent `git`. Sa première compilation télécharge son unique dépendance, `fyne.io/systray`, par le proxy Go habituel ; le serveur, lui, n'a aucune dépendance.
+Les outils en ligne de commande suffisent (pas d'Xcode complet) : ils compilent l'icône de barre des menus (`beacon-menubar`, cgo), les tests C++ de `displays/common`, le simulateur console (`c++`, clang, sans cmake : `./dev.sh test`, `./dev.sh sim`, voir [afficheurs/commun.md](afficheurs/commun.md)) et, avec `make` et SDL2, les simulateurs graphiques (`./dev.sh sim crowpanel-p4`, voir [afficheurs/crowpanel-p4.md](afficheurs/crowpanel-p4.md)), et fournissent `git`. Sa première compilation télécharge son unique dépendance, `fyne.io/systray`, par le proxy Go habituel ; le serveur, lui, n'a aucune dépendance.
 
 Puis [Homebrew](https://brew.sh), et :
 

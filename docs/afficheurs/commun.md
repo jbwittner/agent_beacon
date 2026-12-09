@@ -30,6 +30,7 @@ flowchart LR
 | `protocol.h`, `protocol.cpp` | Messages du [protocole](../../protocol/README.md) côté afficheur : `decode` d'une ligne du serveur (`snapshot`, `result`, `error`) avec la tolérance du protocole — champ inconnu ignoré, type inconnu signalé pour être ignoré sans couper, champ obligatoire absent ou d'un mauvais type = message invalide, champ facultatif absent = défaut (vide, 0, ou -1 pour les secondes inconnues) — et `encode_hello`, `encode_decision`, `encode_dismiss`, `encode_ping`. |
 | `link.h`, `link.cpp` | La liaison, sans matériel ni fil d'exécution : le firmware lui donne les octets reçus (`feed`), l'heure (`tick`, au moins toutes les 100 ms) et une fonction d'envoi, et dessine `snapshot()` quand `revision()` change. |
 | `host/pty_port.*` | Port série simulé (pty) pour les simulateurs du Mac et de Linux ; jamais compilé pour une carte. |
+| `host/scenario.*` | Lecture d'un scénario (même format et mêmes refus que le joueur du serveur), pour les simulateurs graphiques qui le rejouent eux-mêmes et en font les captures ; jamais compilé pour une carte. |
 | `tests/` | Tests (`./dev.sh test`, ou seuls : `./dev.sh test-common`), avec leur petit banc `check.h`. |
 
 ### La liaison (`Link`)
@@ -107,7 +108,7 @@ Une commande par ligne :
 | `{...}` | message du serveur sur une ligne (`snapshot`, `result`, `error`), envoyé tel quel ; le joueur numérote les instantanés lui-même (`seq` 1, 2, …) |
 | `// texte`, ligne vide | ignorée |
 | `@wait <ms>` | attente |
-| `@shot <nom>` | moment d'une capture ; ici une pause (`-pause`, 3 s par défaut) pour regarder l'écran (les simulateurs graphiques feront la capture) |
+| `@shot <nom>` | moment d'une capture ; ici une pause (`-pause`, 3 s par défaut) pour regarder l'écran ; les simulateurs graphiques rejouent eux-mêmes le scénario pour écrire le PNG (`./dev.sh captures crowpanel-p4`, [crowpanel-p4.md](crowpanel-p4.md#simulateur)) |
 | `@quit` | fin ; sans lui, le joueur continue le battement jusqu'à Ctrl-C |
 
 Comme le serveur, le joueur n'écrit rien avant un `hello` valide (45 s au plus), renvoie le dernier instantané toutes les 10 s (battement), repart à `seq` 1 si l'écran se présente de nouveau, et se tait après un `error`. Il affiche ce que l'écran envoie (décisions, acquittements, journal de démarrage d'une carte) sans rien décider. Il prend le port en exclusivité : si le serveur le tient, « Libérer » l'écran dans l'onglet Afficheurs, ou arrêter le serveur. Un test vérifie que chaque scénario du dépôt se lit et que chaque instantané ne porte que des champs du protocole.
