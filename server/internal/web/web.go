@@ -32,10 +32,12 @@ import (
 	"net/http"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/jbwittner/agent_beacon/server/internal/access"
 	"github.com/jbwittner/agent_beacon/server/internal/core"
+	"github.com/jbwittner/agent_beacon/server/internal/protocol"
 	"github.com/jbwittner/agent_beacon/server/internal/ressources"
 )
 
@@ -83,10 +85,20 @@ type Server struct {
 	// nil : route absente.
 	Token  string
 	Claude http.Handler
+
+	// PageToken : jeton des actions de la page (boutons), tiré à chaque
+	// démarrage et écrit seulement dans la page ; vide : pas de boutons, actions
+	// fermées. HooksAction : installe (true) ou retire les hooks de Claude
+	// Code, renvoie ce qui a été fait ; nil : pas de bouton.
+	PageToken   string
+	HooksAction func(install bool) (string, error)
+
+	kmu   sync.Mutex
+	kicks map[chan struct{}]struct{}
 }
 
 const (
-	refreshEvery = time.Second      // rendu tant qu'une demande décompte son délai
+	refreshEvery = time.Second      // pas du compteur de silence
 	pingEvery    = 15 * time.Second // au repos : rendu (page, pour la durée de marche) ou commentaire SSE (JSON)
 )
 
@@ -152,6 +164,8 @@ func (s *Server) Handler() http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /{$}", s.servePage)
 	mux.HandleFunc("GET /statut", s.serveStatus)
+	mux.HandleFunc("GET /afficheurs", s.serveDisplays)
+	mux.HandleFunc("GET /api/instantane", s.serveSnapshot)
 	mux.HandleFunc("GET /etat", s.serveState)
 	mux.HandleFunc("GET /events", s.serveEvents)
 	mux.HandleFunc("GET /api/etat", s.serveAPIState)
@@ -163,6 +177,10 @@ func (s *Server) Handler() http.Handler {
 	}
 	mux.Handle("POST "+DecisionPath, s.withToken(http.HandlerFunc(s.serveDecision)))
 	mux.Handle("POST "+DismissPath, s.withToken(http.HandlerFunc(s.serveDismiss)))
+	mux.Handle("POST "+ActionDecision, s.withPage(s.actionDecision))
+	mux.Handle("POST "+ActionDismiss, s.withPage(s.actionDismiss))
+	mux.Handle("POST "+ActionPause, s.withPage(s.actionPause))
+	mux.Handle("POST "+ActionHooks, s.withPage(s.actionHooks))
 	return s.guard(mux)
 }
 
@@ -271,7 +289,7 @@ func (s *Server) guard(next http.Handler) http.Handler {
 			http.Error(w, "hôte refusé", http.StatusMisdirectedRequest)
 			return
 		}
-		if r.Method != http.MethodGet && r.Method != http.MethodHead && !(r.Method == http.MethodPost && actions[r.URL.Path]) {
+		if r.Method != http.MethodGet && r.Method != http.MethodHead && !(r.Method == http.MethodPost && (actions[r.URL.Path] || pageActions[r.URL.Path])) {
 			h.Set("Allow", "GET, HEAD")
 			http.Error(w, "lecture seule", http.StatusMethodNotAllowed)
 			return
@@ -283,13 +301,14 @@ func (s *Server) guard(next http.Handler) http.Handler {
 // Onglets de la page : chacun a son adresse et son événement SSE, du même nom
 // que son gabarit.
 const (
-	tabActivity = "encours" // demandes et sessions (/)
-	tabStatus   = "statut"  // serveur et sources (/statut)
-	navEvent    = "onglets" // barre des onglets avec leurs compteurs, et la pause
+	tabActivity = "encours"    // demandes et sessions (/)
+	tabStatus   = "statut"     // serveur et sources (/statut)
+	tabDisplays = "afficheurs" // instantané du protocole par écran (/afficheurs)
+	navEvent    = "onglets"    // barre des onglets avec leurs compteurs, et la pause
 )
 
 // htmlEvents : les morceaux poussés à chaque rendu, dans l'ordre.
-var htmlEvents = []string{navEvent, tabActivity, tabStatus}
+var htmlEvents = []string{navEvent, "notifications", "demandes", tabActivity, tabStatus, tabDisplays}
 
 func (s *Server) servePage(w http.ResponseWriter, r *http.Request) {
 	s.render(w, "page.html", tabActivity)
@@ -297,6 +316,28 @@ func (s *Server) servePage(w http.ResponseWriter, r *http.Request) {
 
 func (s *Server) serveStatus(w http.ResponseWriter, r *http.Request) {
 	s.render(w, "page.html", tabStatus)
+}
+
+func (s *Server) serveDisplays(w http.ResponseWriter, r *http.Request) {
+	s.render(w, "page.html", tabDisplays)
+}
+
+// serveSnapshot : GET /api/instantane?modele=round-s3, l'instantané du
+// protocole qu'un écran de ce modèle recevrait en se branchant maintenant.
+func (s *Server) serveSnapshot(w http.ResponseWriter, r *http.Request) {
+	model := r.URL.Query().Get("modele")
+	caps, ok := protocol.Profiles[model]
+	if !ok {
+		writeJSON(w, http.StatusNotFound, map[string]string{"error": fmt.Sprintf("modèle inconnu %q : %s ou %s", model, protocol.ModelRound, protocol.ModelCrowPanel)})
+		return
+	}
+	data, err := protocol.Encode(protocol.Preview(s.protocolInput(s.Core.Snapshot(), s.now()), caps))
+	if err != nil {
+		http.Error(w, "erreur", http.StatusInternalServerError)
+		return
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.Write(data)
 }
 
 // serveState : tous les morceaux à la suite (débogage, tests).
@@ -308,6 +349,9 @@ func (s *Server) render(w http.ResponseWriter, name, tab string) {
 	var buf bytes.Buffer
 	v := s.view(s.Core.Snapshot())
 	v.Tab = tab
+	if tab != "" {
+		v.Token = s.PageToken // page complète seulement
+	}
 	if err := page.ExecuteTemplate(&buf, name, v); err != nil {
 		s.logf("page de suivi : rendu : %v", err)
 		http.Error(w, "erreur de rendu", http.StatusInternalServerError)
@@ -360,10 +404,12 @@ func (s *Server) serveAPIEvents(w http.ResponseWriter, r *http.Request) {
 }
 
 // stream : flux SSE, les événements rendus par render à la connexion puis à
-// chaque changement ; countdown : aussi chaque seconde tant qu'une
-// demande est ouverte, et toutes les 15 s au repos (sinon un commentaire
-// garde la liaison).
-func (s *Server) stream(w http.ResponseWriter, r *http.Request, countdown bool, render func(core.Snapshot) ([]event, error)) {
+// chaque changement ; periodic : aussi toutes les 15 s (durées, « depuis
+// 3 min »). Un événement identique au dernier envoyé sur ce flux n'est pas
+// renvoyé : un morceau de la page (les boutons d'une demande) n'est
+// remplacé que s'il change. Sans rien à envoyer pendant 15 s, un
+// commentaire garde la liaison.
+func (s *Server) stream(w http.ResponseWriter, r *http.Request, periodic bool, render func(core.Snapshot) ([]event, error)) {
 	flusher, ok := w.(http.Flusher)
 	if !ok {
 		http.Error(w, "flux impossible", http.StatusInternalServerError)
@@ -374,24 +420,31 @@ func (s *Server) stream(w http.ResponseWriter, r *http.Request, countdown bool, 
 	h.Set("X-Accel-Buffering", "no")
 	changes, cancel := s.Core.Subscribe()
 	defer cancel()
+	kicks, unkick := s.kicked()
+	defer unkick()
 
-	pending := false
-	send := func() error {
-		snap := s.Core.Snapshot()
-		pending = countdown && len(snap.Requests) > 0
-		events, err := render(snap)
+	last := map[string]string{}
+	send := func() (bool, error) {
+		events, err := render(s.Core.Snapshot())
 		if err != nil {
-			return err
+			return false, err
 		}
+		wrote := false
 		for _, e := range events {
-			if err := writeEvent(w, e.name, e.data); err != nil {
-				return err
+			if old, ok := last[e.name]; ok && old == e.data {
+				continue
 			}
+			if err := writeEvent(w, e.name, e.data); err != nil {
+				return false, err
+			}
+			last[e.name], wrote = e.data, true
 		}
-		flusher.Flush()
-		return nil
+		if wrote {
+			flusher.Flush()
+		}
+		return wrote, nil
 	}
-	if err := send(); err != nil {
+	if _, err := send(); err != nil {
 		return
 	}
 	tick := time.NewTicker(refreshEvery)
@@ -399,23 +452,30 @@ func (s *Server) stream(w http.ResponseWriter, r *http.Request, countdown bool, 
 	quiet := time.Duration(0)
 	for {
 		var err error
+		wrote := false
 		select {
 		case <-r.Context().Done():
 			return
 		case <-changes:
-			err, quiet = send(), 0
+			wrote, err = send()
+		case <-kicks:
+			wrote, err = send()
 		case <-tick.C:
 			quiet += refreshEvery
-			switch {
-			case pending:
-				err, quiet = send(), 0
-			case quiet >= pingEvery && countdown:
-				err, quiet = send(), 0
-			case quiet >= pingEvery:
+			if quiet < pingEvery {
+				break
+			}
+			if periodic {
+				wrote, err = send()
+			}
+			if err == nil && !wrote {
 				_, err = io.WriteString(w, ": ping\n\n")
 				flusher.Flush()
-				quiet = 0
 			}
+			quiet = 0
+		}
+		if wrote {
+			quiet = 0
 		}
 		if err != nil {
 			return

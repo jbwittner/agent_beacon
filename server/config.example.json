@@ -17,5 +17,8 @@
     "question": true,
     "failed": true,
     "done": true
+  },
+  "opencode": {
+    "enabled": true
   }
 }

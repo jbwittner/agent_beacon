@@ -1,0 +1,14 @@
+{
+  "type": "hello",
+  "protocol": 1,
+  "model": "crowpanel-p4",
+  "firmware": "1.0.0",
+  "capabilities": {
+    "can_reply": true,
+    "max_sessions": 8,
+    "max_requests": 4,
+    "max_notifications": 4,
+    "sounds": true,
+    "charset": "utf-8"
+  }
+}

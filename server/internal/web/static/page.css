@@ -114,7 +114,8 @@ nav.onglets {
 }
 .onglet:hover { color: var(--texte); }
 body[data-page="encours"] .onglet.encours,
-body[data-page="statut"] .onglet.statut { color: var(--texte); border-bottom-color: var(--bleu); font-weight: 500; }
+body[data-page="statut"] .onglet.statut,
+body[data-page="afficheurs"] .onglet.afficheurs { color: var(--texte); border-bottom-color: var(--bleu); font-weight: 500; }
 .nb.attente { background: var(--orange); color: var(--carte); }
 .alerte { color: var(--rouge); font-size: 10px; vertical-align: 2px; }
 #onglets .pause { margin: 16px 24px 0; }
@@ -125,3 +126,51 @@ a { color: var(--bleu); }
 .acquittees, .agents { color: var(--doux); font-size: 13px; margin: 8px 0 0; }
 .pastille { display: inline-block; min-width: 18px; padding: 0 5px; border-radius: 9px; background: var(--orange); color: var(--carte); text-align: center; font-size: 12px; }
 .pastille.vide { background: var(--gris); }
+
+/* Onglet Afficheurs : instantané du protocole, tel qu'envoyé. */
+pre.instantane {
+  margin: 8px 0 0;
+  padding: 12px;
+  max-height: 480px;
+  overflow: auto;
+  background: var(--fond);
+  border: 1px solid var(--trait);
+  border-radius: 6px;
+  font-size: 12px;
+  line-height: 1.4;
+  white-space: pre;
+}
+
+/* Actions de la page (S14) : boutons, formulaire de décision, retours. */
+button {
+  font: inherit;
+  font-size: 13px;
+  padding: 5px 12px;
+  border: 1px solid var(--trait);
+  border-radius: 6px;
+  background: var(--carte);
+  color: var(--texte);
+  cursor: pointer;
+}
+button:hover { border-color: var(--doux); }
+button:disabled, button.htmx-request { opacity: 0.6; cursor: progress; }
+button.petit { padding: 2px 10px; font-size: 12px; }
+button.autoriser { border-color: var(--vert); color: var(--vert); font-weight: 500; }
+button.refuser { border-color: var(--rouge); color: var(--rouge); font-weight: 500; }
+nav.onglets .bascule-pause { margin: auto 0 auto auto; }
+form.decision { display: flex; flex-direction: column; gap: 6px; min-width: 260px; }
+form.decision input[type="text"] {
+  font: inherit;
+  font-size: 13px;
+  padding: 4px 8px;
+  border: 1px solid var(--trait);
+  border-radius: 6px;
+  background: var(--fond);
+  color: var(--texte);
+}
+/* Autoriser et Refuser bien séparés : jamais l'un pour l'autre. */
+form.decision .boutons { display: flex; justify-content: space-between; gap: 16px; }
+.retours { margin: 0 24px; }
+.retours .retour { margin: 12px 0 0; padding: 8px 12px; border-radius: 6px; background: var(--carte); border: 1px solid var(--trait); font-size: 13px; }
+.retours .retour.ok { border-color: var(--vert); }
+.retours .retour.erreur { border-color: var(--rouge); color: var(--rouge); }

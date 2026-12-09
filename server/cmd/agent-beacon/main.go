@@ -45,6 +45,7 @@ import (
 	"github.com/jbwittner/agent_beacon/server/internal/single"
 	"github.com/jbwittner/agent_beacon/server/internal/sources/claude"
 	"github.com/jbwittner/agent_beacon/server/internal/sources/demo"
+	"github.com/jbwittner/agent_beacon/server/internal/sources/opencode"
 	"github.com/jbwittner/agent_beacon/server/internal/usb"
 	"github.com/jbwittner/agent_beacon/server/internal/web"
 )
@@ -174,7 +175,7 @@ func serve(args []string) error {
 	}
 
 	// Cœur et sources : Claude Code (hooks relayés par beacon-hook sur la
-	// page), opencode à venir.
+	// page) et opencode (service local), sauf opencode.enabled = false.
 	timeout := time.Duration(cfg.Requests.TimeoutS) * time.Second
 	c := core.New(core.Options{Timeout: timeout, Log: logger, Disabled: disabledNotices(cfg.Notifications)})
 	claudeDir, err := claude.ConfigDir()
@@ -192,6 +193,13 @@ func serve(args []string) error {
 	}
 	if err := c.Add(claudeSrc); err != nil {
 		return err
+	}
+	if cfg.Opencode.Enabled {
+		if err := c.Add(&opencode.Source{Log: logger}); err != nil {
+			return err
+		}
+	} else {
+		logger.Print("source opencode désactivée (opencode.enabled = false)")
 	}
 	if withDemo {
 		if err := c.Add(&demo.Source{Log: logger}); err != nil {
@@ -221,7 +229,14 @@ func serve(args []string) error {
 	if err != nil {
 		return err
 	}
-	page := &web.Server{Core: c, Version: version, Port: cfg.Web.Port, Log: logger, Info: info, Usage: usage, Token: token, Claude: claudeSrc, Hooks: hooksCheck}
+	// Jeton des boutons de la page : distinct de celui d'acces.json, écrit
+	// seulement dans la page.
+	pageToken, err := access.NewToken()
+	if err != nil {
+		return err
+	}
+	page := &web.Server{Core: c, Version: version, Port: cfg.Web.Port, Log: logger, Info: info, Usage: usage, Token: token, Claude: claudeSrc, Hooks: hooksCheck,
+		PageToken: pageToken, HooksAction: hooksAction(timeout)}
 	var ln net.Listener
 	if cfg.Web.Port == 0 {
 		logger.Print("page de suivi : fermée (web.port = 0)")

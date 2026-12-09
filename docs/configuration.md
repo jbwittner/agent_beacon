@@ -77,3 +77,11 @@ Exemple, sans « Terminé » :
   "notifications": { "done": false }
 }
 ```
+
+### `opencode` : source opencode
+
+| Clé | Défaut | Bornes | Effet |
+| --- | --- | --- | --- |
+| `opencode.enabled` | `true` | `true` ou `false` | Le serveur suit le service local d'opencode (sessions de la TUI et d'opencode Desktop, permissions et questions) et y exécute les décisions. `false` : la source n'est pas lancée et rien n'est lu, pas même `service.json`. |
+
+Service opencode arrêté : la source est en erreur dans l'onglet Statut, avec la raison, et réessaie seule (1 s à 30 s d'attente). Voir [docs/sources.md](sources.md#opencode).

@@ -96,7 +96,7 @@ func setup(t *testing.T) *env {
 	bench = e
 
 	port := freePort(t)
-	cfg := fmt.Sprintf(`{"logs":{"max_size_mb":5,"keep":1},"requests":{"timeout_s":%d},"web":{"port":%d},"menubar":{"enabled":false}}`, serverTimeoutS, port)
+	cfg := fmt.Sprintf(`{"logs":{"max_size_mb":5,"keep":1},"requests":{"timeout_s":%d},"web":{"port":%d},"menubar":{"enabled":false},"opencode":{"enabled":false}}`, serverTimeoutS, port)
 	must(t, os.WriteFile(filepath.Join(e.home, "config", "config.json"), []byte(cfg), 0o600))
 
 	// Hooks du projet d'essai, vers le beacon-hook compilé.

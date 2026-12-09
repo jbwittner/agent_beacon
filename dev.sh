@@ -62,7 +62,9 @@ Usage : ./dev.sh <commande> [arguments...]
                      s'il est installé, sinon celui de .build
   e2e [-run motif]   tests de bout en bout avec le vrai Claude Code (haiku) piloté dans un
                      terminal virtuel, contre un serveur de test à part ; demande un Claude
-                     connecté, quelques minutes, un peu de tokens (docs/sources.md)
+                     connecté, quelques minutes, un peu de tokens ; et avec le vrai service
+                     opencode du poste s'il tourne (-run TestOpencode : ce cas seul)
+                     (docs/sources.md)
   doctor             vérifie le poste de dev (outils pour compiler et flasher), n'installe rien
   version            version du dépôt (celle injectée dans le serveur)
 

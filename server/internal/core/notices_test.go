@@ -237,3 +237,20 @@ func TestNoticeKindRank(t *testing.T) {
 		t.Error("sorte inconnue valide")
 	}
 }
+
+// Tour interrompu (par l'utilisateur, arrêt de l'outil) : au repos, sans
+// notification de fin ; le tour suivant, fini normalement, est notifié.
+func TestInterruptedNoEnd(t *testing.T) {
+	r := start(t, canReply)
+	sink := r.src.Sink()
+	sink.Session(core.Session{ID: "s1", State: core.Running})
+	sink.Session(core.Session{ID: "s1", State: core.Done, Interrupted: true})
+	if ns := notices(r.core); len(ns) != 0 {
+		t.Fatalf("interrompu : %+v", ns)
+	}
+	sink.Session(core.Session{ID: "s1", State: core.Running})
+	sink.Session(core.Session{ID: "s1", State: core.Done})
+	if ns := notices(r.core); len(ns) != 1 || ns[0].Kind != core.NoticeDone {
+		t.Fatalf("tour suivant : %+v", ns)
+	}
+}

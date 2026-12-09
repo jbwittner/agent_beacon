@@ -3,31 +3,38 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Agent Beacon{{if eq .Tab "statut"}} · Statut{{end}}</title>
-<meta name="htmx-config" content='{"allowEval":false,"allowScriptTags":false,"includeIndicatorStyles":false,"selfRequestsOnly":true}'>
+<title>Agent Beacon{{if eq .Tab "statut"}} · Statut{{else if eq .Tab "afficheurs"}} · Afficheurs{{end}}</title>
+<meta name="htmx-config" content='{"allowEval":false,"allowScriptTags":false,"includeIndicatorStyles":false,"selfRequestsOnly":true,"responseHandling":[{"code":"204","swap":false},{"code":"...","swap":true}]}'>
 <link rel="stylesheet" href="/static/page.css">
 <script src="/static/vendor/htmx-2.0.11.min.js" defer></script>
 <script src="/static/vendor/htmx-ext-sse-2.2.4.js" defer></script>
 <script src="/static/page.js" defer></script>
 </head>
-<body data-page="{{.Tab}}" hx-ext="sse" sse-connect="/events">
+<body data-page="{{.Tab}}" hx-ext="sse" sse-connect="/events"{{if .Token}} hx-headers='{"X-Beacon-Token":"{{.Token}}"}'{{end}}>
 <header>
   <h1>Agent Beacon</h1>
   <span class="version">{{.Version}}</span>
   <span id="liaison" class="liaison">connexion…</span>
 </header>
 <div id="onglets" sse-swap="onglets">{{template "onglets" .}}</div>
+<div id="retour" class="retours" aria-live="polite"></div>
 {{- if eq .Tab "statut"}}
 <main id="statut" sse-swap="statut">{{template "statut" .}}</main>
+{{- else if eq .Tab "afficheurs"}}
+<main id="afficheurs" sse-swap="afficheurs">{{template "afficheurs" .}}</main>
 {{- else}}
-<main id="encours" sse-swap="encours">{{template "encours" .}}</main>
+<main id="encours">
+<div id="notifications" sse-swap="notifications">{{template "notifications" .}}</div>
+<div id="demandes" sse-swap="demandes">{{template "demandes" .}}</div>
+<div id="sessions" sse-swap="encours">{{template "encours" .}}</div>
+</main>
 {{- end}}
-<footer>Page de suivi en lecture seule : état brut du cœur, en direct. Elle s'enrichit à chaque étape de la refonte.</footer>
+<footer>Page de suivi : état du cœur en direct ; les boutons agissent sur le serveur (jeton de la page, origine vérifiée). Elle s'enrichit à chaque étape de la refonte.</footer>
 </body>
 </html>
 
 {{/* Tous les morceaux à la suite : GET /etat (débogage, tests). */}}
-{{define "etat"}}{{template "onglets" .}}{{template "encours" .}}{{template "statut" .}}{{end}}
+{{define "etat"}}{{template "onglets" .}}{{template "notifications" .}}{{template "demandes" .}}{{template "encours" .}}{{template "statut" .}}{{template "afficheurs" .}}{{end}}
 
 {{/* Barre des onglets, commune aux deux pages ; l'onglet actif est marqué
      par l'attribut data-page du body (feuille de style). Pas « data-onglet » :
@@ -36,18 +43,22 @@
 <nav class="onglets">
   <a href="/" class="onglet encours">En cours{{if .Requests}} <span class="nb attente">{{len .Requests}}</span>{{else if .Sessions}} <span class="nb">{{len .Sessions}}</span>{{end}}</a>
   <a href="/statut" class="onglet statut">Statut{{if .Alert}} <span class="alerte" title="à regarder">●</span>{{end}}</a>
+  <a href="/afficheurs" class="onglet afficheurs">Afficheurs</a>
+  {{- if .Actions}}
+  <button type="button" class="petit bascule-pause" hx-post="/action/pause" hx-vals='{"paused":"{{if .Paused}}false{{else}}true{{end}}"}' hx-target="#retour" title="{{if .Paused}}accepter de nouveau les décisions{{else}}plus aucune décision acceptée, la surveillance continue{{end}}">{{if .Paused}}Reprendre{{else}}Pause{{end}}</button>
+  {{- end}}
 </nav>
 {{- if .Paused}}<p class="pause">En pause : aucune décision n'est acceptée, la surveillance continue.</p>{{end}}
 {{end}}
 
 {{/* Onglet « En cours » : ce que font les agents. Textes, durées et
      priorités calculés par le serveur (paquet display), comme sur les écrans. */}}
-{{define "encours"}}
+{{define "notifications"}}
 <section>
   <h2>Notifications <span class="nb{{if .Notices}} attente{{end}}">{{len .Notices}}</span>{{if .More}} <span class="plus" title="derrière la première, montrées aux appuis suivants">{{.More}}</span>{{end}}</h2>
   {{- if .Notices}}
   <table>
-    <thead><tr><th>Notification</th><th>Session</th><th>Outil</th><th>Depuis</th><th>Apparue</th><th>Identifiant</th></tr></thead>
+    <thead><tr><th>Notification</th><th>Session</th><th>Outil</th><th>Depuis</th><th>Apparue</th><th>Identifiant</th>{{if $.Actions}}<th></th>{{end}}</tr></thead>
     <tbody>
     {{- range .Notices}}
       <tr>
@@ -57,6 +68,7 @@
         <td>{{.SinceText}}</td>
         <td>{{.Since}}</td>
         <td><code>{{.ID}}</code></td>
+        {{- if $.Actions}}<td><button type="button" class="petit" hx-post="/action/dismiss" hx-vals='{"id":"{{.ID}}"}' hx-target="#retour" title="{{if .RequestID}}retirée des afficheurs, la demande reste en attente (rien n'est refusé){{else}}retirée des afficheurs{{end}}">Acquitter</button></td>{{end}}
       </tr>
     {{- end}}
     </tbody>
@@ -69,6 +81,12 @@
   {{- end}}
   <p class="agents">Agents actifs : {{range $i, $a := .Agents}}{{if $i}} · {{end}}{{$a.Name}} <span class="pastille{{if not $a.Badge}} vide{{end}}">{{if $a.Badge}}{{$a.Badge}}{{else}}0{{end}}</span>{{end}} <span class="desc">(sessions qui travaillent ou attendent une réponse)</span></p>
 </section>
+{{end}}
+
+{{/* Demandes en attente : morceau à part, renvoyé seulement quand il change
+     (le délai se décompte dans la page) : les boutons ne bougent pas sous le
+     pointeur. */}}
+{{define "demandes"}}
 <section>
   <h2>Demandes en attente <span class="nb">{{len .Requests}}</span></h2>
   {{- if .Requests}}
@@ -80,9 +98,15 @@
         <td><span class="badge {{.Kind}}">{{.Title}}</span><div class="desc"><code>{{.ID}}</code></div></td>
         <td>{{.Session}}{{if .Label}}<div class="desc">{{.Label}}</div>{{end}}</td>
         <td><code class="texte">{{.Text}}</code>{{if .Description}}<div class="desc">{{.Description}}</div>{{end}}</td>
-        <td>{{if .Deciding}}<span class="badge deciding">décision en cours</span>{{else if .Answers}}{{range $i, $a := .Answers}}{{if $i}} · {{end}}<code>{{$a}}</code>{{end}}{{else}}aucune (montrée seulement){{end}}</td>
+        <td>{{if .Deciding}}<span class="badge deciding">décision en cours</span>{{else if and .Answers $.Actions}}
+          <form class="decision" hx-post="/action/decision" hx-target="#retour">
+            <input type="hidden" name="request_id" value="{{.ID}}">
+            <input type="text" name="message" id="{{.MsgID}}" hx-preserve="true" maxlength="1000" placeholder="Message joint au refus (facultatif)" aria-label="Message joint au refus">
+            <span class="boutons"><button type="submit" name="answer" value="allow_once" class="autoriser">Autoriser une fois</button> <button type="submit" name="answer" value="deny" class="refuser">Refuser</button></span>
+          </form>
+        {{else if .Answers}}{{range $i, $a := .Answers}}{{if $i}} · {{end}}<code>{{$a}}</code>{{end}}{{else}}aucune (montrée seulement){{end}}</td>
         <td>{{.SinceText}}<div class="desc">{{.Created}}</div></td>
-        <td class="delai">{{.RemainingS}} s</td>
+        <td class="delai" data-fin="{{.DeadlineMS}}">{{.RemainingS}} s</td>
       </tr>
     {{- end}}
     </tbody>
@@ -91,6 +115,10 @@
   <p class="vide">Aucune demande en attente.</p>
   {{- end}}
 </section>
+{{end}}
+
+{{/* Sessions. */}}
+{{define "encours"}}
 <section>
   <h2>Sessions <span class="nb">{{len .Sessions}}</span></h2>
   {{- if .Sessions}}
@@ -132,7 +160,7 @@
       {{- if .Settings}}<tr><th>Réglages</th><td>{{range $i, $s := .Settings}}{{if $i}} · {{end}}<code>{{index $s 0}} = {{index $s 1}}</code>{{end}}</td></tr>{{end}}
       {{- if .Log}}<tr><th>Journal</th><td><code>{{.Log}}</code></td></tr>{{end}}
       {{- if .Tools}}<tr><th>Outils suivis</th><td>{{range .Tools}}<div><span class="badge {{if .OK}}ok{{else if .Optional}}stopped{{else}}error{{end}}">{{if .OK}}trouvé{{else}}absent{{end}}</span> {{.Text}}</div>{{end}}</td></tr>{{end}}
-      {{- with .Hooks}}<tr><th>Hooks Claude Code</th><td><span class="badge {{if .OK}}ok{{else if .Optional}}stopped{{else}}error{{end}}">{{if .OK}}installés{{else if .Optional}}absents{{else}}à revoir{{end}}</span> {{.Text}}</td></tr>{{end}}
+      {{- with .Hooks}}<tr><th>Hooks Claude Code</th><td><span class="badge {{if .OK}}ok{{else if .Optional}}stopped{{else}}error{{end}}">{{if .OK}}installés{{else if .Optional}}absents{{else}}à revoir{{end}}</span> {{.Text}}{{if $.HooksButton}} <button type="button" class="petit" hx-post="/action/hooks" hx-vals='{"install":"{{if .OK}}false{{else}}true{{end}}"}' hx-target="#retour"{{if .OK}} hx-confirm="Retirer les hooks d'Agent Beacon de settings.json ? (sauvegarde gardée, les autres hooks ne sont pas touchés)"{{end}}>{{if .OK}}Retirer{{else if .Optional}}Installer{{else}}Réinstaller{{end}}</button>{{end}}</td></tr>{{end}}
       {{- if .Icon}}<tr><th>Icône</th><td>{{.Icon}}</td></tr>{{end}}
       {{- if or .Usage .UsageErr}}<tr><th>Ressources</th><td>{{range .Usage}}<div>{{.}}</div>{{end}}{{if .UsageErr}}<div><span class="badge error">relevé impossible</span> {{.UsageErr}}</div>{{end}}</td></tr>{{end}}
       <tr><th>Pause</th><td>{{if $.Paused}}oui : aucune décision acceptée{{else}}non{{end}}</td></tr>
@@ -156,4 +184,17 @@
   {{- end}}
 </section>
 <p class="maj">Mis à jour à {{.Updated}}</p>
+{{end}}
+
+{{/* Onglet « Afficheurs » : l'instantané du protocole que recevrait chaque
+     écran connu s'il se branchait maintenant (protocol/README.md). */}}
+{{define "afficheurs"}}
+{{- range .Displays}}
+<section>
+  <h2>{{.Name}} <span class="nb">{{.Model}}</span></h2>
+  <p class="desc">Capacités : {{.Caps}}. {{.Summary}}</p>
+  <pre class="instantane">{{.JSON}}</pre>
+</section>
+{{- end}}
+<p class="maj">Aucun afficheur matériel n'est encore branché au serveur (liaison USB à l'étape 4) : ceci est l'instantané qu'il recevrait, <code>GET /api/instantane?modele=…</code> le donne en JSON. Mis à jour à {{.Updated}}</p>
 {{end}}

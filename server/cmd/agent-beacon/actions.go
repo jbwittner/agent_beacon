@@ -267,3 +267,39 @@ func dismiss(args []string) error {
 	fmt.Printf("notification %s : acquittée\n", id)
 	return nil
 }
+
+// hooksAction : le bouton Installer / Retirer des hooks de la page, comme
+// agent-beacon hooks install | uninstall (beacon-hook à côté du serveur).
+func hooksAction(timeout time.Duration) func(install bool) (string, error) {
+	return func(install bool) (string, error) {
+		hookPath, err := defaultHook()
+		if err != nil {
+			return "", err
+		}
+		h, err := newHooks("", hookPath, timeout)
+		if err != nil {
+			return "", err
+		}
+		if !install {
+			changed, err := h.Uninstall()
+			switch {
+			case err != nil:
+				return "", err
+			case !changed:
+				return fmt.Sprintf("Aucun hook d'Agent Beacon dans %s : rien à retirer.", h.Settings), nil
+			}
+			return fmt.Sprintf("Hooks d'Agent Beacon retirés de %s (sauvegarde dans le cache).", h.Settings), nil
+		}
+		if _, err := os.Stat(hookPath); err != nil {
+			return "", fmt.Errorf("beacon-hook introuvable (%v) : ./dev.sh install d'abord", err)
+		}
+		changed, err := h.Install()
+		switch {
+		case err != nil:
+			return "", err
+		case !changed:
+			return fmt.Sprintf("Hooks d'Agent Beacon déjà installés dans %s : rien à faire.", h.Settings), nil
+		}
+		return fmt.Sprintf("Hooks d'Agent Beacon installés dans %s (sauvegarde dans le cache).", h.Settings), nil
+	}
+}

@@ -1,6 +1,6 @@
 # Le serveur
 
-`agent-beacon` est le programme du poste (Go, sans cgo, sous [`server/`](../server/)). À terme, il reçoit les événements de Claude Code et d'opencode, tient les sessions et les demandes de permission, calcule ce que chaque afficheur doit montrer et le pousse aux écrans par USB série et à l'interface web. Pour l'instant, c'est son **socle** et son **cœur** : il démarre, lit sa configuration, prend son verrou, ouvre son journal, vérifie les outils suivis, lance le cœur et sa première vraie source, [Claude Code](sources.md#claude-code) (hooks relayés par `beacon-hook` ; opencode suivra), la [page de suivi](interface.md) et l'[icône de barre des menus](interface.md#icône-de-barre-des-menus), puis attend l'arrêt.
+`agent-beacon` est le programme du poste (Go, sans cgo, sous [`server/`](../server/)). À terme, il reçoit les événements de Claude Code et d'opencode, tient les sessions et les demandes de permission, calcule ce que chaque afficheur doit montrer et le pousse aux écrans par USB série et à l'interface web. Pour l'instant, c'est son **socle** et son **cœur** : il démarre, lit sa configuration, prend son verrou, ouvre son journal, vérifie les outils suivis, lance le cœur et ses sources, [Claude Code](sources.md#claude-code) (hooks relayés par `beacon-hook`) et [opencode](sources.md#opencode) (service local), la [page de suivi](interface.md), qui sait agir, et l'[icône de barre des menus](interface.md#icône-de-barre-des-menus), puis attend l'arrêt.
 
 Ce document décrit chaque module au fur et à mesure qu'il est écrit.
 
@@ -11,7 +11,7 @@ Ce document décrit chaque module au fur et à mesure qu'il est écrit.
 | `agent-beacon` (ou `agent-beacon serve`) | Lance le serveur ; Ctrl-C ou SIGTERM l'arrête. `-config <fichier>` pour un autre fichier de configuration. `-demo` ajoute la [source de démonstration](interface.md#démonstration). |
 | `agent-beacon check` | Vérifie la configuration (fichier lu, valeurs effectives) et les outils suivis, puis s'arrête. Ne prend pas le verrou : utilisable pendant que le service tourne. Configuration refusée : code de sortie 1. |
 | `agent-beacon devices` | Liste les ports série USB avec le VID/PID et le modèle probable, **sans ouvrir aucun port**. |
-| `agent-beacon decide [-m message] <demande> <allow|deny>` | Décide une demande du serveur en marche (adresse et jeton lus dans `acces.json`), en attendant les boutons de la page : `allow` (une fois) ou `deny`, `-m` joint un message au refus. Erreur (demande inconnue, question, pause…) : code de sortie 1. |
+| `agent-beacon decide [-m message] <demande> <allow|deny>` | Décide une demande du serveur en marche (adresse et jeton lus dans `acces.json`), depuis un terminal ou un script (la page a ses boutons) : `allow` (une fois) ou `deny`, `-m` joint un message au refus. Erreur (demande inconnue, question, pause…) : code de sortie 1. |
 | `agent-beacon dismiss <notification>` | Acquitte une notification du serveur en marche (jeton local) : une fin disparaît, une permission ou une question n'est plus montrée aux afficheurs mais reste en attente. Inconnue : code de sortie 1. |
 | `agent-beacon hooks [-hook chemin]` | Affiche le bloc `hooks` de `settings.json` qui branche Claude Code sur le serveur (`beacon-hook` à côté de ce programme par défaut), pour un essai dans un projet. |
 | `agent-beacon hooks install\|uninstall\|status [-hook chemin] [-settings fichier]` | Pose, retire ou vérifie ces hooks dans `~/.claude/settings.json` (ou `$CLAUDE_CONFIG_DIR`, ou `-settings`) : autres hooks et réglages intacts, aucun doublon, sauvegarde dans le cache avant chaque écriture ([docs/sources.md](sources.md#installer-les-hooks)). |
@@ -54,7 +54,7 @@ L'ancien beacon-host (tag `v1.4.0`) utilisait les mêmes dossiers. Ce qu'il a la
 | --- | --- |
 | `cmd/agent-beacon` | Point d'entrée : sous-commandes, ordre du démarrage, arrêt sur signal. |
 | `cmd/beacon-hook` | Hook `command` de Claude Code : relaie l'événement au serveur, recopie sa réponse, silencieux sans serveur ([docs/sources.md](sources.md#beacon-hook)). |
-| `e2e` | Tests de bout en bout avec le vrai Claude Code piloté dans un terminal virtuel (étiquette `e2e`, `./dev.sh e2e`, [docs/sources.md](sources.md#tests-de-bout-en-bout-devsh-e2e)). |
+| `e2e` | Tests de bout en bout avec le vrai Claude Code piloté dans un terminal virtuel, et avec le vrai service opencode du poste (étiquette `e2e`, `./dev.sh e2e`, [docs/sources.md](sources.md#tests-de-bout-en-bout-devsh-e2e)). |
 | `internal/access` | Jeton local et fichier d'accès `acces.json` (écriture atomique 0600, lecture refusée si trop ouvert, vérification du jeton en temps constant). |
 | `internal/paths` | Dossiers de configuration, de cache et de logs.  `AGENT_BEACON_HOME` (chemin absolu) les regroupe dans `<home>/config`, `cache` et `logs` : serveur de test à côté du service. |
 | `internal/config` | Lecture et validation de `config.json` ([docs/configuration.md](configuration.md)). |
@@ -65,10 +65,12 @@ L'ancien beacon-host (tag `v1.4.0`) utilisait les mêmes dossiers. Ce qu'il a la
 | `internal/pty` | Terminal virtuel en Go pur (`/dev/ptmx`, macOS et Linux), pour piloter Claude Code dans les tests de bout en bout. |
 | `internal/core` | Cœur : modèle commun (session, demande, décision, notification, quota), interface des sources, cycle des demandes, file de notifications. |
 | `internal/display` | Règles d'affichage : textes français, durées, niveaux de quota, compteur d'agents, libellés ; paquet pur testé en tableaux. |
+| `internal/protocol` | Protocole serveur ↔ afficheurs : messages, limites, lecture tolérante, instantané coupé aux capacités d'un écran ([protocol/README.md](../protocol/README.md), voir [Protocole](#protocole)). |
 | `internal/sources/fake` | Source factice, pilotée par les tests du cœur. |
 | `internal/sources/demo` | Source de démonstration (`-demo`) : scénario inventé joué en boucle. |
 | `internal/sources/claude` | Source Claude Code : hooks reçus sur `POST /hook/claude`, sessions, permissions bloquantes, questions ; transcript lu par morceaux (titre, modèle, branche, origine, contexte, début) ; relevé de `~/.claude/sessions/<pid>.json` toutes les 5 s (amorçage, sessions mortes fermées) ; installation des hooks dans `settings.json` ([docs/sources.md](sources.md#claude-code)). |
-| `internal/web` | Page de suivi en lecture seule, état en JSON (`/api/…`), routes à jeton (`/hook/claude`, `/api/decision`) ([docs/interface.md](interface.md)). |
+| `internal/sources/opencode` | Source opencode : service local lu dans `service.json`, flux SSE filtré, état relu à chaque connexion, sous-agents rattachés à leur racine, décisions `once` / `reject` (jamais `always`), reconnexion ([docs/sources.md](sources.md#opencode)). |
+| `internal/web` | Page de suivi avec ses boutons (autoriser, refuser, acquitter, pause, hooks, derrière le jeton de la page et l'origine vérifiée), onglet Afficheurs, état en JSON (`/api/…`), routes à jeton local (`/hook/claude`, `/api/decision`, `/api/dismiss`) ([docs/interface.md](interface.md)). |
 | `internal/menubar` | Lancement et surveillance de l'icône de barre des menus (`beacon-menubar`, compilée à part dans [`menubar/`](../menubar/)). |
 | `internal/ressources` | Consommation du serveur et de l'icône (processeur, mémoire), moyenne sur 5 min, montrée par la page de suivi. |
 
@@ -114,7 +116,7 @@ Le cœur (`internal/core`) tient les sessions d'agents et les demandes qui atten
 
 | Notion | Contenu |
 | --- | --- |
-| Session | identifiant, source, outil (pour le logo), origine (« Terminal », « Desktop »…), fournisseur du modèle, autonome (personne devant : `claude -p`, SDK), projet, titre, modèle, branche, état (`running`, `waiting`, `done`, `failed`), tokens de contexte, début, dernier changement. Une session fermée disparaît. |
+| Session | identifiant, source, outil (pour le logo), origine (« Terminal », « Desktop »…), fournisseur du modèle, autonome (personne devant : `claude -p`, SDK), interrompue (dernier tour arrêté sans finir), projet, titre, modèle, branche, état (`running`, `waiting`, `done`, `failed`), tokens de contexte, début, dernier changement. Une session fermée disparaît. |
 | Demande | identifiant, session, sorte (`permission` ou `question`), texte principal (commande exacte ou question), description, réponses possibles, apparition, échéance, décision en cours. |
 | Décision | demande visée, réponse (`allow_once` ou `deny`, rien d'autre), message joint à un refus (1 000 caractères au plus), qui décide. |
 | Source | nom, capacités (`reply_permission` : sait exécuter une décision), santé (`starting`, `ok`, `error` avec sa raison, `stopped`). |
@@ -175,7 +177,7 @@ La **file de notifications vit dans le cœur** (et non plus sur la carte, comme 
 | --- | --- | --- |
 | `permission`, `question` | une par demande ouverte, du **même identifiant** que la demande (`claude-code/r3`), à son apparition | avec la demande (décision, délai, réponse ailleurs, session fermée, source arrêtée) |
 | `failed` | une session qui travaillait (`running`) passe en `failed` | la session reprend (`running`, `waiting`) ou se ferme, acquittement, **12 h**, source arrêtée |
-| `done` | une session qui travaillait (`running`) passe en `done`, **sauf** session autonome (`claude -p`, SDK : personne devant l'écran) | comme `failed` |
+| `done` | une session qui travaillait (`running`) passe en `done`, **sauf** session autonome (`claude -p`, SDK : personne devant l'écran) ou tour interrompu (`interrupted` : arrêté par l'utilisateur ou par l'outil, opencode le dit) | comme `failed` |
 
 - Une seule fin par session : une nouvelle fin remplace la précédente. Une session vue pour la première fois au repos (amorçage, relance d'une source) ne produit rien, ni une fin après une attente (`waiting` → `done` : l'utilisateur était là, il vient de refuser ou d'interrompre).
 - **Ordre** (F16) : `permission` > `question` > `failed` > `done`, puis la plus ancienne, puis le numéro. Les afficheurs montrent la première et « +N » pour les autres.
@@ -206,6 +208,15 @@ Le journal note chaque fin (`notification claude-code/<session>#<n> : done`), sa
 | Sessions, demandes | « Claude · Desktop », « opencode » ; « projet · titre » ; état « Travaille », « Attend une réponse », « Au repos », « En échec » ; « 84 846 tokens » ; durée depuis le début |
 
 Les quotas n'ont pas encore de source (étape 7) : leur modèle (`core.Quota`) et leurs règles existent et sont testés sur des données de test. Le pourcentage de contexte attendra une clé de configuration donnant la fenêtre de chaque modèle.
+
+### Protocole
+
+`internal/protocol` porte le protocole des afficheurs matériels ; la spécification complète, avec ses exemples, est [protocol/README.md](../protocol/README.md) (elle suffit pour écrire un afficheur), le placement dans l'ensemble est dans [docs/architecture.md](architecture.md).
+
+- **Messages** : `Hello`, `Decision`, `Dismiss`, `Ping` (afficheur → serveur), `Snapshot`, `Result`, `Error` (serveur → afficheur), une ligne JSON chacun. `Decode` lit un message d'afficheur avec tolérance (champs inconnus ignorés, type inconnu signalé sans couper) et refuse un champ obligatoire absent ou faux ; `Encode` écrit sans échappement HTML et refuse plus de 16 Kio.
+- **Instantané** : `Stream` construit les instantanés successifs d'une liaison à partir de l'état du cœur et des règles d'affichage (paquet `display`), coupés aux capacités annoncées dans `hello` (sessions, demandes, notifications ; réponses seulement pour un écran qui sait répondre ; Latin-1 au besoin), textes bornés, réduits pour tenir dans 16 Kio, avec la sorte à faire sonner (jamais au premier instantané d'une liaison). `Preview` donne l'instantané d'une liaison neuve : la page s'en sert pour l'onglet Afficheurs et `/api/instantane`.
+- **Exemples** : `protocol/examples/*.json` sont vérifiés par les tests (lecture stricte, réencodage à l'identique) ; les exemples d'instantanés sont exactement ce que construit le serveur depuis un état fixe (`go test ./internal/protocol -update` les réécrit, à relire). Chaque exemple doit être cité dans la spécification (testé).
+- La liaison USB (détection, `hello`, envoi, battement, perte) arrive en S19.
 
 ### Ressources
 

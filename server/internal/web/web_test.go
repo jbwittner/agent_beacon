@@ -12,6 +12,8 @@ import (
 	"net"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -825,5 +827,320 @@ func TestDismissAPI(t *testing.T) {
 	snap := c.Snapshot()
 	if len(snap.Requests) != 1 || len(snap.Notifications) != 1 || !snap.Notifications[0].Dismissed {
 		t.Errorf("après acquittement : %+v", snap)
+	}
+}
+
+// L'onglet Afficheurs et /api/instantane montrent l'instantané du protocole
+// que recevrait chaque écran connu.
+func TestDisplaysTab(t *testing.T) {
+	s, src, _ := setup(t)
+	sink := src.Sink()
+	sink.Session(core.Session{ID: "s1", Tool: "claude-code", Origin: "Terminal", Project: "beacon", Title: "Menu 🍔", State: core.Waiting})
+	sink.Request(core.Request{ID: "r1", SessionID: "s1", Kind: core.Permission, Text: "ls <x>"})
+
+	body := get(t, s, "GET", "127.0.0.1:7342", "/afficheurs").Body.String()
+	for _, want := range []string{`data-page="afficheurs"`, "Écran rond", "CrowPanel", "round-s3", "crowpanel-p4", "ne répond pas aux permissions", `&#34;type&#34;: &#34;snapshot&#34;`, "ls &lt;x&gt;"} {
+		if !strings.Contains(body, want) {
+			t.Errorf("onglet Afficheurs sans %q", want)
+		}
+	}
+	if body := get(t, s, "GET", "127.0.0.1:7342", "/etat").Body.String(); !strings.Contains(body, "Écran rond") {
+		t.Error("/etat sans l'onglet Afficheurs")
+	}
+
+	w := get(t, s, "GET", "127.0.0.1:7342", "/api/instantane?modele=round-s3")
+	var round struct {
+		Type          string `json:"type"`
+		Sessions      []any  `json:"sessions"`
+		SessionsMore  int    `json:"sessions_more"`
+		Notifications []struct {
+			Session string `json:"session"`
+		} `json:"notifications"`
+	}
+	if err := json.Unmarshal(w.Body.Bytes(), &round); err != nil || w.Code != http.StatusOK {
+		t.Fatalf("rond : %d %v %s", w.Code, err, w.Body)
+	}
+	if round.Type != "snapshot" || len(round.Sessions) != 0 || round.SessionsMore != 1 || len(round.Notifications) != 1 || round.Notifications[0].Session != "beacon · Menu ?" {
+		t.Errorf("rond : %+v", round)
+	}
+	w = get(t, s, "GET", "127.0.0.1:7342", "/api/instantane?modele=crowpanel-p4")
+	if !strings.Contains(w.Body.String(), `"answers":["allow_once","deny"]`) || !strings.Contains(w.Body.String(), "ls <x>") {
+		t.Errorf("CrowPanel : %s", w.Body)
+	}
+	if w := get(t, s, "GET", "127.0.0.1:7342", "/api/instantane?modele=grille-pain"); w.Code != http.StatusNotFound {
+		t.Errorf("modèle inconnu : %d", w.Code)
+	}
+}
+
+// --- actions de la page (S14) ------------------------------------------------
+
+const pageToken = "jeton-de-la-page"
+
+// action : POST d'un bouton de la page, tel que l'envoie htmx depuis la page.
+func action(t *testing.T, s *Server, path string, form url.Values, mod func(*http.Request)) *httptest.ResponseRecorder {
+	t.Helper()
+	r := httptest.NewRequest("POST", path, strings.NewReader(form.Encode()))
+	r.Host = "127.0.0.1:7342"
+	r.Header.Set("Origin", "http://127.0.0.1:7342")
+	r.Header.Set("Sec-Fetch-Site", "same-origin")
+	r.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	r.Header.Set(PageTokenHeader, pageToken)
+	r.Header.Set("HX-Request", "true")
+	if mod != nil {
+		mod(r)
+	}
+	w := httptest.NewRecorder()
+	s.Handler().ServeHTTP(w, r)
+	return w
+}
+
+func withActions(t *testing.T) (*Server, *fake.Source, *core.Core) {
+	s, src, c := setup(t)
+	s.PageToken = pageToken
+	return s, src, c
+}
+
+// La page complète porte le jeton (hx-headers) et les boutons ; les
+// morceaux poussés, l'état JSON et les autres routes, jamais.
+func TestPageTokenOnlyInPage(t *testing.T) {
+	s, src, _ := withActions(t)
+	s.Token = "jeton-des-hooks"
+	sink := src.Sink()
+	sink.Session(core.Session{ID: "s1", Project: "beacon", State: core.Waiting})
+	sink.Request(core.Request{ID: "r1", SessionID: "s1", Kind: core.Permission, Text: "ls"})
+	page := get(t, s, "GET", "127.0.0.1:7342", "/").Body.String()
+	for _, want := range []string{`hx-headers='{"X-Beacon-Token":"jeton-de-la-page"}'`, `hx-post="/action/decision"`, `value="allow_once"`, `value="deny"`, `hx-post="/action/dismiss"`, `hx-post="/action/pause"`, `hx-preserve="true"`, `id="message-essai-r1"`} {
+		if !strings.Contains(page, want) {
+			t.Errorf("page sans %q", want)
+		}
+	}
+	if strings.Contains(page, "jeton-des-hooks") {
+		t.Error("jeton d'acces.json dans la page")
+	}
+	for _, path := range []string{"/etat", "/api/etat", "/api/instantane?modele=crowpanel-p4", "/static/page.js"} {
+		if body := get(t, s, "GET", "127.0.0.1:7342", path).Body.String(); strings.Contains(body, pageToken) {
+			t.Errorf("%s porte le jeton de la page", path)
+		}
+	}
+	// Sans jeton de page : aucun bouton.
+	s.PageToken = ""
+	if page := get(t, s, "GET", "127.0.0.1:7342", "/").Body.String(); strings.Contains(page, "/action/") || strings.Contains(page, "hx-headers") {
+		t.Error("boutons sans jeton de page")
+	}
+}
+
+// Un site tiers ne peut rien déclencher : chaque protection, seule, suffit
+// à refuser l'action, et rien n'est décidé.
+func TestActionsRefusedFromElsewhere(t *testing.T) {
+	s, src, c := withActions(t)
+	sink := src.Sink()
+	sink.Session(core.Session{ID: "s1", State: core.Waiting})
+	sink.Request(core.Request{ID: "r1", SessionID: "s1", Kind: core.Permission, Text: "rm -rf /"})
+	allow := url.Values{"request_id": {"essai/r1"}, "answer": {"allow_once"}}
+	cases := []struct {
+		name string
+		mod  func(*http.Request)
+		code int
+	}{
+		{"autre origine", func(r *http.Request) { r.Header.Set("Origin", "https://site-tiers.example") }, http.StatusForbidden},
+		{"origine nulle", func(r *http.Request) { r.Header.Set("Origin", "null") }, http.StatusForbidden},
+		{"sans origine", func(r *http.Request) { r.Header.Del("Origin") }, http.StatusForbidden},
+		{"autre port local", func(r *http.Request) { r.Header.Set("Origin", "http://127.0.0.1:8080") }, http.StatusForbidden},
+		{"requête inter-sites", func(r *http.Request) { r.Header.Set("Sec-Fetch-Site", "cross-site") }, http.StatusForbidden},
+		{"même site, autre origine", func(r *http.Request) { r.Header.Set("Sec-Fetch-Site", "same-site") }, http.StatusForbidden},
+		{"sans jeton", func(r *http.Request) { r.Header.Del(PageTokenHeader) }, http.StatusForbidden},
+		{"faux jeton", func(r *http.Request) { r.Header.Set(PageTokenHeader, "devine") }, http.StatusForbidden},
+		{"jeton d'acces.json", func(r *http.Request) {
+			r.Header.Del(PageTokenHeader)
+			r.Header.Set("Authorization", "Bearer "+pageToken)
+		}, http.StatusForbidden},
+		{"JSON au lieu d'un formulaire", func(r *http.Request) { r.Header.Set("Content-Type", "application/json") }, http.StatusUnsupportedMediaType},
+		{"texte brut (formulaire tiers)", func(r *http.Request) { r.Header.Set("Content-Type", "text/plain") }, http.StatusUnsupportedMediaType},
+		{"Host d'un autre nom (rebinding DNS)", func(r *http.Request) { r.Host = "attaquant.example:7342" }, http.StatusMisdirectedRequest},
+	}
+	for _, x := range cases {
+		w := action(t, s, ActionDecision, allow, x.mod)
+		if w.Code != x.code {
+			t.Errorf("%s : %d, attendu %d", x.name, w.Code, x.code)
+		}
+		if w.Header().Get("Access-Control-Allow-Origin") != "" {
+			t.Errorf("%s : en-tête CORS", x.name)
+		}
+	}
+	// Préflight CORS et GET : refusés, sans en-tête CORS.
+	for _, m := range []string{"OPTIONS", "GET", "PUT"} {
+		w := get(t, s, m, "127.0.0.1:7342", ActionDecision)
+		if w.Code != http.StatusMethodNotAllowed || w.Header().Get("Access-Control-Allow-Origin") != "" {
+			t.Errorf("%s : %d", m, w.Code)
+		}
+	}
+	// Actions fermées sans jeton de page, même avec tout le reste.
+	s.PageToken = ""
+	if w := action(t, s, ActionDecision, allow, func(r *http.Request) { r.Header.Set(PageTokenHeader, "") }); w.Code != http.StatusForbidden {
+		t.Errorf("sans jeton de page : %d", w.Code)
+	}
+	if got := src.Decided(); len(got) != 0 {
+		t.Fatalf("décisions exécutées : %+v", got)
+	}
+	if snap := c.Snapshot(); len(snap.Requests) != 1 || snap.Paused {
+		t.Fatalf("état touché : %+v", snap)
+	}
+}
+
+// Depuis la page : autoriser, refuser avec message, acquitter, pause.
+func TestActionsFromPage(t *testing.T) {
+	s, src, c := withActions(t)
+	sink := src.Sink()
+	sink.Session(core.Session{ID: "s1", State: core.Waiting})
+	sink.Request(core.Request{ID: "r1", SessionID: "s1", Kind: core.Permission, Text: "ls"})
+	sink.Request(core.Request{ID: "r2", SessionID: "s1", Kind: core.Permission, Text: "rm"})
+	sink.Request(core.Request{ID: "r3", SessionID: "s1", Kind: core.Question, Text: "Quel nom ?"})
+
+	// Autoriser : le message éventuel n'est pas transmis.
+	w := action(t, s, ActionDecision, url.Values{"request_id": {"essai/r1"}, "answer": {"allow_once"}, "message": {"ignoré"}}, nil)
+	if w.Code != http.StatusOK || !strings.Contains(w.Body.String(), "autorisée une fois") || !strings.Contains(w.Body.String(), `class="retour ok"`) {
+		t.Errorf("autoriser : %d %s", w.Code, w.Body)
+	}
+	w = action(t, s, ActionDecision, url.Values{"request_id": {"essai/r2"}, "answer": {"deny"}, "message": {"  pas <ça>  "}}, nil)
+	if w.Code != http.StatusOK || !strings.Contains(w.Body.String(), "refusée, avec le message") {
+		t.Errorf("refuser : %d %s", w.Code, w.Body)
+	}
+	got := src.Decided()
+	if len(got) != 2 || got[0].Answer != core.AllowOnce || got[0].Message != "" || got[1].Answer != core.Deny || got[1].Message != "pas <ça>" {
+		t.Errorf("décisions : %+v", got)
+	}
+	// Une question ne se décide pas ; une demande inconnue non plus.
+	if w := action(t, s, ActionDecision, url.Values{"request_id": {"essai/r3"}, "answer": {"deny"}}, nil); w.Code != http.StatusConflict || !strings.Contains(w.Body.String(), "erreur") {
+		t.Errorf("question : %d %s", w.Code, w.Body)
+	}
+	if w := action(t, s, ActionDecision, url.Values{"request_id": {"essai/r1"}, "answer": {"deny"}}, nil); w.Code != http.StatusNotFound {
+		t.Errorf("déjà décidée : %d", w.Code)
+	}
+	if w := action(t, s, ActionDecision, url.Values{"request_id": {"essai/r3"}, "answer": {"allow_always"}}, nil); w.Code == http.StatusOK {
+		t.Error("allow_always accepté")
+	}
+
+	// Acquitter la question : elle reste ouverte.
+	w = action(t, s, ActionDismiss, url.Values{"id": {"essai/r3"}}, nil)
+	if w.Code != http.StatusOK || !strings.Contains(w.Body.String(), "reste en attente") {
+		t.Errorf("acquitter : %d %s", w.Code, w.Body)
+	}
+	if snap := c.Snapshot(); len(snap.Requests) != 1 || !snap.Notifications[0].Dismissed {
+		t.Errorf("après acquittement : %+v", snap)
+	}
+	if w := action(t, s, ActionDismiss, url.Values{"id": {"essai/inconnue"}}, nil); w.Code != http.StatusNotFound {
+		t.Errorf("acquitter inconnue : %d", w.Code)
+	}
+
+	// Pause : plus aucune décision, puis reprise.
+	sink.Request(core.Request{ID: "r4", SessionID: "s1", Kind: core.Permission, Text: "make"})
+	if w := action(t, s, ActionPause, url.Values{"paused": {"true"}}, nil); w.Code != http.StatusOK || !c.Paused() {
+		t.Fatalf("pause : %d", w.Code)
+	}
+	if page := get(t, s, "GET", "127.0.0.1:7342", "/").Body.String(); !strings.Contains(page, ">Reprendre</button>") {
+		t.Error("bouton Reprendre absent en pause")
+	}
+	if w := action(t, s, ActionDecision, url.Values{"request_id": {"essai/r4"}, "answer": {"allow_once"}}, nil); w.Code != http.StatusConflict || !strings.Contains(w.Body.String(), "En pause") {
+		t.Errorf("décision en pause : %d %s", w.Code, w.Body)
+	}
+	if w := action(t, s, ActionPause, url.Values{"paused": {"false"}}, nil); w.Code != http.StatusOK || c.Paused() {
+		t.Fatalf("reprise : %d", w.Code)
+	}
+	if w := action(t, s, ActionPause, url.Values{"paused": {"peut-être"}}, nil); w.Code != http.StatusBadRequest {
+		t.Errorf("pause invalide : %d", w.Code)
+	}
+	// Corps trop gros : refusé.
+	if w := action(t, s, ActionDecision, url.Values{"message": {strings.Repeat("x", maxForm)}}, nil); w.Code != http.StatusBadRequest {
+		t.Errorf("corps trop gros : %d", w.Code)
+	}
+}
+
+// Bouton des hooks : installe ou retire selon l'état, et la page se met à
+// jour.
+func TestHooksButton(t *testing.T) {
+	s, _, _ := withActions(t)
+	s.Info.Started = t0 // le bloc Serveur, où vit la ligne des hooks
+	installed := false
+	s.Hooks = func() Check {
+		if installed {
+			return Check{OK: true, Text: "dans settings.json"}
+		}
+		return Check{Optional: true, Text: "dans settings.json"}
+	}
+	if body := get(t, s, "GET", "127.0.0.1:7342", "/statut").Body.String(); strings.Contains(body, "/action/hooks") {
+		t.Error("bouton des hooks sans HooksAction")
+	}
+	var calls []bool
+	s.HooksAction = func(install bool) (string, error) {
+		calls = append(calls, install)
+		installed = install
+		return "fait", nil
+	}
+	body := get(t, s, "GET", "127.0.0.1:7342", "/statut").Body.String()
+	if !strings.Contains(body, `hx-vals='{"install":"true"}'`) || !strings.Contains(body, ">Installer</button>") {
+		t.Errorf("bouton Installer absent")
+	}
+	if w := action(t, s, ActionHooks, url.Values{"install": {"true"}}, nil); w.Code != http.StatusOK || !strings.Contains(w.Body.String(), "fait") {
+		t.Errorf("installer : %d %s", w.Code, w.Body)
+	}
+	body = get(t, s, "GET", "127.0.0.1:7342", "/statut").Body.String()
+	if !strings.Contains(body, ">Retirer</button>") || !strings.Contains(body, "hx-confirm") {
+		t.Error("bouton Retirer absent après installation")
+	}
+	s.HooksAction = func(bool) (string, error) { return "", errors.New("settings.json illisible") }
+	if w := action(t, s, ActionHooks, url.Values{"install": {"false"}}, nil); w.Code != http.StatusInternalServerError || !strings.Contains(w.Body.String(), "illisible") {
+		t.Errorf("erreur : %d %s", w.Code, w.Body)
+	}
+	if fmt.Sprint(calls) != "[true]" {
+		t.Errorf("appels : %v", calls)
+	}
+}
+
+// Un morceau inchangé n'est pas renvoyé : les boutons d'une demande ne sont
+// pas remplacés quand seule une session bouge.
+func TestEventsOnlyWhenChanged(t *testing.T) {
+	s, src, _ := withActions(t)
+	src.Sink().Session(core.Session{ID: "s1", Project: "beacon", State: core.Waiting})
+	src.Sink().Request(core.Request{ID: "r1", SessionID: "s1", Kind: core.Permission, Text: "ls"})
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, port, _ := net.SplitHostPort(ln.Addr().String())
+	s.Port, _ = strconv.Atoi(port)
+	srv := httptest.NewUnstartedServer(s.Handler())
+	srv.Listener.Close()
+	srv.Listener = ln
+	srv.Start()
+	defer srv.Close()
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	req, _ := http.NewRequestWithContext(ctx, "GET", srv.URL+"/events", nil)
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer resp.Body.Close()
+	r := bufio.NewReader(resp.Body)
+	if first := readEvent(t, r, "demandes"); !strings.Contains(first, `data-fin="`) {
+		t.Errorf("demandes : %s", first)
+	}
+	readEvent(t, r, tabDisplays) // fin du premier envoi
+	src.Sink().Session(core.Session{ID: "s2", Project: "autre", State: core.Running})
+	var names []string
+	for {
+		line, err := r.ReadString('\n')
+		if err != nil {
+			t.Fatal(err)
+		}
+		if name, ok := strings.CutPrefix(strings.TrimSpace(line), "event: "); ok {
+			names = append(names, name)
+			if name == tabActivity {
+				break
+			}
+		}
+	}
+	if slices.Contains(names, "demandes") {
+		t.Errorf("demandes renvoyées sans changement : %v", names)
 	}
 }

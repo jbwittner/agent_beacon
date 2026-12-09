@@ -5,7 +5,7 @@ Une **source** branche un outil d'agent sur le cœur du serveur : elle publie se
 | Source | Outil | Arrivée | Répond aux permissions |
 | --- | --- | --- | --- |
 | `claude-code` | Claude Code : CLI, Desktop, autonome (`claude -p`) | S8 (réception des hooks), S9 (transcript, installation des hooks) | oui |
-| `opencode` | opencode : CLI et Desktop | S12–S13 | à venir |
+| `opencode` | opencode : TUI (CLI) et Desktop, par leur service local commun | S12 (suivi), S13 (réponses) | oui (`once` / `reject`, jamais `always`) |
 
 ## Claude Code
 
@@ -158,7 +158,7 @@ Les tests unitaires de la source rejouent des suites d'événements écrites à 
 ./dev.sh e2e
 ```
 
-- Un **serveur de test** tourne à part : dossiers dans `.build/e2e/<date>/home` (variable `AGENT_BEACON_HOME`, voir [docs/serveur.md](serveur.md#fichiers)), port libre, délai des demandes de 10 s, sans icône. Le service n'est pas touché ; `beacon-hook`, qui hérite de la variable par Claude, joint ce serveur-là. Ce serveur amorce aussi les sessions Claude ouvertes ailleurs sur le poste (`sessions/<pid>.json`) : le test ne regarde que celle du projet d'essai.
+- Un **serveur de test** tourne à part : dossiers dans `.build/e2e/<date>/home` (variable `AGENT_BEACON_HOME`, voir [docs/serveur.md](serveur.md#fichiers)), port libre, délai des demandes de 10 s, sans icône, source opencode coupée (elle a son propre cas, plus bas). Le service n'est pas touché ; `beacon-hook`, qui hérite de la variable par Claude, joint ce serveur-là. Ce serveur amorce aussi les sessions Claude ouvertes ailleurs sur le poste (`sessions/<pid>.json`) : le test ne regarde que celle du projet d'essai.
 - Un **projet d'essai** fixe (`.build/e2e/projet`, pour que la confiance du dossier reste acquise) déclare `beacon-hook` dans son `.claude/settings.json` et dit à l'agent, dans son `CLAUDE.md`, de lancer les commandes telles quelles.
 - Un vrai **`claude --model haiku --permission-mode default --setting-sources project,local`** interactif tourne (réglages du projet d'essai seulement : des hooks installés dans `~/.claude/settings.json` doubleraient chaque demande) dans un terminal virtuel (paquet `internal/pty`, Go pur). Le test tape les messages et les réponses aux dialogues (Entrée pour « Yes », Échap pour non), au moment où le serveur montre la demande ; il vérifie l'état du serveur (`/api/etat`), le disque (fichier créé ou non) et l'écran de Claude.
 
@@ -191,3 +191,72 @@ L'e2e a besoin d'un secret du dépôt (Settings → Secrets and variables → Ac
 - `ANTHROPIC_API_KEY` : clé d'API, facturée à l'usage (quelques centimes par passage avec haiku).
 
 Le secret n'est donné qu'aux étapes qui en ont besoin (pas à `npm install`). Une machine neuve poserait à Claude les questions du premier lancement (thème, confirmation de la clé d'API, confiance du dossier d'essai et du dépôt, où Claude 2.1.337 propose « No, exit » par défaut parce que le dossier déclare des hooks) : le workflow écrit les réponses d'avance dans `~/.claude.json`, et le test sait encore choisir « Yes » s'il voit le dialogue de confiance, et un Claude non connecté arrête le test tout de suite avec l'écran. En cas d'échec, l'écran de Claude et le journal du serveur de test sont joints au passage (artefact `e2e-<numéro>`, 14 jours), et GitHub prévient par courriel l'auteur du workflow.
+
+## opencode
+
+Paquet `internal/sources/opencode`, source `opencode` (désactivable : `opencode.enabled`, voir [docs/configuration.md](configuration.md#opencode--source-opencode)). Depuis opencode 2.x, la TUI (`opencode`) et opencode Desktop se branchent sur un même **service local** (`opencode serve --service`, lancé par l'un ou l'autre) : la source suit ce service, donc les deux clients à la fois. Elle ne distingue pas l'un de l'autre (le service ne le dit pas) : libellé « opencode » sans origine. Une session lancée avec `opencode run --standalone` (service privé) n'est pas vue.
+
+Essayé le 8 décembre avec opencode 2.4.4 (TUI) et le service 2.4.6 d'opencode Desktop, sur le poste de l'auteur : sessions du jour retrouvées au démarrage avec modèle, fournisseur, branche et contexte ; permission shell vue en ~1 s, refusée avec un message (l'agent recopie le motif, la commande n'est pas lancée) puis autorisée une fois (commande lancée, aucune règle « toujours » enregistrée dans opencode).
+
+```mermaid
+sequenceDiagram
+    participant OC as service opencode
+    participant Src as source opencode
+    participant Core as cœur
+    Src->>OC: lit service.json (adresse, mot de passe)
+    Src->>OC: GET /api/event?types=… (SSE)
+    OC-->>Src: server.connected
+    Src->>OC: état initial : sessions récentes, en cours, permissions, questions, contexte, branche
+    Src->>Core: sessions et demandes (ce qui a disparu est fermé)
+    loop flux
+        OC-->>Src: session.*, permission.*, form.*, vcs.branch.updated
+        Src->>Core: état complet des sessions touchées
+    end
+    Core->>Src: Decide(allow_once | deny + message)
+    Src->>OC: POST /api/session/{id}/permission/{req}/reply?location[directory]=… once | reject
+    OC-->>Src: permission.replied
+```
+
+### Ce qui est lu, et ce qui ne sort jamais
+
+- **`service.json`** : `$XDG_STATE_HOME/opencode/service.json`, sinon `~/.local/state/opencode/service.json` (même sur macOS ; le chemin `~/.config/…` du compte rendu d'essais est faux). Relu, en lecture seule, à chaque (re)connexion : l'adresse et le mot de passe changent quand le service redémarre. L'adresse doit être en boucle locale (`127.0.0.1`, `localhost`, `::1`), sans identifiants : sinon, refusée.
+- Le **mot de passe** reste en mémoire, ne part qu'en `Basic opencode:<mot de passe>` vers la boucle locale (jamais par un proxy, aucune redirection suivie), n'apparaît dans aucun log, aucune erreur, aucune page (testé).
+- Rien d'autre du poste n'est lu ; le contenu des messages n'est pas demandé (seuls les tokens du dernier message de l'agent, pour le contexte).
+
+### Flux et état initial
+
+- **Flux** `GET /api/event`, filtré aux événements utiles (`types=` répété) : création, renommage, changement de modèle ou de dossier, archivage, suppression, début et fin d'exécution (`succeeded`, `failed`, `interrupted`), fin d'étape (tokens), `permission.asked` / `.replied`, `form.created` / `.replied` / `.cancelled`, `vcs.branch.updated`. Les textes en cours, les outils et les fichiers ne sont pas demandés. Un service qui refuserait le filtre (version qui ne connaît pas un type) : flux complet. Un événement de plus de 8 Mio est sauté ; sans rien reçu pendant 90 s (le service envoie un commentaire « heartbeat » régulier), la liaison est considérée perdue.
+- **À chaque connexion** (`server.connected`), tout est relu et remplace ce qui était suivi : les 50 sessions racines les plus récentes non archivées (`GET /api/session?parentID=null&archived=false`), les sessions en cours (`GET /api/session/active`, sous-agents compris, avec leurs ancêtres), les permissions et questions en attente de chacune (`…/permission`, `…/form`), le contexte (tokens du dernier message de l'agent) et la branche de chaque dossier (`GET /api/vcs`). Ce qui a disparu entre-temps est fermé.
+- **Reconnexion** : attente de 1 s doublée jusqu'à 30 s (revenue à 1 s après une liaison qui a tenu une minute). À la perte, les demandes sont retirées tout de suite (plus personne ne peut les décider par le serveur ; elles restent dans opencode) ; les sessions restent montrées une minute (service qui redémarre), puis sont fermées. Service arrêté, `service.json` absent ou mot de passe refusé : la source est en erreur avec la raison dans l'onglet Statut.
+
+### Sessions
+
+| opencode | Session du cœur |
+| --- | --- |
+| permission ou question en attente (de la session ou d'un de ses sous-agents) | `waiting` |
+| exécution en cours | `running` |
+| dernière exécution `failed` | `failed` |
+| sinon (`succeeded`, `interrupted`, jamais lancée) | `done` ; `interrupted` : marquée `interrupted`, sans notification « terminé » |
+| `model.id`, `model.providerID` | modèle ; fournisseur `github-copilot` → `copilot`, `anthropic` → `claude`, autre : aucun (non compté dans les pastilles) |
+| `location.directory` | projet (dernier dossier), branche de ce dossier |
+| tokens de la dernière étape (entrée + cache lu + cache écrit) | contexte |
+| `time.created` | début |
+
+- **Sous-agents** (`parentID`) : jamais publiés comme sessions ; leurs demandes vont à la session racine, qui reste « travaille » pendant leur tâche.
+- **Fin du suivi** : une session opencode ne se ferme jamais. La source la suit tant qu'elle travaille, a une demande ouverte, ou a bougé depuis moins de 12 h (la durée de vie d'une notification de fin) ; archivée ou supprimée, elle est fermée tout de suite. Une session plus ancienne qui se remet à travailler est relue à son premier événement.
+
+### Demandes
+
+| opencode | Demande du cœur |
+| --- | --- |
+| `permission.asked` | permission décidable ; texte : les ressources (`resources`, la commande exacte pour un shell, les fichiers pour une modification), description : l'action en clair (« Commande shell », « Modification de fichier », « Accès web »…) et le message d'opencode s'il y en a un |
+| `form.created` | question, jamais décidée par le serveur ; texte : le titre du formulaire, description : ses champs |
+| `permission.replied`, `form.replied`, `form.cancelled` | retirée (répondue dans opencode, d'où qu'elle vienne) |
+
+Décision : `POST /api/session/{session}/permission/{demande}/reply?location[directory]=<dossier>` avec `{"decision":"once"}` ou `{"decision":"reject","message":"…"}`. **Jamais `always`** : la source ne connaît que ces deux réponses (testé). Demande déjà répondue dans opencode (404) : la décision échoue proprement et la demande reste jusqu'à son `permission.replied`. Délai du serveur dépassé : rien n'est envoyé, la demande reste dans opencode, qui garde son propre dialogue.
+
+### Tests
+
+- Unitaires, contre un faux service (`httptest`) fidèle à l'API 2.4 : état initial (sous-agent rattaché, session trop ancienne ignorée, contexte, branche, filtre du flux), chaque événement, décisions (route, dossier, corps, jamais `always`, 404), reconnexion vers un service redémarré (nouveau port, nouveau mot de passe), perte de liaison, filtre refusé, `service.json` invalide, mot de passe jamais dans le journal.
+- **Bout en bout** : `./dev.sh e2e -run TestOpencode` contre le vrai service opencode du poste (sauté s'il n'est pas lancé, donc en CI) : un serveur de test à part suit le service ; une session d'essai, créée par l'API comme le fait un client, avec une règle « demander » sur le shell et le modèle `github-copilot/claude-haiku-5.5` (`BEACON_E2E_OPENCODE_MODEL` pour un autre), demande `touch` : refusée avec un message (fichier absent, motif recopié par l'agent), puis autorisée une fois (fichier créé) ; aucune règle « toujours » ajoutée ; sessions d'essai archivées à la fin. Quelques secondes, quelques tokens.
+- Reste à l'œil, à la main : que le dialogue de permission d'**opencode Desktop** et de la TUI se ferme bien quand la réponse vient du serveur (le service est le même, le chemin de la décision aussi).

@@ -44,6 +44,8 @@ func (c *Core) sessionNotice(old, x Session, now time.Time) {
 		kind = NoticeFailed
 	} else if x.Autonomous {
 		return // personne devant la session
+	} else if x.Interrupted {
+		return // arrêté sans finir : rien à signaler
 	}
 	if !c.enabled(kind) {
 		return

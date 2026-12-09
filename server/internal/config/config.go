@@ -38,6 +38,8 @@ type Config struct {
 	Menubar  Menubar  `json:"menubar"`
 	// Notifications : sortes de notifications produites (F20).
 	Notifications Notifications `json:"notifications"`
+	// Opencode : source opencode (service local d'opencode).
+	Opencode Opencode `json:"opencode"`
 }
 
 // Logs : taille du journal du serveur. Au-delà de MaxSizeMB, le fichier
@@ -82,6 +84,13 @@ type Notifications struct {
 	Done       bool `json:"done"`
 }
 
+// Opencode : suivre le service local d'opencode (sessions CLI et Desktop,
+// réponses aux permissions). Désactivée : la source n'est pas lancée, rien
+// n'est lu (pas même service.json).
+type Opencode struct {
+	Enabled bool `json:"enabled"`
+}
+
 // Bornes des réglages.
 const (
 	MinLogSizeMB = 1
@@ -102,6 +111,7 @@ func Default() Config {
 		Web:           Web{Port: 7342},
 		Menubar:       Menubar{Enabled: true},
 		Notifications: Notifications{Permission: true, Question: true, Failed: true, Done: true},
+		Opencode:      Opencode{Enabled: true},
 	}
 }
 

@@ -46,6 +46,11 @@ type Session struct {
 	// permissions sont montrées, pas de notification « terminé ».
 	Autonomous bool `json:"autonomous"`
 
+	// Interrupted : le dernier tour s'est arrêté sans finir (interrompu par
+	// l'utilisateur, arrêt de l'outil) : la session est au repos (Done), sans
+	// notification de fin : l'utilisateur était là ou rien n'est à signaler.
+	Interrupted bool `json:"interrupted"`
+
 	Project string `json:"project"` // dernier dossier du chemin de travail
 	Title   string `json:"title"`
 	Model   string `json:"model"`

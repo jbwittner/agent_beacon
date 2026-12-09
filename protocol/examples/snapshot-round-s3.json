@@ -1,0 +1,136 @@
+{
+  "type": "snapshot",
+  "seq": 1,
+  "server": "2.0.0",
+  "paused": false,
+  "message": "",
+  "sound": "",
+  "quotas": [
+    {
+      "provider": "claude",
+      "name": "Claude",
+      "title": "",
+      "detail": "",
+      "windows": [
+        {
+          "name": "five_hour",
+          "caption": "Session 5 h",
+          "level": "normal",
+          "percent": 62,
+          "arc": 62,
+          "value": "62 %",
+          "reset": "reset dans 1 h 30",
+          "reset_in_s": 5400,
+          "count": ""
+        },
+        {
+          "name": "seven_day",
+          "caption": "7 jours",
+          "level": "warning",
+          "percent": 83,
+          "arc": 83,
+          "value": "83 %",
+          "reset": "reset dans 3 j 4 h",
+          "reset_in_s": 273600,
+          "count": ""
+        }
+      ],
+      "refresh": "Maj : 7 min",
+      "age_s": 180,
+      "next_in_s": 420,
+      "stale": false,
+      "test": true
+    },
+    {
+      "provider": "copilot",
+      "name": "Copilot",
+      "title": "",
+      "detail": "",
+      "windows": [
+        {
+          "name": "month",
+          "caption": "Crédits du mois",
+          "level": "normal",
+          "percent": 40,
+          "arc": 40,
+          "value": "40 %",
+          "reset": "reset dans 23 j",
+          "reset_in_s": 1987200,
+          "count": "2 371 / 6 000"
+        }
+      ],
+      "refresh": "Maj : 1 min",
+      "age_s": 60,
+      "next_in_s": 60,
+      "stale": false,
+      "test": true
+    }
+  ],
+  "agents": [
+    {
+      "provider": "claude",
+      "name": "Claude",
+      "count": 2,
+      "badge": "2"
+    },
+    {
+      "provider": "copilot",
+      "name": "Copilot",
+      "count": 1,
+      "badge": "1"
+    }
+  ],
+  "sessions": [],
+  "sessions_more": 4,
+  "requests": [],
+  "requests_more": 2,
+  "notifications": [
+    {
+      "id": "claude-code/toolu_01ABCD",
+      "seq": 1796810305,
+      "kind": "permission",
+      "title": "Autorisation demandée",
+      "session": "agent_beacon · Protocole des afficheurs",
+      "project": "agent_beacon",
+      "label": "Claude · Desktop",
+      "tool": "claude-code",
+      "provider": "claude",
+      "request_id": "claude-code/toolu_01ABCD",
+      "since_text": "depuis 1 min",
+      "since_s": 95,
+      "new": false
+    },
+    {
+      "id": "opencode/frm_5",
+      "seq": 1796810380,
+      "kind": "question",
+      "title": "Question posée",
+      "session": "site-web · Menu burger ? cassé",
+      "project": "site-web",
+      "label": "opencode",
+      "tool": "opencode",
+      "provider": "copilot",
+      "request_id": "opencode/frm_5",
+      "since_text": "à l'instant",
+      "since_s": 20,
+      "new": false
+    },
+    {
+      "id": "claude-code/sess-3#1796810400",
+      "seq": 1796810400,
+      "kind": "done",
+      "title": "Terminé",
+      "session": "notes · Ranger les brouillons",
+      "project": "notes",
+      "label": "Claude · Terminal",
+      "tool": "claude-code",
+      "provider": "claude",
+      "request_id": "",
+      "since_text": "il y a 25 min",
+      "since_s": 1500,
+      "new": false
+    }
+  ],
+  "notifications_more": 0,
+  "more": "+2"
+}
