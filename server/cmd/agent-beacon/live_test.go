@@ -203,3 +203,19 @@ func TestSettingsFrom(t *testing.T) {
 		t.Fatalf("%+v", got)
 	}
 }
+
+// Les lignes de démarrage des quotas vont au journal seulement : figées,
+// elles contrediraient l'onglet Statut après une réactivation à chaud (les
+// lignes des planificateurs y suivent l'état).
+func TestQuotaStartupJournalOnly(t *testing.T) {
+	m := &quotas.Manager{Dir: t.TempDir(), Meters: map[string]quotas.Meter{quotas.Claude: &quotaMeter{}, quotas.Copilot: &quotaMeter{}}}
+	s := settingsFrom(config.Default().Quotas)
+	s.CopilotOn = false
+	var logs strings.Builder
+	logQuotaStartup(context.Background(), m, s, log.New(&logs, "", 0))
+	for _, want := range []string{"quotas Claude : identifiants présents (faux mesureur)", "quotas Copilot : désactivés (quotas.copilot.enabled = false)"} {
+		if !strings.Contains(logs.String(), want) {
+			t.Errorf("journal sans %q : %q", want, logs.String())
+		}
+	}
+}

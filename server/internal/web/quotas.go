@@ -117,7 +117,7 @@ func parsePeriod(value string) period {
 // Label : le texte du bouton, « 35 j », « 1 h » (espace insécable).
 func (p period) Label() string {
 	n := strings.TrimRight(p.Value, "jh")
-	return n + " " + p.Value[len(n):]
+	return n + "\u00a0" + p.Value[len(n):]
 }
 
 // periodLink : un bouton de la rangée.
@@ -135,7 +135,7 @@ func (s *Server) quotaCards(snap core.Snapshot, details map[string]quotas.Detail
 			providers = append(providers, p)
 		}
 	}
-	to := now.Truncate(time.Minute)
+	to := chartsTo(now)
 	var out []quotaCard
 	for _, p := range providers {
 		q := quotaOf(snap, p)
@@ -180,7 +180,7 @@ func (s *Server) quotaCards(snap core.Snapshot, details map[string]quotas.Detail
 					c.Backoff = &w
 				}
 			}
-			if i := d.Incident; i != nil {
+			if i := d.Incident; i != nil && !oldIncident(*i, q, now) {
 				c.Incident = &incidentView{At: stamp(i.At, now), Text: i.Text, Retry: stamp(i.RetryAt, now)}
 			}
 		}
@@ -208,6 +208,9 @@ func quotaLines(details []quotas.Details, now time.Time) []quotaLine {
 			continue
 		}
 		l.Text = "mesure " + every(d.Interval)
+		if d.Status == core.QuotaKeychainDenied {
+			l.Text = "mesure suspendue : accès au trousseau refusé, " + keychainAdvice
+		}
 		if u, ok := backoffUntil(d); ok {
 			w := stamp(u, now)
 			l.Until = &w
@@ -246,9 +249,13 @@ func quotaState(provider string, q *core.Quota, qv display.QuotaView, disabled b
 		return "Accès refusé : reconnecte Copilot dans opencode", "error"
 	case core.QuotaNoCredentials:
 		if claude {
-			return "Identifiants introuvables : connecte-toi à Claude Code", "error"
+			return "Identifiants introuvables : connecte-toi à Claude Code", "stopped"
 		}
-		return "Identifiants introuvables : connecte Copilot dans opencode", "error"
+		return "Identifiants introuvables : connecte Copilot dans opencode", "stopped"
+	case core.QuotaKeychainDenied:
+		if claude {
+			return "Accès au trousseau refusé : " + keychainAdvice, "error"
+		}
 	}
 	return "Quotas indisponibles : voir le dernier incident et le journal", "error"
 }
@@ -307,4 +314,26 @@ func quotaOf(snap core.Snapshot, p string) *core.Quota {
 		}
 	}
 	return nil
+}
+
+// keychainAdvice : quoi faire quand l'accès au trousseau macOS a été refusé
+// ou laissé sans réponse (le planificateur attend alors au moins 30 min
+// avant de redemander).
+const keychainAdvice = "autorise agent-beacon dans la fenêtre de macOS, ou désactive quotas.claude.enabled"
+
+// chartsTo : le bord droit des graphes, la minute suivante : stable dans la
+// minute (le morceau n'est renvoyé que si la minute ou les données
+// changent), et une mesure toute fraîche est déjà sur la courbe.
+func chartsTo(now time.Time) time.Time {
+	return now.Truncate(time.Minute).Add(time.Minute)
+}
+
+// incidentMaxAge : au-delà, un incident suivi d'une mesure réussie n'est
+// plus montré (il reste dans le fichier d'état).
+const incidentMaxAge = 24 * time.Hour
+
+// oldIncident : l'incident a plus de incidentMaxAge et une mesure a réussi
+// depuis.
+func oldIncident(i quotas.Incident, q *core.Quota, now time.Time) bool {
+	return now.Sub(i.At) > incidentMaxAge && q != nil && i.At.Before(q.MeasuredAt)
 }

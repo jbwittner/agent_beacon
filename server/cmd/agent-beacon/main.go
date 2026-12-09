@@ -122,6 +122,16 @@ func describe(c config.Loaded) string {
 }
 
 // toolResults : les outils d'agents, et sur macOS leurs apps Desktop.
+// logQuotaStartup journalise une ligne par fournisseur de quotas
+// (identifiants présents, absents, ou désactivé). Pas dans info.Tools : figée
+// au démarrage, elle contredirait l'onglet Statut après un changement à chaud
+// (les lignes des planificateurs y suivent l'état).
+func logQuotaStartup(ctx context.Context, m *quotas.Manager, s quotas.Settings, logger *log.Logger) {
+	for _, line := range m.StartupLines(ctx, s) {
+		logger.Print(line)
+	}
+}
+
 func toolResults() []presence.Result {
 	home, _ := os.UserHomeDir()
 	tools := presence.Agents(home, os.Getenv)
@@ -240,10 +250,7 @@ func serve(args []string) error {
 		quotaManager = &quotas.Manager{Dir: quotaDir, Meters: quotaMeters(), History: history, Log: logger,
 			Publish: func(q core.Quota) { c.SetQuota(q) }, Clear: c.ClearQuota}
 		quotaDetails = quotaManager
-		for _, l := range quotaManager.Startup(ctx, quotaSettings) {
-			logger.Print(l.Text)
-			info.Tools = append(info.Tools, web.Check{OK: l.OK, Optional: l.Optional, Text: l.Text})
-		}
+		logQuotaStartup(ctx, quotaManager, quotaSettings, logger)
 	}
 
 	// Icône de barre des menus : programme à part, relancé s'il plante,

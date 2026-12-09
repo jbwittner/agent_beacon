@@ -240,7 +240,7 @@ func (s *Server) view(snap core.Snapshot, per period) view {
 		}
 	}
 	v.Period = per
-	v.QuotasTo = now.Truncate(time.Minute).Local().Format("15:04")
+	v.QuotasTo = chartsTo(now).Local().Format("15:04")
 
 	a := display.Build(snap, now)
 	for _, x := range a.Sessions {
@@ -461,8 +461,8 @@ func fieldID(prefix, id string) string {
 var measured = map[string]bool{"claude": true, "copilot": true}
 
 // usedProviders : les abonnements d'une session suivie (quel que soit son
-// état) ou d'une mesure de quota, Claude puis Copilot puis les autres par
-// nom ; aucun n'est affiché d'office.
+// état) ou d'un quota qui compte (quotaCounts), Claude puis Copilot puis les
+// autres par nom ; aucun n'est affiché d'office.
 func usedProviders(snap core.Snapshot) []string {
 	seen := map[string]bool{}
 	for _, s := range snap.Sessions {
@@ -471,7 +471,9 @@ func usedProviders(snap core.Snapshot) []string {
 		}
 	}
 	for _, q := range snap.Quotas {
-		seen[q.Provider] = true
+		if quotaCounts(q) {
+			seen[q.Provider] = true
+		}
 	}
 	var out []string
 	for _, p := range []string{"claude", "copilot"} {
@@ -486,4 +488,18 @@ func usedProviders(snap core.Snapshot) []string {
 	}
 	slices.Sort(rest)
 	return append(out, rest...)
+}
+
+// quotaCounts : un quota fait apparaître son fournisseur sans session qui
+// l'utilise, sauf désactivé dans les réglages, ou sans identifiants et jamais
+// mesuré (un abonnement facultatif que l'on n'a pas : Copilot est actif par
+// défaut).
+func quotaCounts(q core.Quota) bool {
+	switch q.Status {
+	case core.QuotaDisabled:
+		return false
+	case core.QuotaNoCredentials:
+		return !q.MeasuredAt.IsZero()
+	}
+	return true
 }

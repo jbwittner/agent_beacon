@@ -8,6 +8,7 @@ import (
 
 	"github.com/jbwittner/agent_beacon/server/internal/core"
 	"github.com/jbwittner/agent_beacon/server/internal/quotas"
+	"github.com/jbwittner/agent_beacon/server/internal/sources/fake"
 )
 
 // fakeDetails : détail des planificateurs et historique, fixés par le test.
@@ -32,7 +33,14 @@ func (f *fakeDetails) Since(provider string, from time.Time) []quotas.Point {
 // trousseau, dernier incident 429 ; Copilot : 2 min) et quelques mesures.
 func quotaSetup(t *testing.T) (*Server, *fakeDetails, *core.Core) {
 	t.Helper()
-	s, _, c := setup(t)
+	s, f, c, _ := quotaSetupSource(t)
+	return s, f, c
+}
+
+// quotaSetupSource : quotaSetup, et la source factice (sessions).
+func quotaSetupSource(t *testing.T) (*Server, *fakeDetails, *core.Core, *fake.Source) {
+	t.Helper()
+	s, src, c := setup(t)
 	s.Info.Started = t0.Add(-time.Hour) // bloc Serveur de l'onglet Statut (ligne Pause)
 	f := &fakeDetails{
 		details: []quotas.Details{
@@ -59,7 +67,7 @@ func quotaSetup(t *testing.T) (*Server, *fakeDetails, *core.Core) {
 		}})
 	c.SetQuota(core.Quota{Provider: "copilot", Status: core.QuotaOK, MeasuredAt: t0.Add(-time.Minute), NextAt: t0.Add(time.Minute),
 		Windows: []core.QuotaWindow{{Name: core.WindowMonth, Known: true, Used: 0.1, Count: 600, Limit: 6000, ResetAt: t0.Add(12 * 24 * time.Hour)}}})
-	return s, f, c
+	return s, f, c, src
 }
 
 // cardOf : la carte d'un fournisseur dans l'onglet Quotas.
@@ -422,5 +430,91 @@ func TestQuotasPeriodSSE(t *testing.T) {
 		if name != tabQuotas && short[name] != plain[name] {
 			t.Errorf("morceau %s changé par la période", name)
 		}
+	}
+}
+
+// Trousseau refusé : la carte et la ligne de Statut disent quoi faire.
+func TestQuotasKeychainDenied(t *testing.T) {
+	s, f, c := quotaSetup(t)
+	advice := "autorise agent-beacon dans la fenêtre de macOS, ou désactive quotas.claude.enabled"
+	c.SetQuota(core.Quota{Provider: "claude", Status: core.QuotaKeychainDenied, NextAt: t0.Add(30 * time.Minute)})
+	f.details[0].Status, f.details[0].NextAt, f.details[0].Incident = core.QuotaKeychainDenied, t0.Add(30*time.Minute), nil
+	claude := cardOf(t, get(t, s, "GET", "127.0.0.1:7342", "/quotas").Body.String(), "claude")
+	if !strings.Contains(claude, `badge error">Accès au trousseau refusé : `+advice) {
+		t.Errorf("carte : %s", claude)
+	}
+	status := get(t, s, "GET", "127.0.0.1:7342", "/statut").Body.String()
+	if !strings.Contains(status, "mesure suspendue : accès au trousseau refusé, "+advice) {
+		t.Errorf("onglet Statut sans le conseil : %s", status)
+	}
+}
+
+// Une mesure toute fraîche est sur la courbe et dans la légende : le bord
+// droit du graphe est la minute suivante.
+func TestQuotasChartIncludesFreshMeasure(t *testing.T) {
+	s, f, _ := quotaSetup(t)
+	now := t0.Add(30 * time.Second)
+	s.Now = func() time.Time { return now }
+	f.points[quotas.Copilot] = append(f.points[quotas.Copilot],
+		quotas.Point{At: t0.Add(20 * time.Second), Provider: quotas.Copilot, Windows: map[string]quotas.Value{core.WindowMonth: {Used: 0.55}}})
+	copilot := cardOf(t, get(t, s, "GET", "127.0.0.1:7342", "/quotas").Body.String(), "copilot")
+	if !strings.Contains(copilot, "crédits du mois · 55 %") {
+		t.Errorf("mesure fraîche absente du graphe : %s", copilot)
+	}
+}
+
+// Un fournisseur désactivé, ou sans identifiants et jamais mesuré, n'a pas
+// de carte sur En cours tant qu'aucune session ne l'utilise ; l'onglet
+// Quotas garde ses deux cartes, sans badge rouge pour des identifiants
+// absents (Copilot est facultatif).
+func TestActivityHidesUnusedQuotas(t *testing.T) {
+	s, _, c, src := quotaSetupSource(t)
+	c.SetQuota(core.Quota{Provider: "claude", Status: core.QuotaDisabled})
+	c.SetQuota(core.Quota{Provider: "copilot", Status: core.QuotaNoCredentials, NextAt: t0.Add(time.Minute)})
+	body := get(t, s, "GET", "127.0.0.1:7342", "/").Body.String()
+	for _, name := range []string{"<h3>Claude", "<h3>Copilot"} {
+		if strings.Contains(body, name) {
+			t.Errorf("En cours : carte %q affichée", name)
+		}
+	}
+	tab := get(t, s, "GET", "127.0.0.1:7342", "/quotas").Body.String()
+	if copilot := cardOf(t, tab, "copilot"); !strings.Contains(copilot, `badge stopped">Identifiants introuvables`) {
+		t.Errorf("Quotas : badge des identifiants absents : %s", copilot)
+	}
+	cardOf(t, tab, "claude")
+
+	// Une session les utilise : les cartes reviennent.
+	src.Sink().Session(core.Session{ID: "a", Tool: "claude-code", Provider: "claude", State: core.Running})
+	src.Sink().Session(core.Session{ID: "b", Tool: "opencode", Provider: "copilot", State: core.Done})
+	body = get(t, s, "GET", "127.0.0.1:7342", "/").Body.String()
+	for _, name := range []string{"<h3>Claude", "<h3>Copilot"} {
+		if !strings.Contains(body, name) {
+			t.Errorf("En cours avec session : carte %q absente", name)
+		}
+	}
+}
+
+// Un incident de plus de 24 h, antérieur à la dernière mesure réussie,
+// n'est plus montré ; plus récent, ou sans mesure depuis, il reste.
+func TestQuotasOldIncidentHidden(t *testing.T) {
+	s, f, _ := quotaSetup(t)
+	f.details[0].Incident = &quotas.Incident{At: t0.Add(-25 * time.Hour), Text: "réponse HTTP 500 d'Anthropic", RetryAt: t0.Add(-24 * time.Hour)}
+	if claude := cardOf(t, get(t, s, "GET", "127.0.0.1:7342", "/quotas").Body.String(), "claude"); strings.Contains(claude, "Dernier incident") {
+		t.Errorf("incident ancien affiché : %s", claude)
+	}
+	f.details[0].Incident.At = t0.Add(-23 * time.Hour)
+	if claude := cardOf(t, get(t, s, "GET", "127.0.0.1:7342", "/quotas").Body.String(), "claude"); !strings.Contains(claude, "Dernier incident") {
+		t.Errorf("incident de moins de 24 h caché : %s", claude)
+	}
+}
+
+// Une mesure ratée depuis plus de 24 h sans réussite depuis : l'incident
+// reste (c'est la cause).
+func TestQuotasOldIncidentKeptWithoutNewerMeasure(t *testing.T) {
+	s, f, c := quotaSetup(t)
+	c.SetQuota(core.Quota{Provider: "claude", Status: core.QuotaUnavailable})
+	f.details[0].Incident = &quotas.Incident{At: t0.Add(-25 * time.Hour), Text: "réponse HTTP 500 d'Anthropic", RetryAt: t0.Add(time.Minute)}
+	if claude := cardOf(t, get(t, s, "GET", "127.0.0.1:7342", "/quotas").Body.String(), "claude"); !strings.Contains(claude, "Dernier incident") {
+		t.Errorf("incident sans mesure plus récente caché : %s", claude)
 	}
 }

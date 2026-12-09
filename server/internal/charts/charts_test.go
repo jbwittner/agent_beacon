@@ -132,7 +132,7 @@ func TestSVGStructure(t *testing.T) {
 }
 
 // Pas des graduations selon la durée, étiquettes, alignement sur l'horloge
-// locale, et jamais deux étiquettes à moins de 44 px.
+// locale, et jamais deux étiquettes à moins de 66 px (minTickGap).
 func TestTickSteps(t *testing.T) {
 	for _, tc := range []struct {
 		span     time.Duration
@@ -175,7 +175,7 @@ func TestTickSteps(t *testing.T) {
 				}
 			}
 			for i := 1; i < len(xs); i++ {
-				if xs[i]-xs[i-1] < 44 {
+				if xs[i]-xs[i-1] < 66 {
 					t.Errorf("étiquettes %q et %q à %.1f px", labels[i-1], labels[i], xs[i]-xs[i-1])
 				}
 			}
