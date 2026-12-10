@@ -1,6 +1,10 @@
 #include "detail.h"
 
+#include <algorithm>
+
 #include "fonts/fonts.h"
+#include "tui.h"
+#include "tui_text.h"
 #include "ui/palette.h"
 #include "ui/widgets.h"
 
@@ -8,21 +12,28 @@ namespace beacon::crowpanel {
 
 namespace {
 
-constexpr int kInner = kPanelW - 2 * kPanelPad;  // 852
-constexpr int kCommandH = 112;                   // 4 lignes en 20 px
-
-lv_color_t kind_color(const std::string& kind) {
-  if (kind == "permission") return palette::kAmber;
-  if (kind == "question") return palette::kBlue;
-  if (kind == "failed") return palette::kRed;
-  if (kind == "done") return palette::kGreen;
-  return palette::kMuted;
-}
+// Objets du cadre en coordonnées d'écran : le cadre a une bordure de 1 px et
+// pas de marge.
+constexpr int kOriginX = kBoxX + 1;
+constexpr int kOriginY = kBoxY + 1;
+constexpr int kLeft = 52;                 // marge gauche du texte (écran)
+constexpr int kTextW = 920;               // largeur du texte
+constexpr int kHeadW = kCloseX - 16 - kLeft;
+constexpr int kCommandY = 112;
+constexpr int kCommandH = 104;            // deux lignes de 20 px et la description
+constexpr int kSessionY = 236;
+constexpr int kCountdownY = 404;
+constexpr int kBarCells = 100;            // barre du délai : 800 px
+constexpr int kHintX = kAllowX + kButtonW + 12;
+constexpr int kHintW = kDenyX - 12 - kHintX;
 
 void add(std::string& d, const std::string& v) {
   d += v;
   d += '\x1f';
 }
+
+// place : pose obj en (x, y) d'écran dans le cadre.
+void place(lv_obj_t* obj, int x, int y) { lv_obj_set_pos(obj, x - kOriginX, y - kOriginY); }
 
 // tapped : un vrai appui sur le bouton : ni glissement, ni doigt relâché
 // ailleurs (LVGL envoie CLICKED au relâcher où qu'il soit, l'objet appuyé
@@ -42,11 +53,13 @@ bool tapped(lv_event_t* e) {
 }  // namespace
 
 DetailView::DetailView(lv_obj_t* layer) {
+  // Fond opaque sur tout l'écran (pas de voile semi-transparent : le mélange
+  // plein écran coûte cher en PSRAM) ; un toucher hors du cadre ferme.
   dim_ = box(layer);
   lv_obj_set_size(dim_, LV_PCT(100), LV_PCT(100));
-  lv_obj_set_style_bg_color(dim_, lv_color_black(), 0);
-  lv_obj_set_style_bg_opa(dim_, LV_OPA_60, 0);
-  lv_obj_add_flag(dim_, LV_OBJ_FLAG_CLICKABLE);  // toucher hors du panneau : fermer
+  lv_obj_set_style_bg_color(dim_, tui::kBg, 0);
+  lv_obj_set_style_bg_opa(dim_, LV_OPA_COVER, 0);
+  lv_obj_add_flag(dim_, LV_OBJ_FLAG_CLICKABLE);
   lv_obj_add_event_cb(dim_, on_dim, LV_EVENT_CLICKED, this);
   lv_obj_add_flag(dim_, LV_OBJ_FLAG_HIDDEN);
 }
@@ -76,7 +89,7 @@ void DetailView::show(DetailState& state, Link& link, uint64_t now_ms) {
   }
   if (v.request) {
     for (const auto* x : {&v.request->id, &v.request->kind, &v.request->title, &v.request->text, &v.request->description,
-                          &v.request->label, &v.request->session}) {
+                          &v.request->label, &v.request->session, &v.request->since_text}) {
       add(d, *x);
     }
     for (const auto& a : v.request->answers) add(d, a);
@@ -98,36 +111,37 @@ void DetailView::show(DetailState& state, Link& link, uint64_t now_ms) {
   update(v);
 }
 
-// update : compte à rebours, barre et texte de retour, sans redessiner.
+// update : compte à rebours, barre et raison, sans redessiner.
 void DetailView::update(const DetailState::View& v) {
   if (countdown_ && v.request) {
     int64_t left = link_->countdown(v.request->remaining_s, now_);
-    std::string text = (v.request->kind == "permission" ? "Rendue à l'outil sans décision dans " : "Rendue à l'outil dans ") + clock_text(left);
+    std::string text = (v.request->kind == "permission" ? "rendue à l'outil sans décision dans " : "rendue à l'outil dans ") + clock_text(left);
     if (text != lv_label_get_text(countdown_)) lv_label_set_text(countdown_, text.c_str());
-    if (bar_ && total_s_ > 0) lv_bar_set_value(bar_, int32_t(left * 1000 / total_s_), LV_ANIM_OFF);
+    if (bar_ && total_s_ > 0) {
+      std::string bar = text_bar(left * 100 / total_s_, kBarCells);
+      if (bar != lv_label_get_text(bar_)) lv_label_set_text(bar_, bar.c_str());
+    }
   }
   if (feedback_) {
-    std::string text = state_->feedback(now_, subject_);
+    std::string reason = state_->feedback(now_, subject_);
+    const std::string& text = reason.empty() ? hint_ : reason;
     if (text != lv_label_get_text(feedback_)) lv_label_set_text(feedback_, text.c_str());
-    if (hint_) {
-      bool quiet = text.empty();
-      if (quiet == lv_obj_has_flag(hint_, LV_OBJ_FLAG_HIDDEN)) {
-        if (quiet) lv_obj_remove_flag(hint_, LV_OBJ_FLAG_HIDDEN);
-        else lv_obj_add_flag(hint_, LV_OBJ_FLAG_HIDDEN);
-      }
-    }
+    lv_obj_set_style_text_color(feedback_, reason.empty() ? tui::kDim : tui::kRed, 0);
   }
 }
 
-lv_obj_t* DetailView::button(const char* text, lv_color_t color, int x, lv_event_cb_t cb, bool enabled) {
+// button : « ❯ 1. Autoriser », bordure de la couleur du choix ; grisé et
+// inactif sans enabled.
+lv_obj_t* DetailView::button(const std::string& number, const std::string& text, lv_color_t color, int x, lv_event_cb_t cb,
+                             bool enabled) {
   lv_obj_t* b = box(panel_);
-  lv_obj_set_pos(b, x - kPanelX - kPanelPad, kButtonY - kPanelY - kPanelPad);
+  place(b, x, kButtonY);
   lv_obj_set_size(b, kButtonW, kButtonH);
-  lv_obj_set_style_radius(b, 12, 0);
-  lv_obj_set_style_bg_opa(b, LV_OPA_COVER, 0);
-  lv_obj_set_style_bg_color(b, color, 0);
-  lv_obj_t* l = label(b, &beacon_font_24, palette::kText, text);
-  lv_obj_center(l);
+  lv_obj_set_style_radius(b, 8, 0);
+  lv_obj_set_style_border_width(b, 1, 0);
+  lv_obj_set_style_border_color(b, color, 0);
+  lv_obj_t* l = tui::line(b, {{number, color, true}, {text, tui::kText}}, LV_SIZE_CONTENT);
+  lv_obj_align(l, LV_ALIGN_LEFT_MID, 18, 0);
   if (enabled) {
     lv_obj_add_flag(b, LV_OBJ_FLAG_CLICKABLE);
     lv_obj_add_event_cb(b, cb, LV_EVENT_CLICKED, this);
@@ -138,142 +152,128 @@ lv_obj_t* DetailView::button(const char* text, lv_color_t color, int x, lv_event
 }
 
 void DetailView::build(const DetailState::View& v, const Snapshot& s, bool busy) {
-  if (v.request && state_->decided(*v.request)) busy = true;  // décidée : boutons grisés
+  bool decided = v.request && state_->decided(*v.request);
   if (panel_) lv_obj_delete(panel_);
-  countdown_ = bar_ = feedback_ = hint_ = nullptr;
+  countdown_ = bar_ = feedback_ = nullptr;
+  hint_.clear();
   total_s_ = 0;
   subject_ = v.request ? v.request->id : (v.notice ? v.notice->id : "");
 
-  panel_ = box(dim_);
-  lv_obj_add_flag(panel_, LV_OBJ_FLAG_CLICKABLE);  // un toucher dans le panneau ne ferme pas
-  lv_obj_set_pos(panel_, kPanelX, kPanelY);
-  lv_obj_set_size(panel_, kPanelW, kPanelH);
-  lv_obj_set_style_radius(panel_, 14, 0);
-  lv_obj_set_style_bg_opa(panel_, LV_OPA_COVER, 0);
-  lv_obj_set_style_bg_color(panel_, palette::kPanel, 0);
-  lv_obj_set_style_border_width(panel_, 2, 0);
-  lv_obj_set_style_border_color(panel_, lv_color_hex(0x2A3242), 0);
-  lv_obj_set_style_pad_all(panel_, kPanelPad, 0);
+  const Request* r = v.request;
+  const Notification* n = !r ? v.notice : nullptr;
+  lv_color_t accent = r ? tui::notice_color(r->kind) : n ? tui::notice_color(n->kind) : tui::kBlue;
 
+  panel_ = box(dim_);
+  lv_obj_add_flag(panel_, LV_OBJ_FLAG_CLICKABLE);  // un toucher dans le cadre ne ferme pas
+  lv_obj_set_pos(panel_, kBoxX, kBoxY);
+  lv_obj_set_size(panel_, kBoxW, kBoxH);
+  lv_obj_set_style_radius(panel_, 10, 0);
+  lv_obj_set_style_border_width(panel_, 1, 0);
+  lv_obj_set_style_border_color(panel_, tui::kBlue, 0);
+
+  // « esc » en haut à droite.
   lv_obj_t* close = box(panel_);
-  lv_obj_set_pos(close, kCloseX - kPanelX - kPanelPad, kCloseY - kPanelY - kPanelPad);
+  place(close, kCloseX, kCloseY);
   lv_obj_set_size(close, kCloseSize, kCloseSize);
-  lv_obj_set_style_radius(close, LV_RADIUS_CIRCLE, 0);
-  lv_obj_set_style_bg_opa(close, LV_OPA_COVER, 0);
-  lv_obj_set_style_bg_color(close, palette::kRow, 0);
+  lv_obj_set_style_radius(close, 8, 0);
+  lv_obj_set_style_border_width(close, 1, 0);
+  lv_obj_set_style_border_color(close, tui::kFrame, 0);
   lv_obj_add_flag(close, LV_OBJ_FLAG_CLICKABLE);
   lv_obj_add_event_cb(close, on_close, LV_EVENT_CLICKED, this);
-  lv_obj_center(label(close, &beacon_font_24, palette::kText, LV_SYMBOL_CLOSE));
+  lv_obj_center(label(close, &beacon_mono_14, tui::kDim, "esc"));
 
-  // La session (ou, pour une fin dont la session n'est plus suivie, la
-  // notification).
-  int y = 0;
-  const int head_w = kInner - kCloseSize - 16;
+  // En tête : la demande (ou la notification, ou l'état de la session), son
+  // origine, depuis quand.
+  std::vector<tui::Run> head;
+  if (r) {
+    head = {{r->title, accent, true}, {"  · " + join({r->label, r->since_text}), tui::kDim, false, true}};
+  } else if (n) {
+    head = {{std::string(notice_glyph(n->kind)) + " " + n->title, accent, true},
+            {"  · " + join({n->label, n->since_text}), tui::kDim, false, true}};
+  } else if (v.session) {
+    head = {{std::string(state_glyph(v.session->state)) + " " + v.session->state_label, tui::kText, true},
+            {"  · " + v.session->label, tui::kDim, false, true}};
+  }
+  if (!head.empty()) place(tui::line(panel_, head, kHeadW), kLeft, 66);
+
+  // La commande en grand (deux lignes au plus), puis sa description.
+  if (r) {
+    lv_obj_t* cmd = box(panel_);
+    place(cmd, kLeft - 12, kCommandY);
+    lv_obj_set_size(cmd, kTextW + 24, kCommandH);
+    lv_obj_set_style_radius(cmd, 6, 0);
+    lv_obj_set_style_bg_opa(cmd, LV_OPA_COVER, 0);
+    lv_obj_set_style_bg_color(cmd, lv_color_hex(0x161616), 0);
+    lv_obj_t* text = label(cmd, &beacon_font_20, tui::kText, r->text);
+    lv_obj_set_pos(text, 12, 10);
+    lv_obj_set_size(text, kTextW, 56);
+    lv_label_set_long_mode(text, LV_LABEL_LONG_DOT);
+    if (!r->description.empty()) lv_obj_set_pos(tui::line(cmd, {{r->description, tui::kDim, false, true}}, kTextW), 12, 72);
+  }
+
+  // La session.
+  int sy = r ? kSessionY : 112;
   if (v.session) {
     const Session& x = *v.session;
-    std::string state = x.state_label;
-    if (x.state == "waiting") state = std::string(LV_SYMBOL_BELL " ") + state;
-    if (x.state == "running") state = "• " + state;
-    lv_obj_t* head = label(panel_, &beacon_font_16, state_color(x.state), join({state, x.label}), head_w);
-    lv_obj_set_pos(head, 0, y);
-    lv_obj_t* title = label(panel_, &beacon_font_28, palette::kText, session_title(x), head_w);
-    lv_obj_set_pos(title, 0, y + 26);
-    lv_obj_t* where = label(panel_, &beacon_font_20, palette::kMuted, join({x.project, x.branch}), kInner);
-    lv_obj_set_pos(where, 0, y + 66);
-    lv_obj_t* model = label(panel_, &beacon_font_20, palette::kMuted, join({x.model, x.context, x.via}), kInner);
-    lv_obj_set_pos(model, 0, y + 94);
-    if (!x.duration.empty()) {
-      lv_obj_t* dur = label(panel_, &beacon_font_20, palette::kMuted, "Depuis " + x.duration, kInner);
-      lv_obj_set_pos(dur, 0, y + 122);
-    }
-  } else if (v.notice) {
-    lv_obj_t* head = label(panel_, &beacon_font_16, palette::kMuted, v.notice->label, head_w);
-    lv_obj_set_pos(head, 0, y);
-    lv_obj_t* title = label(panel_, &beacon_font_28, palette::kText, v.notice->session, head_w);
-    lv_obj_set_pos(title, 0, y + 26);
+    place(tui::line(panel_, {{session_title(x), tui::kText, true, true}}, kTextW), kLeft, sy);
+    std::string since = x.duration.empty() ? "" : "depuis " + x.duration;
+    place(tui::line(panel_, {{join({x.project, x.branch, x.model, x.context, since}), tui::kDim, false, true}}, kTextW), kLeft,
+          sy + tui::kLine);
+    if (!x.via.empty()) place(tui::line(panel_, {{x.via, palette::provider_color(x.provider)}}, kTextW), kLeft, sy + 2 * tui::kLine);
+  } else if (n) {
+    place(tui::line(panel_, {{n->session, tui::kText, true, true}}, kTextW), kLeft, sy);
   }
 
-  lv_obj_t* line = box(panel_);
-  lv_obj_set_pos(line, 0, 156);
-  lv_obj_set_size(line, kInner, 1);
-  lv_obj_set_style_bg_opa(line, LV_OPA_COVER, 0);
-  lv_obj_set_style_bg_color(line, lv_color_hex(0x2A3242), 0);
-
-  // Rangée des boutons : retour (au centre, entre les boutons) et indice.
-  const int row_y = kButtonY - kPanelY - kPanelPad;
-  auto row_text = [&](const lv_font_t* font, lv_color_t color) {
-    lv_obj_t* l = label(panel_, font, color, "");
-    lv_obj_set_width(l, kDenyX - kAllowX - kButtonW - 24);
-    lv_label_set_long_mode(l, LV_LABEL_LONG_WRAP);
-    lv_obj_set_style_text_align(l, LV_TEXT_ALIGN_CENTER, 0);
-    lv_obj_set_pos(l, kButtonW + 12, row_y + 8);
-    return l;
-  };
-
-  const Request* r = v.request;
   if (r) {
-    lv_obj_t* kind = label(panel_, &beacon_font_24, kind_color(r->kind), r->title, kInner - 200);
-    lv_obj_set_pos(kind, 0, 170);
-    lv_obj_t* since = label(panel_, &beacon_font_16, palette::kMuted, r->since_text);
-    lv_obj_align(since, LV_ALIGN_TOP_RIGHT, 0, 176);
-    if (!r->description.empty()) {
-      lv_obj_t* desc = label(panel_, &beacon_font_16, palette::kMuted, r->description, kInner);
-      lv_obj_set_pos(desc, 0, 204);
-    }
-    lv_obj_t* cmd = box(panel_);
-    lv_obj_set_pos(cmd, 0, 228);
-    lv_obj_set_size(cmd, kInner, kCommandH);
-    lv_obj_set_style_radius(cmd, 8, 0);
-    lv_obj_set_style_bg_opa(cmd, LV_OPA_COVER, 0);
-    lv_obj_set_style_bg_color(cmd, palette::kRow, 0);
-    lv_obj_set_style_pad_all(cmd, 8, 0);
-    lv_obj_t* text = label(cmd, &beacon_font_20, palette::kText, r->text);
-    lv_obj_set_size(text, kInner - 16, kCommandH - 16);
-    lv_label_set_long_mode(text, LV_LABEL_LONG_DOT);
-
+    bool allow = r->offers(kAllowOnce), deny = r->offers(kDeny);
     if (r->remaining_s >= 0) {
-      countdown_ = label(panel_, &beacon_font_16, palette::kMuted, "");
-      lv_obj_set_pos(countdown_, 0, 352);
-      bar_ = lv_bar_create(panel_);
-      lv_obj_remove_flag(bar_, LV_OBJ_FLAG_CLICKABLE);
-      lv_obj_set_pos(bar_, 0, 378);
-      lv_obj_set_size(bar_, kInner, 8);
-      lv_bar_set_range(bar_, 0, 1000);
-      lv_obj_set_style_bg_color(bar_, lv_color_hex(0x2A3242), 0);
-      lv_obj_set_style_bg_color(bar_, kind_color(r->kind), LV_PART_INDICATOR);
+      lv_obj_t* row = tui::line(panel_, {{allow || deny ? "Autoriser ?  " : "", tui::kDim}}, LV_SIZE_CONTENT);
+      place(row, kLeft, kCountdownY);
+      countdown_ = label(panel_, &beacon_mono_14, accent, "");
+      place(countdown_, kLeft + int(lv_obj_get_style_width(row, LV_PART_MAIN)), kCountdownY);
+      bar_ = label(panel_, &beacon_mono_14, accent, "");
+      place(bar_, kLeft, kCountdownY + tui::kLine);
       total_s_ = (r->since_s > 0 ? r->since_s : 0) + r->remaining_s;
     }
-
-    bool allow = r->offers(kAllowOnce), deny = r->offers(kDeny);
     // En pause, les boutons sont grisés mais restent actifs : le serveur dit
-    // pourquoi il refuse.
-    lv_color_t green = s.paused ? palette::kInactive : palette::kGreen;
-    lv_color_t red = s.paused ? palette::kInactive : palette::kRed;
-    if (allow) button("Autoriser", green, kAllowX, on_allow, !busy);
-    if (deny) button("Refuser", red, kDenyX, on_deny, !busy);
-    hint_ = row_text(&beacon_font_16, palette::kMuted);
+    // pourquoi il refuse. Pendant l'attente d'un autre geste, ou une fois
+    // décidée, ils sont inactifs.
+    bool active = !busy && !decided;
+    if (allow) button("❯ 1.", " Autoriser", s.paused ? tui::kDim : tui::kAllow, kAllowX, on_allow, active);
+    if (deny) button("  2.", " Refuser", s.paused ? tui::kDim : tui::kRed, kDenyX, on_deny, active);
     if (!allow && !deny) {
-      lv_label_set_text(hint_, r->kind == "question" ? "Réponse dans l'outil." : "Décision dans l'outil.");
+      hint_ = r->kind == "question" ? "Réponse dans l'outil." : "Décision dans l'outil.";
+    } else if (busy) {
+      hint_ = "Décision précédente en cours.";
     } else if (s.paused) {
-      lv_label_set_text(hint_, "En pause : le serveur refusera.");
+      hint_ = "En pause : le serveur refusera.";
     }
-  } else if (v.notice && (v.notice->kind == "done" || v.notice->kind == "failed")) {
-    lv_obj_t* kind = label(panel_, &beacon_font_24, kind_color(v.notice->kind), v.notice->title, kInner - 200);
-    lv_obj_set_pos(kind, 0, 170);
-    lv_obj_t* since = label(panel_, &beacon_font_16, palette::kMuted, v.notice->since_text);
-    lv_obj_align(since, LV_ALIGN_TOP_RIGHT, 0, 176);
-    button("Acquitter", palette::kBlue, kAckX, on_ack, !busy);
-    hint_ = row_text(&beacon_font_16, palette::kMuted);
+  } else if (n && (n->kind == "done" || n->kind == "failed")) {
+    button("", "Acquitter", tui::kNeutral, kAckX, on_ack, !busy);
+    if (busy) hint_ = "Décision précédente en cours.";
   } else {
-    lv_obj_t* none = label(panel_, &beacon_font_20, palette::kMuted, "Rien en attente pour cette session.");
-    lv_obj_set_pos(none, 0, 176);
+    place(tui::line(panel_, {{"Rien en attente pour cette session.", tui::kDim}}, kTextW), kLeft, 300);
   }
-  feedback_ = row_text(&beacon_font_20, palette::kText);
+
+  // Rangée des boutons : raison d'un geste qui n'est pas parti, sinon indice.
+  feedback_ = label(panel_, &beacon_mono_14, tui::kDim, "");
+  place(feedback_, kHintX, kButtonY + 14);
+  lv_obj_set_width(feedback_, kHintW);
+  lv_label_set_long_mode(feedback_, LV_LABEL_LONG_WRAP);
+  lv_obj_set_style_text_align(feedback_, LV_TEXT_ALIGN_CENTER, 0);
+}
+
+// sent : un geste parti ferme le détail (le résultat va dans la barre
+// d'état) ; sinon le détail reste, avec sa raison.
+void DetailView::sent(Link::Gesture g) {
+  if (g != Link::Gesture::Sent || !state_) return;
+  state_->close();
+  hide();
 }
 
 void DetailView::on_dim(lv_event_t* e) {
   auto* self = static_cast<DetailView*>(lv_event_get_user_data(e));
-  if (lv_event_get_target(e) != self->dim_ || !self->state_) return;  // pas un toucher dans le panneau
+  if (lv_event_get_target(e) != self->dim_ || !self->state_) return;  // pas un toucher dans le cadre
   self->state_->close();
   self->hide();
 }
@@ -287,17 +287,17 @@ void DetailView::on_close(lv_event_t* e) {
 
 void DetailView::on_allow(lv_event_t* e) {
   auto* self = static_cast<DetailView*>(lv_event_get_user_data(e));
-  if (self->state_ && self->link_ && tapped(e)) self->state_->decide(*self->link_, kAllowOnce, self->now_, self->subject_);
+  if (self->state_ && self->link_ && tapped(e)) self->sent(self->state_->decide(*self->link_, kAllowOnce, self->now_, self->subject_));
 }
 
 void DetailView::on_deny(lv_event_t* e) {
   auto* self = static_cast<DetailView*>(lv_event_get_user_data(e));
-  if (self->state_ && self->link_ && tapped(e)) self->state_->decide(*self->link_, kDeny, self->now_, self->subject_);
+  if (self->state_ && self->link_ && tapped(e)) self->sent(self->state_->decide(*self->link_, kDeny, self->now_, self->subject_));
 }
 
 void DetailView::on_ack(lv_event_t* e) {
   auto* self = static_cast<DetailView*>(lv_event_get_user_data(e));
-  if (self->state_ && self->link_ && tapped(e)) self->state_->dismiss(*self->link_, self->now_, self->subject_);
+  if (self->state_ && self->link_ && tapped(e)) self->sent(self->state_->dismiss(*self->link_, self->now_, self->subject_));
 }
 
 }  // namespace beacon::crowpanel

@@ -37,12 +37,14 @@ std::string title_of(const Session* x, const std::string& fallback) {
 
 void DetailState::open_session(std::string session_id) {
   close();
+  decided_.clear();  // rouvert : le serveur dira si la demande est déjà décidée
   open_ = true;
   session_id_ = std::move(session_id);
 }
 
 void DetailState::open_notice(std::string notice_id) {
   close();
+  decided_.clear();
   open_ = true;
   notice_id_ = std::move(notice_id);
 }

@@ -81,6 +81,7 @@ class Screen {
   void draw_banners(const Snapshot& s);
   void draw_clock(const Link& link, uint64_t now_ms);
   void draw_status(const Snapshot& s);
+  void refresh_status(uint64_t now_ms);
   void boot_screen(const Hello& h);
   void full_screen(const char* title, const std::string& text);
 
@@ -110,6 +111,9 @@ class Screen {
   lv_obj_t* message_text_ = nullptr;
   lv_obj_t* clock_ = nullptr;        // heure (HH:MM:SS), à droite des onglets
   lv_obj_t* status_ = nullptr;       // barre d'état d'une ligne, en bas
+  lv_obj_t* status_left_ = nullptr;  // sa partie gauche : compteurs ou geste du détail
+  std::string status_counts_;        // « 3 en cours · 1 attend » du dernier instantané dessiné
+  std::string status_shown_;         // ce que montre la partie gauche
   lv_obj_t* heartbeat_ = nullptr;    // témoin de vie qui pulse (lv_layer_top, tout en haut)
   PageAll all_;
   PageTool tool_;

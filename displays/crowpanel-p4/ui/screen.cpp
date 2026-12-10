@@ -237,8 +237,9 @@ void Screen::show(Link& link, uint64_t now_ms) {
   }
   if (linked) {
     detail_view_->show(detail_, link, now_ms);
+    refresh_status(now_ms);
   } else {
-    detail_.close();
+    detail_.reset();  // liaison perdue : le geste en cours et son retour sont oubliés
     detail_view_->hide();
   }
 }
@@ -345,15 +346,37 @@ void Screen::draw_tabs(const Snapshot& s) {
   }
 }
 
-// draw_status : barre d'état, sur toutes les pages : compteurs de sessions à
-// gauche (états du serveur), aide à droite. « * » : la police n'a pas ✻.
+// draw_status : barre d'état, sur toutes les pages : à gauche les compteurs de
+// sessions (états du serveur) ou le geste du détail (refresh_status), à
+// droite l'aide.
 void Screen::draw_status(const Snapshot& s) {
   lv_obj_clean(status_);
-  lv_obj_t* counts = tui::line(status_, {{"* ", palette::kClaude}, {status_text(status_counts(s)), tui::kDim}}, LV_SIZE_CONTENT);
-  lv_obj_align(counts, LV_ALIGN_LEFT_MID, 0, 0);
+  status_left_ = nullptr;
+  status_shown_.clear();
+  status_counts_ = status_text(status_counts(s));
   lv_obj_t* help = label(status_, &beacon_mono_14, tui::kDim, "toucher : détail · glisser : pages");
   lv_obj_align(help, LV_ALIGN_RIGHT_MID, 0, 0);
   lv_obj_remove_flag(status_, LV_OBJ_FLAG_HIDDEN);
+  refresh_status(now_);
+}
+
+// refresh_status : partie gauche de la barre d'état, refaite seulement quand
+// son texte change : le geste envoyé depuis le détail (« └ envoi… · titre »,
+// puis son résultat 3 s, rouge s'il est refusé), sinon « * » et les compteurs
+// (« * » : la police n'a pas ✻).
+void Screen::refresh_status(uint64_t now_ms) {
+  std::string gesture = detail_.status(now_ms);
+  bool error = detail_.tone(now_ms) == DetailState::Tone::Error;
+  std::string key = gesture.empty() ? "* " + status_counts_ : std::string(error ? "!" : " ") + gesture;
+  if (key == status_shown_ || lv_obj_has_flag(status_, LV_OBJ_FLAG_HIDDEN)) return;
+  status_shown_ = key;
+  if (status_left_) lv_obj_delete(status_left_);
+  if (gesture.empty()) {
+    status_left_ = tui::line(status_, {{"* ", palette::kClaude}, {status_counts_, tui::kDim}}, LV_SIZE_CONTENT);
+  } else {
+    status_left_ = tui::line(status_, {{"└ ", tui::kDim}, {gesture, error ? tui::kRed : tui::kText}}, LV_SIZE_CONTENT);
+  }
+  lv_obj_align(status_left_, LV_ALIGN_LEFT_MID, 0, 0);
 }
 
 void Screen::draw_page(const Snapshot& s) {

@@ -234,3 +234,16 @@ TEST(detail_raison_liee_a_sa_demande) {
   CHECK(!b.d.feedback(b.now, "claude-code/autre").empty());
   CHECK_EQ(b.d.feedback(b.now, "claude-code/toolu_02"), std::string(""));
 }
+
+// Rouvrir le détail d'une demande décidée remet ses boutons : si elle est
+// encore là, c'est le serveur qui refusera.
+TEST(detail_rouvert_boutons_remis) {
+  Bench b;
+  b.d.open_session("claude-code/sess-1");
+  b.d.decide(b.link, kAllowOnce, b.now);
+  b.d.close();
+  b.d.on_result(Result{"decision", "claude-code/toolu_01ABCD", true, ""}, b.now);
+  b.d.open_session("claude-code/sess-1");
+  DetailState::View v = b.view();
+  CHECK(v.request && !b.d.decided(*v.request));
+}
