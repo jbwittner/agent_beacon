@@ -475,16 +475,27 @@ func (s *Source) publish(x *session) {
 	if s.sink == nil {
 		return
 	}
-	x.State = x.base
-	for _, p := range s.pending {
-		if p.req.SessionID == x.ID {
-			x.State = core.Waiting
-			break
-		}
-	}
+	x.State = s.state(x)
 	if err := s.sink.Session(x.Session); err != nil {
 		s.logf("claude-code : session %s : %v", x.ID, err)
 	}
+}
+
+// state : l'état publié de x. En attente tant qu'une demande est ouverte ;
+// tour fini (Stop, idle_prompt) alors que Claude se dit encore « busy »
+// dans sessions/<pid>.json : un sous-agent lancé en tâche de fond travaille
+// encore, la session reste en cours jusqu'à ce que Claude repasse « idle »
+// (une simple commande de fond, elle, le laisse « idle »). Verrou pris.
+func (s *Source) state(x *session) core.State {
+	for _, p := range s.pending {
+		if p.req.SessionID == x.ID {
+			return core.Waiting
+		}
+	}
+	if x.base == core.Done && x.pidFile.Status == "busy" {
+		return core.Running
+	}
+	return x.base
 }
 
 // answered retire les demandes de la session que match désigne, répondues

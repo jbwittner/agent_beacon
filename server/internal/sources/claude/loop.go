@@ -118,7 +118,7 @@ func (s *Source) scan(now time.Time) {
 			x.transcriptPath = findTranscript(s.ClaudeDir, f.Cwd, f.SessionID)
 		}
 		x.derive()
-		if !known || x.Session != before {
+		if !known || x.Session != before || s.state(x) != x.State {
 			s.publish(x)
 		}
 	}

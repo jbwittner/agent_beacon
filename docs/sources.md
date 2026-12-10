@@ -53,8 +53,8 @@ sequenceDiagram
 | `SessionStart` | session créée ou reprise, état `done` (attend un message) ; modèle lu s'il est donné |
 | `UserPromptSubmit`, `PreToolUse`, `PostToolUse`, `PostToolUseFailure`, `PermissionDenied` | état `running` |
 | `PermissionRequest` | demande ouverte (voir plus bas), état `waiting` tant qu'elle l'est |
-| `Notification` | `idle_prompt` : état `done` ; les autres sont ignorées |
-| `Stop` | état `done` |
+| `Notification` | `idle_prompt` : état `done` (sauf sous-agent de fond, ci-dessous) ; les autres sont ignorées |
+| `Stop` | état `done`, sauf si Claude se dit encore `busy` dans `sessions/<pid>.json` : un sous-agent lancé en tâche de fond travaille encore (le tour de la session est fini, pas son travail) ; elle reste `running`, sans notification « terminé », jusqu'à ce que le relevé (toutes les 5 s) lise `idle`. Une simple commande de fond laisse Claude `idle` dès la fin du tour (relevé sur 2.1.341). Sans cela la session passait « terminée » puis clignotait au gré des outils du sous-agent |
 | `StopFailure` | état `failed` (erreur d'API : quota, modèle introuvable…) ; un outil en échec (`PostToolUseFailure`) n'est pas un échec de session |
 | `SessionEnd` | session fermée, ses demandes retirées ; pendant 10 min, ni réamorcée par un `sessions/<pid>.json` pas encore retiré, ni recréée par un événement asynchrone arrivé en retard (seul un `SessionStart`, reprise par `claude --resume`, la fait revenir) |
 | autres (`SubagentStop`…) | session créée si inconnue, état inchangé |
@@ -83,7 +83,7 @@ Les réponses des sous-agents (`isSidechain`) et les messages produits par Claud
 
 Claude Code écrit `~/.claude/sessions/<pid>.json` pour chaque processus en marche (identifiant de session, dossier, `kind`, `entrypoint`, `name`, `status`, `startedAt` ; format non documenté) et le retire à sa sortie. Toutes les 5 s, la source relit ce dossier (lecture seule ; les fichiers `.key` voisins ne sont jamais ouverts) :
 
-- **session vivante inconnue** (processus vivant, signal 0) → **amorcée** : ouverte avant le serveur, ou sans hooks installés. Son état vient du `status` du fichier (`busy` → `running`, `waiting` → `waiting`, sinon `done`) ; les hooks le tiennent ensuite. Son transcript est cherché à l'endroit où Claude le range (`projects/<dossier de travail, tout caractère autre que lettre ou chiffre changé en « - »>/<session>.jsonl`, sinon dans tous les projets) ;
+- **session vivante inconnue** (processus vivant, signal 0) → **amorcée** : ouverte avant le serveur, ou sans hooks installés. Son état vient du `status` du fichier (`busy` → `running`, `waiting` → `waiting`, sinon `done`) ; les hooks le tiennent ensuite, et `busy` garde `running` une session dont le tour est fini (sous-agent de fond, voir `Stop`). Son transcript est cherché à l'endroit où Claude le range (`projects/<dossier de travail, tout caractère autre que lettre ou chiffre changé en « - »>/<session>.jsonl`, sinon dans tous les projets) ;
 - **session connue** → son processus lui est rattaché (et son `name`, s'il change dans Desktop) ;
 - **processus mort** sans `SessionEnd` (Claude tué, plantage), ou **passé à une autre session** (`/clear`) → session fermée, ses demandes retirées (le hook qui attendait reçoit une réponse vide) ;
 - fichier retiré mais processus encore vivant (sortie en cours), ou fichier illisible (en cours d'écriture) → rien ne change à ce relevé.

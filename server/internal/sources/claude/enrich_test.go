@@ -227,6 +227,30 @@ func TestSessionEndNotRevived(t *testing.T) {
 	r.waitFor(t, "reprise", func(s core.Snapshot) bool { _, ok := sessionOf(s, "s1"); return ok })
 }
 
+// Sous-agent lancé en tâche de fond : Stop arrive alors que Claude se dit
+// encore « busy » dans sessions/<pid>.json. La session reste en cours, sans
+// notification, jusqu'à ce que Claude repasse « idle ».
+func TestStopWhileBusy(t *testing.T) {
+	d := newClaudeDir(t)
+	p := &procs{alive: map[int]bool{100: true}}
+	d.pidFile(100, map[string]any{"sessionId": "s1", "cwd": "/tmp/p", "status": "busy"})
+	r := setupDir(t, d, p)
+	r.waitFor(t, "s1", func(s core.Snapshot) bool { _, ok := sessionOf(s, "s1"); return ok })
+	ctx := context.Background()
+	r.post(t, ctx, map[string]any{"hook_event_name": "UserPromptSubmit", "session_id": "s1"}, "")
+	r.post(t, ctx, map[string]any{"hook_event_name": "Stop", "session_id": "s1"}, "")
+	time.Sleep(50 * time.Millisecond) // plusieurs relevés de sessions/
+	s := r.core.Snapshot()
+	if x, _ := sessionOf(s, "s1"); x.State != core.Running || len(s.Notifications) != 0 {
+		t.Fatalf("pendant le sous-agent : %s, notifications %+v", x.State, s.Notifications)
+	}
+	d.pidFile(100, map[string]any{"sessionId": "s1", "cwd": "/tmp/p", "status": "idle"})
+	r.waitFor(t, "fin du sous-agent", func(s core.Snapshot) bool {
+		x, _ := sessionOf(s, "s1")
+		return x.State == core.Done && len(s.Notifications) == 1 && s.Notifications[0].Kind == core.NoticeDone
+	})
+}
+
 // Le transcript donné par les hooks est relu à chaque événement, et
 // l'origine qu'il donne passe avant celle de l'environnement du hook.
 func TestTranscriptFromHook(t *testing.T) {
