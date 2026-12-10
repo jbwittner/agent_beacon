@@ -10,7 +10,7 @@ L'écran de bureau d'Agent Beacon : plusieurs sessions à la fois, les demandes 
 | --- | --- |
 | `lv_conf.h` | réglages de LVGL 9.5, communs à la carte et au simulateur (RGB565 comme la dalle) ; ceux du poste (mémoire, SDL, PNG) sous `BEACON_SIM` |
 | `ui/` | la mise en page : `screen.*` (onglets, pages, glissement, retour à l'accueil, plein écran), `page_all.*` (page Tout), `page_tool.*` (page d'un outil), `detail.*` (panneau de détail d'une session, Autoriser / Refuser / Acquitter ; sa logique est dans `displays/common/detail_state.*`), `saver_view.*` (économiseur ; quand l'allumer : `displays/common/saver.*`), `widgets.*` (conteneurs, étiquettes sur une ligne, recherches dans l'instantané) ; LVGL et la liaison de `displays/common` seulement, ni pilote, ni SDL, ni port — le même code sur la carte et dans le simulateur |
-| `ui/fonts/` | polices Montserrat Medium avec les accents (ASCII, Latin-1, ’ – — … • →) et les symboles `LV_SYMBOL_*` de LVGL, générées : une taille par ligne de `tailles` |
+| `ui/fonts/` | polices Montserrat Medium avec les accents (ASCII, Latin-1, Œ œ Ÿ, ‘ ’ “ ” – — … • € →) et les symboles `LV_SYMBOL_*` de LVGL, générées : une taille par ligne de `tailles` |
 | `sim/main.cpp` | le simulateur : fenêtre SDL2 ou captures sans fenêtre |
 
 ```mermaid
