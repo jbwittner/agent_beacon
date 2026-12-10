@@ -258,3 +258,33 @@ TEST(liaison_geste_non_parti) {
   b.broken = false;
   CHECK(b.link.decide("r1", kAllowOnce) == Link::Gesture::Sent);
 }
+
+TEST(liaison_focus_sans_liaison) {
+  Bench b;
+  b.link.tick(b.now);
+  CHECK(b.link.focus("essai/s1") == Link::Gesture::NotLinked);
+  CHECK_EQ(b.count("focus"), size_t(0));
+}
+
+TEST(liaison_focus_renvoye_apres_hello) {
+  Bench b;
+  b.link.tick(b.now);
+  b.receive(kSnapshot);
+  CHECK(b.link.focus("essai/s1") == Link::Gesture::Sent);
+  CHECK_EQ(b.sent.back(), encode_focus("essai/s1") + "\n");
+  // Le serveur se tait : l'écran reprend ses hello, puis le premier
+  // instantané qui suit fait repartir le focus (le serveur l'oublie au hello).
+  b.advance(12000);
+  CHECK(b.count("hello") >= size_t(2));
+  size_t before = b.count("focus");
+  b.receive(kSnapshot);
+  CHECK_EQ(b.count("focus"), before + 1);
+  CHECK_EQ(b.sent.back(), encode_focus("essai/s1") + "\n");
+  // Fermé : plus rien n'est renvoyé.
+  CHECK(b.link.focus("") == Link::Gesture::Sent);
+  CHECK_EQ(b.sent.back(), encode_focus("") + "\n");
+  b.advance(12000);
+  before = b.count("focus");
+  b.receive(kSnapshot);
+  CHECK_EQ(b.count("focus"), before);
+}

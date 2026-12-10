@@ -100,6 +100,15 @@ class Fields {
     }
   }
 
+  // object : le sous-objet key ; absent : nullptr ; pas un objet : ok passe
+  // à faux.
+  const Value* object(const char* key) {
+    const Value* f = v_.find(key);
+    if (!f) return nullptr;
+    if (f->type != Type::Object) { ok_ = false; return nullptr; }
+    return f;
+  }
+
   void counter(const char* key, uint64_t& out) {
     int64_t v = 0;
     const Value* f = v_.find(key);
@@ -242,6 +251,59 @@ void read_notification(const Value& v, Notification& n, bool& ok) {
   f.boolean("new", n.is_new);
 }
 
+void read_focus_action(const Value& v, FocusAction& a, bool& ok) {
+  Fields f(v, ok);
+  f.text("tool", a.tool);
+  f.text("arg", a.arg);
+  f.text("status", a.status);
+  f.text("duration", a.duration);
+  f.integer("since_s", a.since_s);
+}
+
+void read_focus_task(const Value& v, FocusTask& t, bool& ok) {
+  Fields f(v, ok);
+  f.text("text", t.text);
+  f.text("status", t.status);
+}
+
+void read_focus_agent(const Value& v, FocusAgent& a, bool& ok) {
+  Fields f(v, ok);
+  f.text("description", a.description);
+  f.text("kind", a.kind);
+  f.integer("since_s", a.since_s);
+}
+
+void read_focus_file(const Value& v, FocusFile& x, bool& ok) {
+  Fields f(v, ok);
+  f.text("path", x.path);
+  f.text("change", x.change);
+}
+
+void read_focus(const Value& v, Focus& x, bool& ok) {
+  Fields f(v, ok);
+  f.required_text("session_id", x.session_id);
+  f.boolean("available", x.available);
+  f.text("reason", x.reason);
+  f.text("mode", x.mode);
+  f.boolean("mode_alert", x.mode_alert);
+  f.text("prompt", x.prompt);
+  f.text("said", x.said);
+  f.list("actions", x.actions, read_focus_action);
+  if (const Value* t = f.object("tasks")) {
+    Fields ft(*t, ok);
+    ft.boolean("listed", x.tasks_listed);
+    ft.text("progress", x.tasks_progress);
+    ft.list("items", x.tasks, read_focus_task);
+    ft.integer("more", x.tasks_more);
+  }
+  f.list("agents", x.agents, read_focus_agent);
+  if (const Value* files = f.object("files")) {
+    Fields ff(*files, ok);
+    ff.integer("count", x.files_count);
+    ff.list("items", x.files, read_focus_file);
+  }
+}
+
 bool read_snapshot(const Value& v, Snapshot& s) {
   bool ok = true;
   Fields f(v, ok);
@@ -262,6 +324,10 @@ bool read_snapshot(const Value& v, Snapshot& s) {
   f.list("notifications", s.notifications, read_notification);
   f.integer("notifications_more", s.notifications_more);
   f.text("more", s.more);
+  if (const Value* focus = f.object("focus")) {
+    s.has_focus = true;
+    read_focus(*focus, s.focus, ok);
+  }
   return ok;
 }
 
@@ -361,5 +427,15 @@ std::string encode_dismiss(std::string_view notification_id) {
 }
 
 std::string encode_ping() { return "{\"type\":\"ping\"}"; }
+
+std::string encode_focus(std::string_view session_id) {
+  std::string out = "{";
+  field(out, "type");
+  out += "\"focus\"";
+  field(out, "session_id");
+  json::quote(out, session_id);
+  out += '}';
+  return out;
+}
 
 }  // namespace beacon

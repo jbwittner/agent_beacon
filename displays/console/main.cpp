@@ -13,6 +13,7 @@
 //   a N    autoriser la demande N (numéro de la liste, ou son id)
 //   r N    refuser la demande N
 //   x [N]  acquitter la notification N (la première par défaut)
+//   f N    ouvrir le détail de la session N (message focus) ; f seul le ferme
 //   e      réafficher l'instantané en entier
 //   v      montrer ou cacher les lignes envoyées au serveur
 //   q      quitter (Ctrl-C aussi)
@@ -22,7 +23,7 @@
 //   -modele NOM       modèle annoncé (défaut : console)
 //   -max-octets N     taille maximale d'un instantané (défaut : 16384)
 //   -rubriques LISTE  rubriques annoncées, séparées par des virgules
-//                     (défaut : quotas,agents,tools,notifications,requests,sessions)
+//                     (défaut : quotas,quota_history,agents,tools,notifications,requests,sessions,session_focus)
 //   -sans-reponse     pas de boutons Autoriser / Refuser (can_reply faux)
 //   -sans-son         pas de son (sounds faux)
 //   -dossier DOSSIER  dossier des simulateurs (défaut : celui du serveur,
@@ -154,6 +155,18 @@ std::string render(const Link& link, uint64_t now, bool times) {
       o += "\n";
     }
   }
+  if (s.has_focus) {
+    const beacon::Focus& f = s.focus;
+    o += "   focus : " + f.session_id;
+    if (!f.available) {
+      o += " · " + f.reason;
+    } else {
+      o += " · " + f.prompt + " · " + std::to_string(f.actions.size()) + " actions";
+      if (!f.tasks_progress.empty()) o += " · tâches " + f.tasks_progress;
+      if (!f.mode.empty()) o += " · mode " + f.mode;
+    }
+    o += "\n";
+  }
   return o;
 }
 
@@ -181,12 +194,12 @@ std::string pick(const std::vector<T>& list, const std::string& arg) {
 
 void help() {
   std::printf(
-      "commandes : a N (autoriser), r N (refuser), x [N] (acquitter), e (instantané), v (lignes envoyées), q (quitter)\n");
+      "commandes : a N (autoriser), r N (refuser), x [N] (acquitter), f N (détail de la session N), f (fermer le détail), e (instantané), v (lignes envoyées), q (quitter)\n");
 }
 
 struct Options {
   beacon::Hello hello{"sim-console", "console", BEACON_VERSION, true, true,
-                      {"quotas", "quota_history", "agents", "tools", "notifications", "requests", "sessions"}, 16384};
+                      {"quotas", "quota_history", "agents", "tools", "notifications", "requests", "sessions", "session_focus"}, 16384};
   std::string dir = beacon::host::default_sim_dir();
   bool verbose = false;
 };
@@ -309,6 +322,13 @@ int main(int argc, char** argv) {
           std::printf("-> notification %s introuvable\n", arg.empty() ? "(aucune)" : arg.c_str());
         } else {
           std::printf("-> acquittement de %s : %s\n", id.c_str(), gesture_text(link.dismiss(id)));
+        }
+      } else if (w == "f") {
+        std::string id = arg.empty() ? "" : pick(link.snapshot().sessions, arg);
+        if (!arg.empty() && id.empty()) {
+          std::printf("-> session %s introuvable\n", arg.c_str());
+        } else {
+          std::printf("-> détail %s : %s\n", id.empty() ? "fermé" : id.c_str(), gesture_text(link.focus(id)));
         }
       } else if (w == "e") {
         if (link.state() == Link::State::Linked) {

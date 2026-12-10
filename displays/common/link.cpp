@@ -45,6 +45,7 @@ void Link::line(std::string_view text, uint64_t now_ms) {
       return;
     case MessageType::Snapshot:
       last_valid_ = now_ms;
+      if (hello_mode_ && !focus_.empty()) send(encode_focus(focus_));  // le serveur l'a oublié au hello
       hello_mode_ = false;
       if (state_ != State::Linked) {
         state_ = State::Linked;
@@ -137,6 +138,13 @@ Link::Gesture Link::dismiss(std::string_view notification_id) {
   if (state_ != State::Linked) return Gesture::NotLinked;
   if (!snapshot_.notification(notification_id)) return Gesture::Unknown;
   return send(encode_dismiss(notification_id)) ? Gesture::Sent : Gesture::NotSent;
+}
+
+Link::Gesture Link::focus(std::string_view session_id) {
+  if (session_id.empty()) focus_.clear();
+  if (state_ != State::Linked) return Gesture::NotLinked;
+  focus_ = std::string(session_id);
+  return send(encode_focus(session_id)) ? Gesture::Sent : Gesture::NotSent;
 }
 
 std::string Link::take_sound() { return std::exchange(sound_, std::string()); }

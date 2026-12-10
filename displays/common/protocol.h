@@ -111,6 +111,38 @@ struct Notification {
   bool is_new = false;  // champ « new »
 };
 
+// Focus : le détail de la session que l'écran a ouverte (message focus,
+// rubrique session_focus). available faux : rien d'autre que reason.
+struct FocusAction {
+  std::string tool, arg, status, duration;  // status : running, ok, error, unknown
+  int64_t since_s = -1;                     // secondes écoulées d'une action en cours
+};
+struct FocusTask {
+  std::string text, status;  // todo, active, done
+};
+struct FocusAgent {
+  std::string description, kind;
+  int64_t since_s = -1;
+};
+struct FocusFile {
+  std::string path, change;  // change : « +12 −3 », vide si inconnu
+};
+struct Focus {
+  std::string session_id;
+  bool available = false;
+  std::string reason, mode;
+  bool mode_alert = false;
+  std::string prompt, said;
+  std::vector<FocusAction> actions;
+  bool tasks_listed = false;
+  std::string tasks_progress;
+  std::vector<FocusTask> tasks;
+  int64_t tasks_more = 0;
+  std::vector<FocusAgent> agents;
+  int64_t files_count = 0;
+  std::vector<FocusFile> files;
+};
+
 struct Snapshot {
   uint64_t seq = 0;
   std::string server, message, sound, more;
@@ -123,6 +155,8 @@ struct Snapshot {
   std::vector<Request> requests;
   std::vector<Notification> notifications;
   int64_t sessions_more = 0, requests_more = 0, notifications_more = 0;
+  bool has_focus = false;  // champ focus présent
+  Focus focus;
 
   const Request* request(std::string_view id) const;
   const Notification* notification(std::string_view id) const;
@@ -152,5 +186,7 @@ std::string encode_hello(const Hello& h);
 std::string encode_decision(std::string_view request_id, std::string_view answer);
 std::string encode_dismiss(std::string_view notification_id);
 std::string encode_ping();
+// encode_focus : ouvre le détail de session_id, ou le ferme (vide).
+std::string encode_focus(std::string_view session_id);
 
 }  // namespace beacon

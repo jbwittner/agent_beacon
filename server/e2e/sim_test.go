@@ -46,7 +46,10 @@ func TestSimulateur(t *testing.T) {
 	cards, err := json.Marshal(map[string]any{"ports_exclus": excluded})
 	must(t, err)
 	must(t, os.WriteFile(filepath.Join(home, "config", displays.FileName), cards, 0o600))
-	env := append(os.Environ(), "AGENT_BEACON_HOME="+home)
+	// CLAUDE_CONFIG_DIR vide : seules les sessions de la démo, pas celles du
+	// poste (le cas du détail en dépend).
+	must(t, os.MkdirAll(filepath.Join(home, "claude"), 0o700))
+	env := append(os.Environ(), "AGENT_BEACON_HOME="+home, "CLAUDE_CONFIG_DIR="+filepath.Join(home, "claude"))
 	keep := true
 	defer func() {
 		if !t.Failed() && !keep {
@@ -110,6 +113,19 @@ func TestSimulateur(t *testing.T) {
 		time.Sleep(1500 * time.Millisecond)
 		return strings.Contains(out.text(mark), "<- résultat dismiss") && strings.Contains(out.text(mark), " : ok")
 	})
+
+	// Détail d'une session (S35) : « f 1 » ouvre le détail de la première
+	// session listée ; le serveur envoie le champ focus (démo : prompt et
+	// actions), puis « f » le ferme.
+	retry(t, "détail d'une session reçu", 60*time.Second, func() bool {
+		mark := out.mark()
+		say("f 1")
+		time.Sleep(2500 * time.Millisecond)
+		return strings.Contains(out.text(mark), "focus : demo/") && strings.Contains(out.text(mark), " actions")
+	})
+	mark := out.mark()
+	say("f")
+	waitUntil(t, "détail fermé", 5*time.Second, func() bool { return strings.Contains(out.text(mark), "-> détail fermé : envoyé") })
 
 	b, _ := os.ReadFile(serverLog)
 	for _, want := range []string{"sim-e2e", "relié"} {

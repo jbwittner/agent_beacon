@@ -58,7 +58,7 @@ void same_json(const std::string& encoded, const std::string& example_name) {
 // encore (à ajouter ici et dans protocol.cpp).
 const std::set<std::string> kSnapshotKeys = {"type", "seq", "server", "paused", "message", "clock_s", "sound", "quotas", "agents",
                                              "tools", "sessions", "sessions_more", "requests", "requests_more", "notifications",
-                                             "notifications_more", "more"};
+                                             "notifications_more", "more", "focus"};
 const std::set<std::string> kQuotaKeys = {"provider", "name", "title", "detail", "windows", "refresh", "age_s",
                                           "next_in_s", "stale", "test"};
 const std::set<std::string> kWindowKeys = {"name", "caption", "level", "percent", "arc", "value", "reset",
@@ -72,6 +72,14 @@ const std::set<std::string> kRequestKeys = {"id", "session_id", "kind", "title",
                                             "description", "answers", "since_text", "since_s", "remaining_s"};
 const std::set<std::string> kNotificationKeys = {"id", "seq", "kind", "title", "session", "project", "label", "tool",
                                                  "provider", "request_id", "since_text", "since_s", "new", "session_id"};
+const std::set<std::string> kFocusKeys = {"session_id", "available", "reason", "mode", "mode_alert", "prompt", "said",
+                                          "actions", "tasks", "agents", "files"};
+const std::set<std::string> kFocusActionKeys = {"tool", "arg", "status", "duration", "since_s"};
+const std::set<std::string> kFocusTasksKeys = {"listed", "progress", "items", "more"};
+const std::set<std::string> kFocusTaskKeys = {"text", "status"};
+const std::set<std::string> kFocusAgentKeys = {"description", "kind", "since_s"};
+const std::set<std::string> kFocusFilesKeys = {"count", "items"};
+const std::set<std::string> kFocusFileKeys = {"path", "change"};
 
 void known_keys(const json::Value& v, const std::set<std::string>& keys, const std::string& where) {
   for (const auto& [key, value] : v.members) {
@@ -92,6 +100,15 @@ void all_known(const std::string& name) {
   for (const auto& s : v.find("sessions")->items) known_keys(s, kSessionKeys, name + " sessions");
   for (const auto& r : v.find("requests")->items) known_keys(r, kRequestKeys, name + " requests");
   for (const auto& n : v.find("notifications")->items) known_keys(n, kNotificationKeys, name + " notifications");
+  if (const json::Value* f = v.find("focus")) {
+    known_keys(*f, kFocusKeys, name + " focus");
+    for (const auto& a : f->find("actions")->items) known_keys(a, kFocusActionKeys, name + " focus.actions");
+    known_keys(*f->find("tasks"), kFocusTasksKeys, name + " focus.tasks");
+    for (const auto& t : f->find("tasks")->find("items")->items) known_keys(t, kFocusTaskKeys, name + " focus.tasks.items");
+    for (const auto& a : f->find("agents")->items) known_keys(a, kFocusAgentKeys, name + " focus.agents");
+    known_keys(*f->find("files"), kFocusFilesKeys, name + " focus.files");
+    for (const auto& x : f->find("files")->find("items")->items) known_keys(x, kFocusFileKeys, name + " focus.files.items");
+  }
 }
 
 Snapshot snapshot_of(const std::string& name) {
@@ -103,7 +120,7 @@ Snapshot snapshot_of(const std::string& name) {
 }  // namespace
 
 TEST(protocole_exemples_tous_les_champs_lus) {
-  for (const char* name : {"snapshot-crowpanel-p4.json", "snapshot-round-s3.json", "snapshot-empty.json"}) {
+  for (const char* name : {"snapshot-crowpanel-p4.json", "snapshot-round-s3.json", "snapshot-empty.json", "snapshot-focus.json"}) {
     all_known(name);
   }
 }
@@ -309,4 +326,33 @@ TEST(protocole_courbes_contexte_heure) {
   // Une courbe qui n'est pas une liste d'entiers : instantané invalide.
   CHECK(decode(R"({"type":"snapshot","seq":1,"quotas":[{"provider":"c","windows":[{"history":[1,"x"]}]}]})").type ==
         MessageType::Invalid);
+}
+
+TEST(protocole_focus) {
+  Snapshot s = snapshot_of("snapshot-focus.json");
+  CHECK(s.has_focus);
+  const Focus& f = s.focus;
+  CHECK_EQ(f.session_id, std::string("opencode/ses_2"));
+  CHECK(f.available);
+  CHECK_EQ(f.prompt, std::string("répare le menu burger sur mobile"));
+  CHECK_EQ(f.said, std::string("Le menu s'ouvre de nouveau."));
+  CHECK_EQ(f.actions.size(), size_t(3));
+  CHECK_EQ(f.actions[0].duration, std::string("2,1 s"));
+  CHECK_EQ(f.actions[0].since_s, int64_t(-1));
+  CHECK_EQ(f.actions[2].status, std::string("running"));
+  CHECK_EQ(f.actions[2].since_s, int64_t(80));
+  CHECK(f.tasks_listed);
+  CHECK_EQ(f.tasks_progress, std::string("3/7"));
+  CHECK_EQ(f.tasks.size(), size_t(7));
+  CHECK_EQ(f.tasks[3].status, std::string("active"));
+  CHECK_EQ(f.agents.size(), size_t(1));
+  CHECK_EQ(f.agents[0].since_s, int64_t(40));
+  CHECK_EQ(f.files_count, int64_t(2));
+  CHECK_EQ(f.files[0].change, std::string("+12 −3"));
+  CHECK(!snapshot_of("snapshot-crowpanel-p4.json").has_focus);
+}
+
+TEST(protocole_encode_focus) {
+  same_json(encode_focus("opencode/ses_2"), "focus.json");
+  same_json(encode_focus(""), "focus-close.json");
 }

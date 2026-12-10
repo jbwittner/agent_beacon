@@ -85,6 +85,11 @@ class Link {
 
   Gesture decide(std::string_view request_id, std::string_view answer);
   Gesture dismiss(std::string_view notification_id);
+  // focus : ouvre le détail d'une session (id de l'instantané), ou le ferme
+  // (vide). Sans liaison : NotLinked (fermer oublie quand même le focus).
+  // Gardé et renvoyé au premier instantané qui suit chaque reprise des hello
+  // (le serveur oublie le focus à chaque hello).
+  Gesture focus(std::string_view session_id);
 
   // take_sound : la sorte à faire sonner (une fois), vide sinon.
   std::string take_sound();
@@ -122,6 +127,7 @@ class Link {
   Result result_;
   bool has_result_ = false;
   uint32_t revision_ = 0;
+  std::string focus_;  // session ouverte ; vide : aucune
 };
 
 }  // namespace beacon
