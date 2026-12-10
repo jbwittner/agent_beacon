@@ -446,6 +446,44 @@ func TestSubagentEvents(t *testing.T) {
 	r.waitFor(t, "session relue", func(s core.Snapshot) bool { x, ok := sessionOf(s, "ses_late"); return ok && x.State == core.Running })
 }
 
+// Un sous-agent lancé en tâche de fond : la racine finit son tour pendant
+// qu'il travaille (opencode 2.4). Elle reste « en cours » jusqu'à la fin du
+// sous-agent, sans notification de fin entre-temps.
+func TestSubagentBackground(t *testing.T) {
+	f := newFake(t)
+	f.session("ses_root", "", "Racine", "/p/x", t0)
+	r := start(t, f, f.serviceFile(t))
+	r.waitFor(t, "racine", func(s core.Snapshot) bool { return healthy(s) && len(s.Sessions) == 1 })
+	at := func(s int) time.Time { return t0.Add(time.Duration(s) * time.Second) }
+	f.send("session.execution.started", at(1), map[string]any{"sessionID": "ses_root"}, "")
+	f.send("session.created", at(2), map[string]any{"sessionID": "ses_sub", "parentID": "ses_root", "location": map[string]any{"directory": "/p/x"}, "title": "rebase"}, "/p/x")
+	f.send("session.execution.started", at(2), map[string]any{"sessionID": "ses_sub"}, "")
+	f.send("session.execution.succeeded", at(3), map[string]any{"sessionID": "ses_root"}, "")
+	f.send("session.renamed", at(4), map[string]any{"sessionID": "ses_root", "title": "Racine en attente"}, "")
+	s := r.waitFor(t, "racine relue", func(s core.Snapshot) bool { x, _ := sessionOf(s, "ses_root"); return x.Title == "Racine en attente" })
+	if x, _ := sessionOf(s, "ses_root"); x.State != core.Running || len(s.Notifications) != 0 {
+		t.Errorf("racine pendant le sous-agent : %s, notifications %+v", x.State, s.Notifications)
+	}
+	f.send("session.execution.succeeded", at(5), map[string]any{"sessionID": "ses_sub"}, "")
+	r.waitFor(t, "fin du sous-agent", func(s core.Snapshot) bool {
+		x, _ := sessionOf(s, "ses_root")
+		return x.State == core.Done && len(s.Notifications) == 1 && s.Notifications[0].Kind == core.NoticeDone
+	})
+}
+
+// À la connexion : racine au repos, sous-agent actif → racine en cours.
+func TestSubagentBackgroundInitial(t *testing.T) {
+	f := newFake(t)
+	f.session("ses_root", "", "Racine", "/p/x", t0)
+	f.session("ses_sub", "ses_root", "rebase", "/p/x", t0)
+	f.active = []string{"ses_sub"}
+	r := start(t, f, f.serviceFile(t))
+	s := r.waitFor(t, "racine", func(s core.Snapshot) bool { return healthy(s) && len(s.Sessions) == 1 })
+	if x, _ := sessionOf(s, "ses_root"); x.State != core.Running {
+		t.Errorf("racine : %s", x.State)
+	}
+}
+
 // Décisions : once ou reject (+ message) vers la bonne route, avec le
 // dossier ; jamais always.
 func TestDecide(t *testing.T) {

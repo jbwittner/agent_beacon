@@ -238,7 +238,7 @@ sequenceDiagram
 | opencode | Session du cœur |
 | --- | --- |
 | permission ou question en attente (de la session ou d'un de ses sous-agents) | `waiting` |
-| exécution en cours | `running` |
+| exécution en cours (de la session ou d'un de ses sous-agents) | `running` |
 | dernière exécution `failed` | `failed` |
 | sinon (`succeeded`, `interrupted`, jamais lancée) | `done` ; `interrupted` : marquée `interrupted`, sans notification « terminé » |
 | `model.id`, `model.providerID` | modèle ; abonnement : `github-copilot` → `copilot`, `anthropic` → `claude`, tout autre gardé sous son nom (`openai`, `google`… : montré « via OpenAI », « via Gemini », compté dans ses propres pastilles) |
@@ -247,7 +247,7 @@ sequenceDiagram
 | `time.created` | début |
 | `time.updated` (et chaque événement reçu), le plus récent de la racine et de ses sous-agents | dernière activité |
 
-- **Sous-agents** (`parentID`) : jamais publiés comme sessions ; leurs demandes vont à la session racine, qui reste « travaille » pendant leur tâche.
+- **Sous-agents** (`parentID`) : jamais publiés comme sessions ; leurs demandes vont à la session racine, qui reste « travaille » tant que l'un d'eux travaille — même quand la racine a fini son tour : opencode 2.4 peut lancer un sous-agent en tâche de fond, la racine attend alors sa fin sans exécution en cours (sans cela elle passait « terminée », notification comprise, et disparaissait des écrans).
 - **Fin du suivi** : une session opencode ne se ferme jamais. La source la suit tant qu'elle travaille, a une demande ouverte, ou a bougé depuis moins de 12 h (la durée de vie d'une notification de fin) ; archivée ou supprimée, elle est fermée tout de suite. Une session plus ancienne qui se remet à travailler est relue à son premier événement.
 
 ### Demandes
@@ -262,7 +262,7 @@ Décision : `POST /api/session/{session}/permission/{demande}/reply?location[dir
 
 ### Tests
 
-- Unitaires, contre un faux service (`httptest`) fidèle à l'API 2.4 : état initial (sous-agent rattaché, session trop ancienne ignorée, contexte, branche, filtre du flux), chaque événement, décisions (route, dossier, corps, jamais `always`, 404), reconnexion vers un service redémarré (nouveau port, nouveau mot de passe), perte de liaison, filtre refusé, `service.json` invalide, mot de passe jamais dans le journal.
+- Unitaires, contre un faux service (`httptest`) fidèle à l'API 2.4 : état initial (sous-agent rattaché, racine au repos dont un sous-agent tourne en tâche de fond, session trop ancienne ignorée, contexte, branche, filtre du flux), chaque événement (dont la racine qui finit son tour pendant que son sous-agent travaille : en cours, sans notification, jusqu'à la fin du sous-agent), décisions (route, dossier, corps, jamais `always`, 404), reconnexion vers un service redémarré (nouveau port, nouveau mot de passe), perte de liaison, filtre refusé, `service.json` invalide, mot de passe jamais dans le journal.
 - **Bout en bout** : `./dev.sh e2e opencode` contre le vrai service opencode du poste, à lancer avant (opencode Desktop ou la TUI ; en échec sinon, `BEACON_E2E_OPENCODE=required`) ; à part des tests de Claude et pas en CI pour l'instant : un serveur de test à part suit le service ; une session d'essai, créée par l'API comme le fait un client, avec une règle « demander » sur le shell et le modèle `github-copilot/claude-haiku-5.5` (`BEACON_E2E_OPENCODE_MODEL` pour un autre), demande `touch` : refusée avec un message (fichier absent, motif recopié par l'agent), puis autorisée une fois (fichier créé) ; aucune règle « toujours » ajoutée ; sessions d'essai archivées à la fin. Quelques secondes, quelques tokens.
 - Reste à l'œil, à la main : que le dialogue de permission d'**opencode Desktop** et de la TUI se ferme bien quand la réponse vient du serveur (le service est le même, le chemin de la décision aussi).
 

@@ -720,10 +720,16 @@ func provider(id string) string {
 func (s *Source) derive(id string) core.Session {
 	x := s.sessions[id]
 	state := core.Done
-	// Un sous-agent travaille pour sa racine, qui attend la fin de sa tâche :
-	// seul l'état de la racine compte, ses demandes et celles des
-	// sous-agents la font attendre.
-	waiting, running := false, x.running
+	// Un sous-agent travaille pour sa racine : la racine est en cours tant
+	// qu'elle ou l'un de ses sous-agents travaille — lancé en tâche de fond,
+	// le sous-agent continue après la fin du tour de la racine (opencode
+	// 2.4). Ses demandes et celles des sous-agents la font attendre.
+	waiting, running := false, false
+	for cid, c := range s.sessions {
+		if c.running && s.root(cid) == id {
+			running = true
+		}
+	}
 	for _, r := range s.requests {
 		if s.root(r.session) == id {
 			waiting = true
