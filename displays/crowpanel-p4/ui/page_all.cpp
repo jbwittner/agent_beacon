@@ -11,8 +11,6 @@
 
 namespace beacon::crowpanel {
 
-using tui::chars;
-
 namespace {
 
 // Géométrie, dans la zone des pages (996 × 500, sans marge) : chaque cadre
@@ -25,15 +23,10 @@ constexpr int kGap = 14;                    // entre les cadres
 constexpr int kAgentsWidth = 590;           // 3/5 de la largeur
 constexpr int kFrameChrome = 12 + 10 + 2;   // marges haute et basse, bordures
 constexpr int kFrameSides = 14 * 2 + 2;
-constexpr int kMascotColumn = 76;           // mascotte Claude (60 px, « ! » compris) et une marge
-constexpr int kProviderGap = 8;             // entre deux fournisseurs du cadre des quotas
+constexpr int kOwlPixel = 2;                // hibou de 26 × 28 (boîte 32 × 34, « z » compris)
+constexpr int kOwlColumn = 44;              // le hibou et une marge
 constexpr int kItemHeight = 2 * tui::kLine + 6;  // deux lignes : zone tactile de 48 px
 constexpr int kItemGap = 4;
-constexpr size_t kNameColumn = 8;           // nom du fournisseur
-
-std::string pad(const std::string& s, size_t width) { return s + std::string(width > chars(s) ? width - chars(s) : 0, ' '); }
-
-std::string pad_left(const std::string& s, size_t width) { return std::string(width > chars(s) ? width - chars(s) : 0, ' ') + s; }
 
 // item : un élément de deux lignes d'une liste (agent, notification), en y.
 lv_obj_t* item(lv_obj_t* parent, int y, int width, bool waiting) {
@@ -65,70 +58,42 @@ void below(lv_obj_t* frame, int y, int width, const std::string& text) {
   lv_obj_set_y(tui::line(frame, {{text, tui::kDim}}, width), y);
 }
 
-// quotas : cadre des quotas, une rangée par fournisseur (mascotte puis une
-// ligne par fenêtre) ; renvoie sa hauteur.
-int quotas(lv_obj_t* parent, const Snapshot& s, std::vector<std::unique_ptr<Mascot>>& mascots) {
+// quotas : cadre des quotas, sur une ligne à droite du hibou d'Agent Beacon
+// (D83) : chaque fournisseur, puis la légende et le pourcentage de chaque
+// fenêtre dans la couleur de son niveau ; « ! » si la dernière mesure est
+// gardée, le titre du serveur pour un quota illisible. Barres, remises à zéro
+// et crédits sont sur la page de l'outil. Trop long : coupé par « … ».
+// Renvoie la hauteur du cadre.
+int quotas(lv_obj_t* parent, const Snapshot& s, std::unique_ptr<Owl>& owl) {
   lv_obj_t* f = tui::frame(parent, "quotas", 0, kLegendRoom);
-  size_t caption = 0;
-  for (const auto& q : s.quotas) {
-    for (const auto& w : q.windows) caption = std::max(caption, chars(w.caption));
+  {
+    PERF_SPAN("hibou");
+    owl = std::make_unique<Owl>(f, OwlMood::Awake, kOwlPixel);
   }
-  int y = 0;
-  if (s.quotas.empty()) {
-    tui::line(f, {{"Aucun quota mesuré.", tui::kDim}}, LV_SIZE_CONTENT);
-    y = tui::kLine;
-  }
+  std::vector<tui::Run> runs;
   for (const auto& q : s.quotas) {
-    if (y > 0) y += kProviderGap;
-    // Les lignes du fournisseur, à droite de la colonne de la mascotte.
-    lv_color_t who = palette::provider_color(q.provider);
-    std::string name = pad(q.name, kNameColumn);
-    std::string tail = q.test ? "   données de test" : "";
-    std::vector<std::vector<tui::Run>> rows;
+    runs.push_back({std::string(runs.empty() ? "" : "    ") + q.name, palette::provider_color(q.provider), true});
     if (!q.title.empty() || q.windows.empty()) {
-      // Quota illisible (titre du serveur) ou sans fenêtre : une ligne.
-      rows.push_back({{name, who, true}, {q.title, tui::kDim}, {tail, tui::kDim}});
-    } else {
-      for (const auto& w : q.windows) {
-        bool first = rows.empty();
-        lv_color_t c = tui::level_color(w.level);
-        bool loud = w.level == "warning" || w.level == "critical";
-        std::string after = w.count.empty() ? w.reset : w.count;
-        std::vector<tui::Run> runs{{first ? name : std::string(kNameColumn, ' '), who, true},
-                                   {pad(w.caption, caption) + " ", tui::kDim},
-                                   {text_bar(w.percent), c},
-                                   {pad_left(w.value, 7), c, loud},
-                                   {"   " + after, tui::kDim}};
-        // Dernière mesure gardée (jeton expiré…) : « ! » ; le texte sur la
-        // page de l'outil.
-        if (first && !q.detail.empty()) runs.push_back({"  !", tui::kAmber, true});
-        if (first && !tail.empty()) runs.push_back({tail, tui::kDim});
-        rows.push_back(std::move(runs));
-      }
+      runs.push_back({" " + q.title, tui::kDim});
+      continue;
     }
-    MascotKind kind = mascot_kind(q.provider);
-    lv_obj_t* m_obj;
-    {
-      PERF_SPAN("mascotte");
-      auto m = std::make_unique<Mascot>(f, kind, kind == MascotKind::Copilot ? 2 : 3, 6);
-      m->set_mood(mood_for(s, q.provider));
-      m_obj = m->obj();
-      mascots.push_back(std::move(m));
+    for (const auto& w : q.windows) {
+      bool loud = w.level == "warning" || w.level == "critical";
+      runs.push_back({"  " + w.caption + " ", tui::kDim});
+      runs.push_back({w.value, tui::level_color(w.level), loud});
     }
-    // Hauteur de la rangée : la mascotte (taille fixée par Mascot) ou les
-    // lignes, la plus haute ; l'autre centrée.
-    int mh = int(lv_obj_get_style_height(m_obj, LV_PART_MAIN));
-    int lh = int(rows.size()) * tui::kLine;
-    int h = std::max(mh, lh);
-    lv_obj_set_pos(m_obj, 0, y + (h - mh) / 2);
-    int ly = y + (h - lh) / 2;
-    for (const auto& runs : rows) {
-      lv_obj_set_pos(tui::line(f, runs, LV_SIZE_CONTENT), kMascotColumn, ly);
-      ly += tui::kLine;
-    }
-    y += h;
+    if (!q.detail.empty()) runs.push_back({" !", tui::kAmber, true});
   }
-  int height = kFrameChrome + y;
+  if (runs.empty()) runs.push_back({"Aucun quota mesuré.", tui::kDim});
+  runs.back().fill = true;  // la place qui reste, coupée par « … »
+
+  // Hauteur : celle du hibou ; la ligne centrée sur son corps (sous la bande
+  // du « z », trois pixels du dessin).
+  int oh = int(lv_obj_get_style_height(owl->obj(), LV_PART_MAIN));
+  int body_mid = (3 + kOwlRows / 2) * kOwlPixel;
+  lv_obj_set_pos(owl->obj(), 0, 0);
+  lv_obj_set_pos(tui::line(f, runs, kWidth - kFrameSides - kOwlColumn), kOwlColumn, body_mid - tui::kLine / 2);
+  int height = kFrameChrome + oh;
   lv_obj_set_size(f, kWidth, height);
   return height;
 }
@@ -181,7 +146,7 @@ void PageAll::build(lv_obj_t* parent, const Snapshot& s, const Opener& open) {
   int quotas_height;
   {
     PERF_SPAN("quotas");
-    quotas_height = quotas(parent, s, mascots_);
+    quotas_height = quotas(parent, s, owl_);
   }
   PERF_SPAN("agents et notifications");
   int top = kLegendRoom + quotas_height + kGap + kLegendRoom;
