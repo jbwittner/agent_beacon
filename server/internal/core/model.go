@@ -61,6 +61,10 @@ type Session struct {
 	// 0 : inconnu. Le pourcentage, qui dépend de la fenêtre du modèle, est
 	// une conclusion calculée plus loin.
 	ContextTokens int `json:"context_tokens"`
+	// ContextLimit : taille de la fenêtre de contexte du modèle quand l'outil
+	// la donne (opencode) ; 0 : inconnue (la table context.windows de la
+	// config sert alors).
+	ContextLimit int `json:"context_limit"`
 
 	// Started : début de la session, donné par la source ; zéro : le cœur
 	// prend le moment où il la voit pour la première fois. Updated : dernier

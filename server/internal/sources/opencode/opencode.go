@@ -66,7 +66,8 @@ type Source struct {
 	cl        *client // service de la connexion en cours ; nil : aucun
 	sessions  map[string]*session
 	requests  map[string]*request
-	branches  map[string]string // dossier → branche courante
+	branches  map[string]string         // dossier → branche courante
+	limits    map[string]map[string]int // dossier → « fournisseur/modèle » → tokens de contexte
 	published map[string]core.Session
 	asked     map[string]string // demande publiée → session racine
 	lostAt    time.Time         // liaison perdue depuis ; zéro : branchée ou jamais branchée
@@ -183,6 +184,7 @@ func (s *Source) reset() {
 	s.sessions = map[string]*session{}
 	s.requests = map[string]*request{}
 	s.branches = map[string]string{}
+	s.limits = map[string]map[string]int{}
 	s.published = map[string]core.Session{}
 	s.asked = map[string]string{}
 }
@@ -385,6 +387,7 @@ func (s *Source) load(ctx context.Context, cl *client) error {
 	// Contexte et branche des sessions suivies : hors verrou, puis appliqués.
 	contexts := map[string]int{}
 	branches := map[string]string{}
+	limits := map[string]map[string]int{}
 	for _, id := range followed {
 		x := sessions[id]
 		var msgs struct {
@@ -395,6 +398,9 @@ func (s *Source) load(ctx context.Context, cl *client) error {
 		q := url.Values{"limit": {"1"}, "order": {"desc"}, "type": {"assistant"}}
 		if err := cl.get(ctx, "/api/session/"+url.PathEscape(id)+"/message", q, &msgs); err == nil && len(msgs.Data) > 0 && msgs.Data[0].Tokens != nil {
 			contexts[id] = msgs.Data[0].Tokens.context()
+		}
+		if _, ok := limits[x.dir]; !ok && x.dir != "" {
+			limits[x.dir] = fetchLimits(ctx, cl, x.dir)
 		}
 		if _, ok := branches[x.dir]; !ok && x.dir != "" {
 			var vcs struct {
@@ -419,6 +425,7 @@ func (s *Source) load(ctx context.Context, cl *client) error {
 		}
 	}
 	s.branches = branches
+	s.limits = limits
 	s.sync()
 	return nil
 }
@@ -610,6 +617,12 @@ func (s *Source) apply(ctx context.Context, cl *client, ev envelope) {
 			s.branches[ev.Location.Directory] = d.Branch
 		}
 	}
+	// Taille de contexte des modèles d'un dossier encore jamais lu.
+	if x := s.sessions[d.SessionID]; x != nil {
+		if _, ok := s.limits[x.dir]; !ok && x.dir != "" {
+			s.limits[x.dir] = fetchLimits(ctx, cl, x.dir)
+		}
+	}
 }
 
 // fetchLocked : relit une session inconnue (et ses ancêtres). Verrou pris :
@@ -739,7 +752,7 @@ func (s *Source) derive(id string) core.Session {
 		ID: id, Tool: Name, Provider: provider(x.model.ProviderID),
 		Project: project, Title: x.title, Model: x.model.ID, Branch: s.branches[x.dir],
 		State: state, Interrupted: state == core.Done && x.outcome == "interrupted",
-		ContextTokens: x.context, Started: x.created, Activity: activity,
+		ContextTokens: x.context, ContextLimit: s.limits[x.dir][x.model.ProviderID+"/"+x.model.ID], Started: x.created, Activity: activity,
 	}
 }
 
@@ -859,4 +872,35 @@ func (s *Source) lost(now time.Time) {
 		s.sessions = map[string]*session{}
 	}
 	s.sync()
+}
+
+// fetchLimits : tailles de contexte des modèles qu'opencode connaît pour
+// le dossier dir (`GET /api/model`), par « fournisseur/modèle » ; en échec,
+// table vide (pas de pourcentage, rien d'autre ne change).
+func fetchLimits(ctx context.Context, cl *client, dir string) map[string]int {
+	var models struct {
+		Data []struct {
+			ID         string `json:"id"`
+			ModelID    string `json:"modelID"`
+			ProviderID string `json:"providerID"`
+			Limit      struct {
+				Context int `json:"context"`
+			} `json:"limit"`
+		} `json:"data"`
+	}
+	out := map[string]int{}
+	if err := cl.get(ctx, "/api/model", location(dir), &models); err != nil {
+		return out
+	}
+	for _, m := range models.Data {
+		if m.Limit.Context <= 0 {
+			continue
+		}
+		for _, id := range []string{m.ID, m.ModelID} {
+			if id != "" {
+				out[m.ProviderID+"/"+id] = m.Limit.Context
+			}
+		}
+	}
+	return out
 }

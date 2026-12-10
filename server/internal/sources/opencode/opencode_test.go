@@ -35,6 +35,7 @@ type fake struct {
 	perms      map[string][]map[string]any
 	forms      map[string][]map[string]any
 	tokens     map[string]map[string]any // dernier message assistant
+	models     []map[string]any          // GET /api/model ; nil : 404
 	branch     string
 	replies    []reply
 	replyCode  int
@@ -113,6 +114,15 @@ func (f *fake) serve(w http.ResponseWriter, r *http.Request) {
 		}
 		f.mu.Unlock()
 		f.write(w, map[string]any{"data": out})
+	case p == "/api/model":
+		f.mu.Lock()
+		m := f.models
+		f.mu.Unlock()
+		if m == nil {
+			http.NotFound(w, r)
+			return
+		}
+		f.write(w, map[string]any{"location": map[string]string{"directory": r.URL.Query().Get("location[directory]")}, "data": m})
 	case p == "/api/vcs":
 		f.mu.Lock()
 		b := f.branch
@@ -293,13 +303,17 @@ func TestInitialState(t *testing.T) {
 	f.active = []string{"ses_root", "ses_child"}
 	f.perms["ses_child"] = []map[string]any{{"id": "per_1", "sessionID": "ses_child", "action": "shell", "resources": []string{"npm test"}, "save": []string{"npm *"}}}
 	f.tokens["ses_root"] = map[string]any{"input": 4, "output": 9, "reasoning": 0, "cache": map[string]any{"read": 5477, "write": 6173}}
+	f.models = []map[string]any{
+		{"id": "claude-haiku-5.5", "modelID": "claude-haiku-5.5", "providerID": "anthropic", "limit": map[string]any{"context": 999}},
+		{"id": "claude-haiku-5.5", "modelID": "claude-haiku-5.5", "providerID": "github-copilot", "limit": map[string]any{"context": 200000, "output": 64000}},
+	}
 	f.branch = "fix/menu"
 	r := start(t, f, f.serviceFile(t))
 
 	s := r.waitFor(t, "état initial", func(s core.Snapshot) bool { return healthy(s) && len(s.Sessions) == 2 && len(s.Requests) == 1 })
 	root, _ := sessionOf(s, "ses_root")
 	want := core.Session{ID: "opencode/ses_root", Source: Name, Tool: Name, Provider: "copilot", Project: "site-web", Title: "Refonte du menu",
-		Model: "claude-haiku-5.5", Branch: "fix/menu", State: core.Waiting, ContextTokens: 11654, Started: t0.Add(-61 * time.Minute), Activity: t0} // activité : celle du sous-agent
+		Model: "claude-haiku-5.5", Branch: "fix/menu", State: core.Waiting, ContextTokens: 11654, ContextLimit: 200000, Started: t0.Add(-61 * time.Minute), Activity: t0} // activité : celle du sous-agent
 	root.Updated = time.Time{}
 	root.Started, root.Activity = root.Started.UTC(), root.Activity.UTC()
 	if root != want {
@@ -344,6 +358,7 @@ func TestInitialState(t *testing.T) {
 // interruption, échec, renommage, branche, archivage.
 func TestEvents(t *testing.T) {
 	f := newFake(t)
+	f.models = []map[string]any{{"id": "gpt-6", "providerID": "openai", "limit": map[string]any{"context": 400000}}}
 	r := start(t, f, f.serviceFile(t))
 	r.waitFor(t, "branchée", healthy)
 	dir := "/projets/api"
@@ -352,7 +367,7 @@ func TestEvents(t *testing.T) {
 	f.send("session.created", at(1), map[string]any{"sessionID": "ses_a", "slug": "x", "version": "2.4.6", "projectID": "p", "location": map[string]any{"directory": dir}, "title": "Corriger l'API", "model": map[string]any{"id": "gpt-6", "providerID": "openai"}}, dir)
 	f.send("session.execution.started", at(2), map[string]any{"sessionID": "ses_a"}, "")
 	s := r.waitFor(t, "travaille", func(s core.Snapshot) bool { x, ok := sessionOf(s, "ses_a"); return ok && x.State == core.Running })
-	if x, _ := sessionOf(s, "ses_a"); x.Provider != "openai" || x.Project != "api" || x.Model != "gpt-6" {
+	if x, _ := sessionOf(s, "ses_a"); x.Provider != "openai" || x.Project != "api" || x.Model != "gpt-6" || x.ContextLimit != 400000 {
 		t.Errorf("session : %+v", x)
 	}
 

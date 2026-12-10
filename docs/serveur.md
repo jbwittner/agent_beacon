@@ -203,7 +203,7 @@ Le cœur (`internal/core`) tient les sessions d'agents et les demandes qui atten
 
 | Notion | Contenu |
 | --- | --- |
-| Session | identifiant, source, outil (pour le logo), origine (« Terminal », « Desktop »…), fournisseur du modèle, autonome (personne devant : `claude -p`, SDK), interrompue (dernier tour arrêté sans finir), projet, titre, modèle, branche, état (`running`, `waiting`, `done`, `failed`), tokens de contexte, début, dernière activité dans l'outil (donnée par la source, zéro si inconnue), dernier changement vu par le cœur. Une session fermée disparaît. |
+| Session | identifiant, source, outil (pour le logo), origine (« Terminal », « Desktop »…), fournisseur du modèle, autonome (personne devant : `claude -p`, SDK), interrompue (dernier tour arrêté sans finir), projet, titre, modèle, branche, état (`running`, `waiting`, `done`, `failed`), tokens de contexte, taille de la fenêtre de contexte quand l'outil la donne (opencode ; sinon la table `context.windows` de la config), début, dernière activité dans l'outil (donnée par la source, zéro si inconnue), dernier changement vu par le cœur. Une session fermée disparaît. |
 | Demande | identifiant, session, sorte (`permission` ou `question`), texte principal (commande exacte ou question), description, réponses possibles, apparition, échéance, décision en cours. |
 | Décision | demande visée, réponse (`allow_once` ou `deny`, rien d'autre), message joint à un refus (1 000 caractères au plus), qui décide. |
 | Source | nom, capacités (`reply_permission` : sait exécuter une décision), santé (`starting`, `ok`, `error` avec sa raison, `stopped`). |
