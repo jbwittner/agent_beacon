@@ -5,8 +5,11 @@
 
 #include <lvgl.h>
 
+#include <functional>
+#include <memory>
 #include <string>
 #include <string_view>
+#include <vector>
 
 #include "mascot_pose.h"
 #include "protocol.h"
@@ -33,5 +36,29 @@ const std::string& session_title(const Session& x);
 
 // state_color : couleur de l'état d'une session.
 lv_color_t state_color(std::string_view state);
+
+// Opener : ouvre le détail d'une session (notice_id vide) ou d'une
+// notification.
+using Opener = std::function<void(const std::string& session_id, const std::string& notice_id)>;
+
+// Targets : objets d'une page qui ouvrent le détail quand on les touche.
+// Possédé par la page, vidé avec elle (clear avant de vider le parent). Un
+// glissement qui finit sur l'objet n'ouvre rien (LVGL envoie quand même un
+// clic au relâcher).
+class Targets {
+ public:
+  void set(Opener open) { open_ = std::move(open); }
+  void attach(lv_obj_t* obj, std::string session_id, std::string notice_id = "");
+  void clear() { items_.clear(); }
+
+ private:
+  struct Item {
+    Targets* owner;
+    std::string session, notice;
+  };
+  static void on_click(lv_event_t* e);
+  Opener open_;
+  std::vector<std::unique_ptr<Item>> items_;
+};
 
 }  // namespace beacon::crowpanel

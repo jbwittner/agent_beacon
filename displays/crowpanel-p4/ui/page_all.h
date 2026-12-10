@@ -10,17 +10,23 @@
 
 #include "protocol.h"
 #include "ui/mascot.h"
+#include "widgets.h"
 
 namespace beacon::crowpanel {
 
 class PageAll {
  public:
   // build : dessine la page dans parent (vide) ; clear avant de vider parent.
-  void build(lv_obj_t* parent, const Snapshot& s);
-  void clear() { mascots_.clear(); }
+  // Toucher une ligne d'agent ou une notification appelle open.
+  void build(lv_obj_t* parent, const Snapshot& s, const Opener& open);
+  void clear() {
+    mascots_.clear();
+    targets_.clear();
+  }
 
  private:
   std::vector<std::unique_ptr<Mascot>> mascots_;
+  Targets targets_;  // lignes, cartes et notifications qui ouvrent le détail
 };
 
 }  // namespace beacon::crowpanel

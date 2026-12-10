@@ -13,8 +13,12 @@
 #include <lvgl.h>
 
 #include <cstdint>
+#include <functional>
+#include <memory>
 #include <string>
 
+#include "detail.h"
+#include "detail_state.h"
 #include "link.h"
 #include "page_all.h"
 #include "page_tool.h"
@@ -43,8 +47,15 @@ class Screen {
   Screen& operator=(const Screen&) = delete;
 
   // show : à chaque tour de boucle ; redessine ce qui a changé (instantané,
-  // état de la liaison, page) et fait revenir à l'accueil après inactivité.
-  void show(const Link& link, uint64_t now_ms);
+  // état de la liaison, page), fait revenir à l'accueil après inactivité,
+  // prend le son et le résultat des gestes de la liaison (les gestes du
+  // détail partent par elle).
+  void show(Link& link, uint64_t now_ms);
+
+  // Rappels du simulateur (et plus tard du firmware : haut-parleur) : son à
+  // jouer, résultat d'un geste reçu.
+  std::function<void(const std::string& kind)> on_sound;
+  std::function<void(const Result& r)> on_result;
 
  private:
   static void on_tab(lv_event_t* e);
@@ -52,6 +63,7 @@ class Screen {
   void draw(const Link& link);
   void draw_tabs(const Snapshot& s);
   void draw_page(const Snapshot& s);
+  void open(const std::string& session_id, const std::string& notice_id);
   void full_screen(const char* title, const std::string& text);
 
   Pager pager_{kHomeAfterMs};
@@ -69,6 +81,8 @@ class Screen {
   lv_obj_t* overlay_text_ = nullptr;
   PageAll all_;
   PageTool tool_;
+  DetailState detail_;
+  std::unique_ptr<DetailView> detail_view_;  // sur lv_layer_top, sous overlay_
 };
 
 }  // namespace beacon::crowpanel

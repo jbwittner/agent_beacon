@@ -9,7 +9,7 @@ L'écran de bureau d'Agent Beacon : plusieurs sessions à la fois, les demandes 
 | Chemin | Rôle |
 | --- | --- |
 | `lv_conf.h` | réglages de LVGL 9.5, communs à la carte et au simulateur (RGB565 comme la dalle) ; ceux du poste (mémoire, SDL, PNG) sous `BEACON_SIM` |
-| `ui/` | la mise en page : `screen.*` (onglets, pages, glissement, retour à l'accueil, plein écran), `page_all.*` (page Tout), `page_tool.*` (page d'un outil), `widgets.*` (conteneurs, étiquettes sur une ligne, recherches dans l'instantané) ; LVGL et la liaison de `displays/common` seulement, ni pilote, ni SDL, ni port — le même code sur la carte et dans le simulateur |
+| `ui/` | la mise en page : `screen.*` (onglets, pages, glissement, retour à l'accueil, plein écran), `page_all.*` (page Tout), `page_tool.*` (page d'un outil), `detail.*` (panneau de détail d'une session, Autoriser / Refuser / Acquitter ; sa logique est dans `displays/common/detail_state.*`), `widgets.*` (conteneurs, étiquettes sur une ligne, recherches dans l'instantané) ; LVGL et la liaison de `displays/common` seulement, ni pilote, ni SDL, ni port — le même code sur la carte et dans le simulateur |
 | `ui/fonts/` | polices Montserrat Medium avec les accents (ASCII, Latin-1, ’ – — … • →) et les symboles `LV_SYMBOL_*` de LVGL, générées : une taille par ligne de `tailles` |
 | `sim/main.cpp` | le simulateur : fenêtre SDL2 ou captures sans fenêtre |
 
@@ -66,5 +66,24 @@ Trois sortes de pages, choisies par des **onglets** en haut : **Tout** (l'accuei
 | ![Claude Code, 8 sessions](crowpanel-p4/claude-code-plein.png) | ![opencode par OpenAI](crowpanel-p4/opencode-openai.png) | ![Déconnecté](crowpanel-p4/deconnecte.png) |
 
 Ces captures sont produites par `./dev.sh captures crowpanel-p4 -o docs/afficheurs/crowpanel-p4 displays/scenarios/crowpanel.txt` (exemple du protocole, pages pleines, six notifications, refus du serveur touché, retour à Tout après une minute). Les textes trop longs sont coupés par « … » sur une ligne ; les emoji des titres (« 🍔 ») s'affichent en carré, faute de glyphe.
+
+### Détail d'une session
+
+Toucher une ligne d'agent ou une notification (page Tout), ou une carte (page d'un outil), ouvre le **détail** de la session par-dessus la page : état et origine, titre, projet · branche, modèle · contexte · via, durée. Un glissement qui finit sur une ligne n'ouvre rien. On le ferme par ✕ ou en touchant hors du panneau ; il se ferme seul quand la session et la notification ont disparu de l'instantané. Tant qu'il montre une demande en cours, l'écran ne revient pas sur Tout.
+
+- **Permission** : sa description, la commande exacte (quatre lignes au plus, puis « … »), « Rendue à l'outil sans décision dans 3:25 » et une barre qui se vide (`remaining_s` décompté par l'écran), puis **Autoriser** (vert, à gauche) et **Refuser** (rouge, à droite), séparés de plus de 400 px. Un bouton n'apparaît que si la demande le propose (`answers`). Après un appui, les deux boutons se grisent et « Envoyé… » attend le `result` du serveur : « Autorisé », « Refusé », ou le refus du serveur tel qu'il l'écrit ; sans réponse en 10 s, « Pas de réponse du serveur. ». Une décision acceptée garde les boutons grisés jusqu'à l'instantané suivant, qui retire la demande. Rien ne part pour une demande absente du dernier instantané (« Demande déjà traitée. »).
+- **Question** : son texte et « Réponse dans l'outil. » : le CrowPanel ne répond pas aux questions.
+- **Fin** (terminé, échec) ouverte depuis sa notification : **Acquitter** (`dismiss`). Les permissions et questions ne s'acquittent pas ici : elles partent quand la demande est traitée.
+- **Pause** : Autoriser et Refuser sont grisés mais restent actifs ; un appui montre le refus du serveur.
+
+| Permission | Envoyé, puis autorisé | Question |
+| --- | --- | --- |
+| ![Détail d'une permission](crowpanel-p4/detail-permission.png) | ![Autorisé](crowpanel-p4/detail-autorise.png) | ![Question](crowpanel-p4/detail-question.png) |
+
+| Fin, Acquitter | En pause, refus du serveur |
+| --- | --- |
+| ![Fin](crowpanel-p4/detail-fin.png) | ![Pause](crowpanel-p4/detail-pause-refus.png) |
+
+Captures : `./dev.sh captures crowpanel-p4 -o docs/afficheurs/crowpanel-p4 displays/scenarios/crowpanel-detail.txt` ; les lignes envoyées par l'écran (`> {"type":"decision",…}`) s'affichent sur la sortie.
 
 **Fiche de l'écran.** Les rubriques `tools` et `quota_history` sont cochées d'office à la création d'une fiche ; une fiche créée avant (simulateur lancé avant cette version : jusqu'à S22 le simulateur fenêtre n'annonçait pas `tools`) ne les reçoit pas tant qu'on ne coche pas « Outils (onglets) » et « Courbes 24 h » dans l'onglet Afficheurs de la page de suivi : l'écran n'a alors que l'onglet Tout et pas de courbes.

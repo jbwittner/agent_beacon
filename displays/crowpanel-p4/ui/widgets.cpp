@@ -65,4 +65,16 @@ lv_color_t state_color(std::string_view state) {
   return palette::kMuted;
 }
 
+void Targets::attach(lv_obj_t* obj, std::string session_id, std::string notice_id) {
+  items_.push_back(std::make_unique<Item>(Item{this, std::move(session_id), std::move(notice_id)}));
+  lv_obj_add_flag(obj, LV_OBJ_FLAG_CLICKABLE);
+  lv_obj_add_event_cb(obj, on_click, LV_EVENT_CLICKED, items_.back().get());
+}
+
+void Targets::on_click(lv_event_t* e) {
+  auto* item = static_cast<Item*>(lv_event_get_user_data(e));
+  if (lv_indev_get_gesture_dir(lv_indev_active()) != LV_DIR_NONE) return;  // fin d'un glissement
+  if (item->owner->open_) item->owner->open_(item->session, item->notice);
+}
+
 }  // namespace beacon::crowpanel

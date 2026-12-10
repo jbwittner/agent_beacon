@@ -126,7 +126,8 @@ bool parse_args(int argc, char** argv, Options& o) {
   return true;
 }
 
-// Report : ce que la liaison a de nouveau (état, son, résultat), sur stdout.
+// Report : ce que la liaison a de nouveau (état), et ce que l'écran remonte
+// (son, résultat d'un geste), sur stdout.
 class Report {
  public:
   void update(Link& link) {
@@ -138,12 +139,14 @@ class Report {
         case Link::State::Refused: std::printf("== refusé : %s\n", link.refusal().c_str()); break;
       }
     }
-    std::string sound = link.take_sound();
-    if (!sound.empty()) std::printf("♪ son : %s\n", sound.c_str());
-    beacon::Result r;
-    if (link.take_result(r)) {
+  }
+
+  // attach : l'écran prend son et résultats à la liaison ; on les écrit ici.
+  static void attach(beacon::crowpanel::Screen& screen) {
+    screen.on_sound = [](const std::string& kind) { std::printf("♪ son : %s\n", kind.c_str()); };
+    screen.on_result = [](const beacon::Result& r) {
       std::printf("<- résultat %s %s : %s\n", r.what.c_str(), r.id.c_str(), r.ok ? "ok" : r.text.c_str());
-    }
+    };
   }
 
  private:
@@ -205,6 +208,7 @@ int run_window(const Options& opt) {
   });
   beacon::crowpanel::Screen screen;
   Report report;
+  Report::attach(screen);
   char buf[4096];
 
   while (!g_stop) {
@@ -297,6 +301,7 @@ int run_captures(const Options& opt) {
   });
   beacon::crowpanel::Screen screen;
   Report report;
+  Report::attach(screen);
 
   uint64_t now = 0;
   std::string last_snapshot;  // pour le battement

@@ -38,7 +38,7 @@ void window_block(lv_obj_t* parent, const Window& w) {
   lv_obj_set_pos(reset, 0, 60);
 }
 
-void card(lv_obj_t* parent, const Session& x) {
+lv_obj_t* card(lv_obj_t* parent, const Session& x) {
   lv_obj_t* c = box(parent);
   lv_obj_set_size(c, kCardWidth, kCardHeight);
   lv_obj_set_style_radius(c, 10, 0);
@@ -63,11 +63,13 @@ void card(lv_obj_t* parent, const Session& x) {
   label(c, &beacon_font_16, palette::kMuted, join({x.project, x.branch}), w);
   label(c, &beacon_font_16, palette::kMuted, join({x.label, x.model, x.context, x.via}), w);
   label(c, &beacon_font_16, palette::kMuted, x.duration, w);
+  return c;
 }
 
 }  // namespace
 
-void PageTool::build(lv_obj_t* parent, const Snapshot& s, const Tool& tool) {
+void PageTool::build(lv_obj_t* parent, const Snapshot& s, const Tool& tool, const Opener& open) {
+  targets_.set(open);
   lv_obj_t* head = box(parent);
   lv_obj_set_size(head, kInnerWidth, kHeaderHeight);
   lv_obj_set_flex_flow(head, LV_FLEX_FLOW_ROW);
@@ -113,7 +115,7 @@ void PageTool::build(lv_obj_t* parent, const Snapshot& s, const Tool& tool) {
     if (x.tool != tool.tool) continue;
     ++total;
     if (shown < kMaxCards) {
-      card(grid, x);
+      targets_.attach(card(grid, x), x.id);
       ++shown;
     }
   }

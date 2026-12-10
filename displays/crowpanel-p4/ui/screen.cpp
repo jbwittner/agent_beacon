@@ -85,6 +85,9 @@ Screen::Screen() {
   lv_obj_set_style_pad_all(content_, 16, 0);
   lv_obj_add_flag(content_, LV_OBJ_FLAG_GESTURE_BUBBLE);
 
+  // Détail d'une session, par-dessus la page, sous le plein écran.
+  detail_view_ = std::make_unique<DetailView>(lv_layer_top());
+
   // Plein écran par-dessus tout : « Déconnecté », refus du serveur.
   overlay_ = box(lv_layer_top());
   lv_obj_add_flag(overlay_, LV_OBJ_FLAG_CLICKABLE);  // absorbe les touchers : rien ne change dessous
@@ -103,17 +106,35 @@ Screen::Screen() {
   pager_.set_pages({kHome});
 }
 
-void Screen::show(const Link& link, uint64_t now_ms) {
+void Screen::show(Link& link, uint64_t now_ms) {
   now_ = now_ms;
-  // Un appui récent (moins de 250 ms) remet à zéro le retour à l'accueil.
+  std::string sound = link.take_sound();
+  if (!sound.empty() && on_sound) on_sound(sound);
+  Result result;
+  if (link.take_result(result)) {
+    detail_.on_result(result, now_ms);
+    if (on_result) on_result(result);
+  }
+  detail_.tick(now_ms);
+  bool linked = link.state() == Link::State::Linked;
+  // Un appui récent (moins de 250 ms) remet à zéro le retour à l'accueil ;
+  // un détail ouvert sur une demande en cours le suspend.
   if (lv_display_get_inactive_time(nullptr) < 250) pager_.touch(now_ms);
+  if (linked && detail_.is_open() && detail_.holds_request(link.snapshot())) pager_.touch(now_ms);
   size_t before = pager_.index();
   pager_.tick(now_ms);
   if (pager_.index() != before) dirty_ = true;
-  if (drawn_ && link.revision() == revision_ && !dirty_) return;
-  drawn_ = true;
-  revision_ = link.revision();
-  draw(link);
+  if (!drawn_ || link.revision() != revision_ || dirty_) {
+    drawn_ = true;
+    revision_ = link.revision();
+    draw(link);
+  }
+  if (linked) {
+    detail_view_->show(detail_, link, now_ms);
+  } else {
+    detail_.close();
+    detail_view_->hide();
+  }
 }
 
 void Screen::draw(const Link& link) {
@@ -190,10 +211,18 @@ void Screen::draw_page(const Snapshot& s) {
   lv_obj_clean(content_);
   page_ = pager_.current();
   if (pager_.index() == 0) {
-    all_.build(content_, s);
+    all_.build(content_, s, [this](const std::string& sid, const std::string& nid) { open(sid, nid); });
     return;
   }
-  tool_.build(content_, s, s.tools[pager_.index() - 1]);
+  tool_.build(content_, s, s.tools[pager_.index() - 1], [this](const std::string& sid, const std::string& nid) { open(sid, nid); });
+}
+
+void Screen::open(const std::string& session_id, const std::string& notice_id) {
+  if (notice_id.empty()) {
+    detail_.open_session(session_id);
+  } else {
+    detail_.open_notice(notice_id);
+  }
 }
 
 void Screen::on_tab(lv_event_t* e) {
