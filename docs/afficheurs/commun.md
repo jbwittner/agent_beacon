@@ -33,6 +33,7 @@ flowchart LR
 | `mascot_pose.*` | Mascottes sans LVGL : humeur d'un fournisseur (`mood_of` : attend > quota critique > mesure périmée ou absente, grise > travaille > immobile, d'après `agents[].activity` et les niveaux des quotas) et pose de chaque image (marche, clignement, « ! » de Claude ; coup d'œil, clignement, yeux fâchés de Copilot), rythmes de l'ancien rond (150 et 100 ms). |
 | `saver.*` | Économiseur sans LVGL : allumé après 5 min sans agent qui travaille ou attend (`any_active`, rubrique `agents`) ni toucher ; un toucher ou un agent actif l'éteint aussitôt et relance le délai. |
 | `detail_state.*` | Détail d'une session (CrowPanel) sans LVGL : ce qu'il montre dans l'instantané (la session, sa permission sinon sa question, la notification d'où il a été ouvert, retrouvée par `session_id`), fermeture quand ni la session ni la notification n'y sont plus ; gestes Autoriser / Refuser / Acquitter par `Link`, un seul à la fois jusqu'au `result` (ou 10 s, « Pas de réponse du serveur. »), décision acceptée = plus rien ne part pour cette demande ; textes de retour en français (`gesture_text`). |
+| `chime.*` | Carillons des notifications sans matériel : notes de chaque sorte (`chime_notes`) et générateur d'échantillons 16 bits mono par morceaux (`ChimePlayer`), voir [Carillons](#carillons) |
 | `ui/` | Code LVGL commun aux écrans, compilé par les firmwares et les simulateurs, jamais par les tests C++ : `palette.h` (couleurs des fournisseurs, des niveaux, fonds), `mascot.*` (dessin des mascottes de v1.4.0 au pixel près, une taille de pixel par écran, pastille neutre pour un autre fournisseur ; détruite avec son parent sans laisser de minuteur). |
 | `host/pty_port.*` | Port série simulé (pty) pour les simulateurs du Mac et de Linux ; jamais compilé pour une carte. |
 | `host/scenario.*` | Lecture d'un scénario (même format et mêmes refus que le joueur du serveur), pour les simulateurs graphiques qui le rejouent eux-mêmes et en font les captures ; jamais compilé pour une carte. |
@@ -61,6 +62,20 @@ stateDiagram-v2
 - **Lignes** : découpées sur `\n` (un `\r` final retiré) ; une ligne plus longue que la taille maximale annoncée (`max_bytes`, saut de ligne compris) est ignorée en entier, la suivante est lue ; ligne invalide ignorée (`ignored_lines()` les compte).
 
 Heures en millisecondes d'une horloge monotone (`esp_timer` sur la carte, horloge virtuelle dans les tests) : les tests font avancer le temps par pas de 100 ms, comme la boucle d'un firmware.
+
+### Carillons
+
+Le son d'une notification (`sound` de l'instantané, rendu une fois par `Link::take_sound`) est un petit carillon généré dans le code, sans fichier audio. Même ordre d'urgence que les bips du rond `v1.4.0` :
+
+| Sorte | Carillon |
+|---|---|
+| `permission` | trois notes montantes, 880 → 1175 → 1568 Hz, 90 ms chacune, 40 ms entre |
+| `question` | deux notes montantes, 988 → 1319 Hz, 90 ms |
+| `failed` | deux notes descendantes, 659 → 440 Hz, 180 ms |
+| `done` | une note, 1319 Hz, 60 ms |
+| autre | silence |
+
+`ChimePlayer(fréquence d'échantillonnage, amplitude)` rend les échantillons par `fill(out, n)` (0 quand c'est fini) sans allouer : la tâche audio du CrowPanel l'appelle en boucle et écrit en I2S. Chaque note monte et descend en 5 ms (`kChimeRampMs`, rampe linéaire) pour ne pas claquer ; un `start` remplace le carillon en cours. Les notes sont réglées à l'oreille sur la carte ([CrowPanel](crowpanel-p4.md)).
 
 ### Tests
 
