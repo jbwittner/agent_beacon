@@ -86,6 +86,8 @@ Brancher la carte en USB, puis :
 
 `./dev.sh devices` liste les cartes branchées sans ouvrir leur port. Après une mise à jour du dépôt, une carte qui tourne un autre firmware que celui compilé sur le poste est signalée en orange sur sa carte de l'onglet Afficheurs ([firmware attendu](serveur.md#firmware-attendu)).
 
+Une **rubrique nouvelle** (par exemple `session_focus`, le détail d'une session touchée sur l'écran, depuis S35) n'est cochée d'office que sur la fiche d'un écran neuf : sur un écran déjà connu, après le flash du firmware qui l'annonce, cocher sa case dans sa carte de l'onglet Afficheurs.
+
 ## Mettre à jour
 
 ```bash

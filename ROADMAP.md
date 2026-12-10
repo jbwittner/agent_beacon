@@ -66,8 +66,8 @@ Une session = quelques heures de travail (Claude code, l'auteur relit et teste),
 | S32 | 8 | Champ `recent` côté serveur ; page d'outil, sessions au repos récentes, détail façon boîte de permission qui se ferme dès l'appui | scénarios rejoués au simulateur, captures relues par l'auteur |
 | S33 | 8 | Écrans secondaires (démarrage, Déconnecté, refus, pause, message, économiseur), sur la carte, doc et décisions | sur la carte : on voit ses agents, on autorise une vraie commande et le détail se ferme ; doc à jour |
 | S34 | 9 | Détail de session à la demande, côté serveur : cœur (`SessionDetail`, `Detailer`), source Claude (résumé tiré de la lecture existante du transcript), textes, panneau de la page | sur la page, cliquer une vraie session Claude montre son prompt, ses actions, ses tâches, sa dernière phrase ; aucune lecture de plus (tests) ; `./dev.sh e2e claude` |
-| S35 | 9 | opencode à la demande, protocole (`focus`, rubrique `session_focus`, réduction), liaison, source démo | page avec une vraie session opencode ; `./dev.sh e2e sim` avec le focus |
-| S36 | 9 | CrowPanel : vue transcript dans le détail, scénario et captures, carte, doc | sur la carte, toucher une session montre son transcript qui avance |
+| S35 | 9 | opencode à la demande, protocole (`focus`, rubrique `session_focus`, réduction), liaison, source démo, code commun des écrans et simulateur console | page avec une vraie session opencode ; `./dev.sh e2e sim` avec le focus |
+| S36 | 9 | CrowPanel : vue transcript dans le détail (`DetailState` pose et retire le focus), scénario et captures, carte, doc | sur la carte, toucher une session montre son transcript qui avance |
 
 S3–S4 peuvent attendre juste avant l'étape 4 si l'on veut d'abord un serveur utilisable avec l'interface seule (S5–S18).
 
@@ -199,7 +199,7 @@ L'allure du CrowPanel refaite dans le style de Claude Code dans le terminal, plu
 Cliquer une session (page) ou la toucher (CrowPanel) montre où elle en est : dernier prompt, 5 dernières actions, tâches, dernière phrase, sous-agents, mode, fichiers touchés ; envoyé et demandé à un outil seulement quand une vue l'a ouverte ([conception](docs/superpowers/specs/2026-12-10-detail-session-design.md), planche E du style terminal).
 
 - [x] Serveur et page (Claude). Fait en S34 ([plan](docs/superpowers/plans/2026-12-10-s34-detail-session.md)) : `core.SessionDetail`, capacité `Detailer`, `core.Detail` ; source Claude : résumé borné tiré de la lecture existante du transcript (aucune lecture de plus ; fin d'un sous-agent de fond aussi par `queue-operation` / pièce jointe `queued_command`, vu sur une vraie session) ; `display.Detail` ; panneau `/?session=` rafraîchi toutes les 2 s ; vérifié sur une vraie session Claude Desktop et par `./dev.sh e2e claude`.
-- [ ] opencode, protocole (`focus`, rubrique `session_focus`, réduction, session épinglée), liaison, démo (S35).
+- [x] opencode, protocole, liaison, démo, code commun des écrans. Fait en S35 ([plan](docs/superpowers/plans/2026-12-10-s35-detail-session.md)) : source opencode à la demande (messages récents et `/diff`, cache 2 s, aucune requête sans vue ouverte ; vérifié sur une vraie session opencode) ; message `focus`, rubrique `session_focus`, champ `focus` de l'instantané réduit avant toute session et sa session épinglée (D81) ; liaison qui calcule le détail hors de sa boucle et le renvoie quand il change, au plus toutes les 2 s, sans jamais retarder un instantané (D82) ; détail scripté de la démo et capture du panneau ; `displays/common` (décodage, `encode_focus`, `Link::focus` renvoyé après les `hello`) et commande `f N` du simulateur console, avancés de S36 pour `./dev.sh e2e sim`, qui ouvre et ferme un détail.
 - [ ] CrowPanel : vue transcript, scénario, captures, carte (S36).
 
 **Terminé quand** : sur la carte, toucher une session montre son transcript qui avance.

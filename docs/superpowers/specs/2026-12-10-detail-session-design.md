@@ -161,16 +161,20 @@ Reste en **v1** (champs inconnus ignorés des deux côtés).
 {
   "session_id": "claude-code/abc",
   "available": true,
+  "reason": "",
   "mode": "plan",
-  "mode_level": "normal",
+  "mode_alert": false,
   "prompt": "ajoute le détail de session…",
   "said": "La conception est écrite dans docs/…",
-  "actions": [{"tool": "Bash", "arg": "go test ./...", "status": "ok", "duration": "2,1 s"}],
-  "tasks": {"progress": "3/7", "items": [{"text": "Écrire la conception", "status": "active"}], "more": 0},
-  "agents": [{"description": "Builder check", "kind": "general-purpose", "since": "1:20"}],
-  "files": {"count": 5, "items": [{"path": "…/core/model.go", "added": 12, "removed": 3}]}
+  "actions": [{"tool": "Bash", "arg": "go test ./...", "status": "ok", "duration": "2,1 s", "since_s": -1},
+              {"tool": "Agent", "arg": "Builder check", "status": "running", "duration": "", "since_s": 80}],
+  "tasks": {"listed": true, "progress": "3/7", "items": [{"text": "Écrire la conception", "status": "active"}], "more": 0},
+  "agents": [{"description": "Builder check", "kind": "general-purpose", "since_s": 80}],
+  "files": {"count": 5, "items": [{"path": "…/core/model.go", "change": "+12 −3"}]}
 }
 ```
+
+  Forme réalisée en S35 (référence : `protocol/README.md`, exemple `snapshot-focus.json`) : les durées qui courent sont des secondes (`since_s`) que l'écran fait avancer, les fichiers portent leur `change` déjà écrit, `tasks.listed` distingue « pas de liste » d'une liste vide.
 
   `available: false` (et le reste vide) : session fermée, source sans détail ou détail indisponible, avec `reason` (« session fermée », « détail indisponible »). Bornes : 5 actions, 10 tâches (`more` pour le reste), 4 sous-agents, 5 fichiers.
 - **Réduction à la taille** : le focus est demandé par l'utilisateur, il passe **avant les sessions au repos et les sessions actives** mais **après les demandes et la première notification** (mon choix). Dans le plan de réduction, on retire d'abord les fichiers, puis les tâches au-delà de 3, puis les actions au-delà de 2, puis on raccourcit prompt et phrase, avant de retirer la moindre session ; une demande en attente n'est jamais retirée pour lui.
@@ -246,8 +250,8 @@ Reste en **v1** (champs inconnus ignorés des deux côtés).
 | | Contenu | Fin de session : on vérifie que… |
 | --- | --- | --- |
 | S34 | Cœur (`SessionDetail`, `Detailer`), source Claude (résumé tenu par la lecture existante, bornes), règles d'affichage, panneau de la page | sur la page, cliquer une vraie session Claude Desktop montre les sept blocs à jour ; bornes et ouvertures de fichier tenues (tests) |
-| S35 | Source opencode, protocole (`focus`, rubrique, réduction, exemples), liaison, source démo | page avec une vraie session opencode ; `e2e sim` avec le focus |
-| S36 | `displays/common`, vue du CrowPanel, scénario et captures, carte, doc finale | sur la carte, toucher une session montre son transcript qui avance ; captures relues |
+| S35 | Source opencode, protocole (`focus`, rubrique, réduction, exemples), liaison, source démo, et (avancé de S36 pour le test `e2e sim`) `displays/common` + simulateur console | page avec une vraie session opencode ; `e2e sim` avec le focus |
+| S36 | Vue du CrowPanel (`DetailState` qui pose et retire le focus), scénario et captures, carte, doc finale | sur la carte, toucher une session montre son transcript qui avance ; captures relues |
 
 ## Laissé au constructeur
 
