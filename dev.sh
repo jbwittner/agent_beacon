@@ -150,7 +150,7 @@ build_menubar() {
 # Le compilateur C++ du système (clang des outils en ligne de commande Xcode,
 # g++ ou clang sous Linux), sans cmake : quelques fichiers, aucune dépendance.
 CXXFLAGS_COMMON=(-std=c++17 -O1 -Wall -Wextra -Werror -Idisplays/common)
-COMMON_SRC=(displays/common/json.cpp displays/common/protocol.cpp displays/common/link.cpp displays/common/pager.cpp displays/common/mascot_pose.cpp displays/common/saver.cpp displays/common/detail_state.cpp displays/common/chime.cpp displays/common/line_out.cpp displays/common/clock.cpp displays/common/beeps.cpp)
+COMMON_SRC=(displays/common/json.cpp displays/common/protocol.cpp displays/common/link.cpp displays/common/pager.cpp displays/common/mascot_pose.cpp displays/common/saver.cpp displays/common/detail_state.cpp displays/common/chime.cpp displays/common/line_out.cpp displays/common/clock.cpp displays/common/beeps.cpp displays/common/tui_text.cpp)
 
 need_cxx() {
   command -v "${CXX:-c++}" >/dev/null || {
