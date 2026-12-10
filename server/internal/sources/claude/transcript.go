@@ -54,9 +54,18 @@ type record struct {
 	Entrypoint  string `json:"entrypoint"`
 	Timestamp   string `json:"timestamp"`
 	IsSidechain bool   `json:"isSidechain"`
-	Message     struct {
-		Model string `json:"model"`
-		Usage *struct {
+	// Pour le détail de la session (activity) : dossier de travail, ligne
+	// produite par Claude Code (isMeta), dernier prompt, mode de permission,
+	// contenu du message (texte ou blocs) et résultat d'outil.
+	Cwd            string          `json:"cwd"`
+	IsMeta         bool            `json:"isMeta"`
+	LastPrompt     string          `json:"lastPrompt"`
+	PermissionMode string          `json:"permissionMode"`
+	ToolUseResult  json.RawMessage `json:"toolUseResult"`
+	Message        struct {
+		Content json.RawMessage `json:"content"`
+		Model   string          `json:"model"`
+		Usage   *struct {
 			Input         int `json:"input_tokens"`
 			CacheRead     int `json:"cache_read_input_tokens"`
 			CacheCreation int `json:"cache_creation_input_tokens"`
