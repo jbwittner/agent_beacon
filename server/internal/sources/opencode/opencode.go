@@ -71,6 +71,7 @@ type Source struct {
 	published map[string]core.Session
 	asked     map[string]string // demande publiée → session racine
 	lostAt    time.Time         // liaison perdue depuis ; zéro : branchée ou jamais branchée
+	details   map[string]cached // détail calculé par session racine (Detail), detailCache
 	lastErr   string            // dernière erreur loguée (pas de répétition)
 }
 
@@ -117,7 +118,9 @@ func (s *Source) now() time.Time {
 func (s *Source) Name() string { return Name }
 
 // Capabilities : opencode exécute les décisions sur ses permissions.
-func (s *Source) Capabilities() core.Capabilities { return core.Capabilities{ReplyPermission: true} }
+func (s *Source) Capabilities() core.Capabilities {
+	return core.Capabilities{ReplyPermission: true, Detail: true}
+}
 
 // Run : se connecte au service, relit l'état, suit le flux ; reconnexion
 // avec une attente croissante (1 s à 30 s), service.json relu à chaque fois.

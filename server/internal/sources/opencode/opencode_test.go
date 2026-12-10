@@ -34,8 +34,10 @@ type fake struct {
 	active     []string
 	perms      map[string][]map[string]any
 	forms      map[string][]map[string]any
-	tokens     map[string]map[string]any // dernier message assistant
-	models     []map[string]any          // GET /api/model ; nil : 404
+	tokens     map[string]map[string]any  // dernier message assistant
+	messages   map[string]json.RawMessage // GET …/message sans type=assistant (réponse entière)
+	diffs      map[string]json.RawMessage // GET …/diff (réponse entière)
+	models     []map[string]any           // GET /api/model ; nil : 404
 	branch     string
 	replies    []reply
 	replyCode  int
@@ -55,7 +57,7 @@ type reply struct {
 func newFake(t *testing.T) *fake {
 	f := &fake{
 		t: t, password: "secret-du-service", sessions: map[string]map[string]any{},
-		perms: map[string][]map[string]any{}, forms: map[string][]map[string]any{}, tokens: map[string]map[string]any{},
+		perms: map[string][]map[string]any{}, forms: map[string][]map[string]any{}, tokens: map[string]map[string]any{}, messages: map[string]json.RawMessage{}, diffs: map[string]json.RawMessage{},
 		branch: "main", replyCode: http.StatusNoContent, events: make(chan string, 64), drop: make(chan struct{}),
 	}
 	f.srv = httptest.NewServer(http.HandlerFunc(f.serve))
@@ -145,6 +147,20 @@ func (f *fake) serve(w http.ResponseWriter, r *http.Request) {
 			f.write(w, map[string]any{"data": orEmpty(f.perms[id])})
 		case len(parts) == 2 && parts[1] == "form":
 			f.write(w, map[string]any{"data": orEmpty(f.forms[id])})
+		case len(parts) == 2 && parts[1] == "message" && r.URL.Query().Get("type") != "assistant":
+			if m, ok := f.messages[id]; ok {
+				w.Header().Set("Content-Type", "application/json")
+				w.Write(m)
+				return
+			}
+			f.write(w, map[string]any{"data": []any{}})
+		case len(parts) == 2 && parts[1] == "diff":
+			if m, ok := f.diffs[id]; ok {
+				w.Header().Set("Content-Type", "application/json")
+				w.Write(m)
+				return
+			}
+			f.write(w, map[string]any{"data": []any{}})
 		case len(parts) == 2 && parts[1] == "message":
 			var out []any
 			if tk, ok := f.tokens[id]; ok {

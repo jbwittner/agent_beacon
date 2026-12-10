@@ -274,6 +274,22 @@ sequenceDiagram
 
 Décision : `POST /api/session/{session}/permission/{demande}/reply?location[directory]=<dossier>` avec `{"decision":"once"}` ou `{"decision":"reject","message":"…"}`. **Jamais `always`** : la source ne connaît que ces deux réponses (testé). Demande déjà répondue dans opencode (404) : la décision échoue proprement et la demande reste jusqu'à son `permission.replied`. Délai du serveur dépassé : rien n'est envoyé, la demande reste dans opencode, qui garde son propre dialogue.
 
+### Détail d'une session (S35)
+
+Demandé au service **seulement** quand une vue a ouvert la session (page `/?session=`, afficheur avec `focus`), jamais en tâche de fond : `GET /api/session/{id}/message?limit=50&order=desc` (200 si aucun prompt n'y est) et `GET /api/session/{id}/diff`, gardés 2 s (plusieurs vues sur la même session ne font qu'une rafale).
+
+| Information | Tirée de |
+| --- | --- |
+| Dernier prompt | `metadata.displayText` du dernier message `user`, sinon son `text` sans `<system-reminder>` |
+| Mode | `agent` du dernier message `assistant` (`build` = rien à signaler, `plan`…) |
+| Actions | parts `tool` (`completed` = réussie, `error` = échec, sinon en cours ; `time.ran` → `time.completed`), 5 dernières ; masquées : `todowrite`, `todoread`, `question` ; argument : commande de `shell`, fichier de `read` / `edit` / `write`, motif de `grep`, description de `subagent`, `id` de `skill`… |
+| Tâches | dernier `todowrite` (`todos[]`) |
+| Dernière phrase | dernier paragraphe de la dernière part `text` |
+| Sous-agents | sessions enfants en cours, déjà suivies par la source (titre, début) |
+| Fichiers | `/diff` : `file`, `additions`, `deletions` ; 5 premiers, nombre total |
+
+Réponse incomplète (part sans `state`, message sans `metadata`) : détail partiel. Service injoignable : « détail indisponible ».
+
 ### Tests
 
 - Unitaires, contre un faux service (`httptest`) fidèle à l'API 2.4 : état initial (sous-agent rattaché, racine au repos dont un sous-agent tourne en tâche de fond, session trop ancienne ignorée, contexte, branche, filtre du flux), chaque événement (dont la racine qui finit son tour pendant que son sous-agent travaille : en cours, sans notification, jusqu'à la fin du sous-agent), décisions (route, dossier, corps, jamais `always`, 404), reconnexion vers un service redémarré (nouveau port, nouveau mot de passe), perte de liaison, filtre refusé, `service.json` invalide, mot de passe jamais dans le journal.

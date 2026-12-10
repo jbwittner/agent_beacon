@@ -1,0 +1,17 @@
+{"data": [
+  {"id": "msg_9", "type": "idle", "outcome": "succeeded", "time": {"created": 1796900060000}},
+  {"id": "msg_8", "type": "assistant", "agent": "build", "model": {"id": "claude-sonnet-5.5", "providerID": "github-copilot"}, "time": {"created": 1796900040000, "completed": 1796900059000}, "tokens": {"input": 10}, "content": [
+    {"type": "reasoning", "text": "...", "native": true, "time": {"created": 1796900040000}},
+    {"type": "text", "text": "J'ai corrigé le menu.\n\nIl reste à tester sur Safari."},
+    {"type": "tool", "id": "prt_6", "name": "shell", "executed": true, "state": {"status": "running", "input": {"command": "npm run build", "description": "Construit"}}, "time": {"created": 1796900050000, "ran": 1796900051000}}
+  ]},
+  {"id": "msg_7", "type": "assistant", "agent": "build", "time": {"created": 1796900020000}, "content": [
+    {"type": "tool", "id": "prt_1", "name": "todowrite", "executed": true, "state": {"status": "completed", "input": {"todos": [{"content": "Lire le menu", "status": "completed", "priority": "high"}, {"content": "Corriger le CSS", "status": "in_progress", "priority": "high"}, {"content": "Tester", "status": "pending", "priority": "low"}]}}, "time": {"created": 1796900020000, "ran": 1796900020100, "completed": 1796900020200}},
+    {"type": "tool", "id": "prt_2", "name": "read", "executed": true, "state": {"status": "completed", "input": {"path": "/home/dev/site/src/menu.css"}}, "time": {"created": 1796900021000, "ran": 1796900021500, "completed": 1796900021700}},
+    {"type": "tool", "id": "prt_3", "name": "edit", "executed": true, "state": {"status": "completed", "input": {"path": "/home/dev/site/src/menu.css", "oldString": "a", "newString": "b"}}, "time": {"created": 1796900022000, "ran": 1796900023000, "completed": 1796900023100}},
+    {"type": "tool", "id": "prt_4", "name": "grep", "executed": true, "state": {"status": "error", "input": {"pattern": "burger", "path": "/home/dev/site"}}, "time": {"created": 1796900024000, "ran": 1796900024200, "completed": 1796900025000}},
+    {"type": "tool", "id": "prt_5", "name": "subagent", "executed": true, "state": {"status": "completed", "input": {"agent": "general", "description": "Vérifier Safari", "prompt": "Vérifie."}}, "time": {"created": 1796900026000, "ran": 1796900026500, "completed": 1796900026800}}
+  ]},
+  {"id": "msg_6", "type": "system", "text": "Les instructions ont changé.", "metadata": {"notice": "instructions"}, "time": {"created": 1796900015000}},
+  {"id": "msg_5", "type": "user", "text": "répare le menu burger\n\n<system-reminder>rappel</system-reminder>", "metadata": {"displayText": "répare le menu burger", "agent": "build"}, "time": {"created": 1796900010000}}
+]}

@@ -1,0 +1,4 @@
+{"data": [
+  {"file": "src/menu.css", "status": "modified", "additions": 12, "deletions": 3, "patch": "diff --git a/src/menu.css b/src/menu.css"},
+  {"file": "src/menu.js", "status": "added", "additions": 40, "deletions": 0, "patch": "diff --git a/src/menu.js b/src/menu.js"}
+]}
