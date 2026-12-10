@@ -193,6 +193,7 @@ Niveaux (`level`), dans cet ordre de priorité : `absent` (donnée manquante, ja
 | `session`, `project` | de quelle session elle vient (avec `session_details`) |
 | `label`, `tool`, `provider` | outil et origine ; `provider` dit sur quelle page du rond elle appartient |
 | `request_id` | demande liée ; vide pour une fin |
+| `session_id` | session de la notification (`id` d'une session), pour en ouvrir le détail |
 | `since_text`, `since_s` | « depuis 3 min » pour ce qui attend, « il y a 5 min » pour une fin |
 | `new` | apparue depuis l'instantané précédent |
 

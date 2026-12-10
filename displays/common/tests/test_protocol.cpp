@@ -69,7 +69,7 @@ const std::set<std::string> kSessionKeys = {"id", "tool", "label", "provider", "
 const std::set<std::string> kRequestKeys = {"id", "session_id", "kind", "title", "session", "project", "label", "text",
                                             "description", "answers", "since_text", "since_s", "remaining_s"};
 const std::set<std::string> kNotificationKeys = {"id", "seq", "kind", "title", "session", "project", "label", "tool",
-                                                 "provider", "request_id", "since_text", "since_s", "new"};
+                                                 "provider", "request_id", "since_text", "since_s", "new", "session_id"};
 
 void known_keys(const json::Value& v, const std::set<std::string>& keys, const std::string& where) {
   for (const auto& [key, value] : v.members) {
@@ -283,6 +283,7 @@ TEST(protocole_courbes_contexte_heure) {
   CHECK_EQ(five.history[0], int64_t(-1));
   CHECK_EQ(five.history[19], int64_t(62));
   CHECK_EQ(s.sessions[0].context_percent, int64_t(42));
+  CHECK_EQ(s.notifications[0].session_id, std::string("claude-code/sess-1"));
   CHECK_EQ(s.sessions[0].context, std::string("84 846 tokens \xC2\xB7 42 %"));
   // Rond : ni la rubrique quota_history ni session_details pour les sessions.
   Snapshot r = snapshot_of("snapshot-round-s3.json");

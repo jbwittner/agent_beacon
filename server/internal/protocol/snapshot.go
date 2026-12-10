@@ -156,19 +156,21 @@ type Request struct {
 // Notice : une notification de la file. Session et Project restent vides
 // sans la rubrique session_details.
 type Notice struct {
-	ID        string          `json:"id"` // à renvoyer dans Dismiss
-	Seq       uint64          `json:"seq"`
-	Kind      core.NoticeKind `json:"kind"`  // permission, question, failed, done
-	Title     string          `json:"title"` // « Autorisation demandée »
-	Session   string          `json:"session"`
-	Project   string          `json:"project"`
-	Label     string          `json:"label"`
-	Tool      string          `json:"tool"`
-	Provider  string          `json:"provider"`
-	RequestID string          `json:"request_id"` // vide pour une fin
-	SinceText string          `json:"since_text"` // « depuis 3 min », « il y a 5 min »
-	SinceS    int             `json:"since_s"`
-	New       bool            `json:"new"` // apparue depuis l'instantané précédent
+	ID       string          `json:"id"` // à renvoyer dans Dismiss
+	Seq      uint64          `json:"seq"`
+	Kind     core.NoticeKind `json:"kind"`  // permission, question, failed, done
+	Title    string          `json:"title"` // « Autorisation demandée »
+	Session  string          `json:"session"`
+	Project  string          `json:"project"`
+	Label    string          `json:"label"`
+	Tool     string          `json:"tool"`
+	Provider string          `json:"provider"`
+	// SessionID : session de la notification (détail de session du CrowPanel).
+	SessionID string `json:"session_id"`
+	RequestID string `json:"request_id"` // vide pour une fin
+	SinceText string `json:"since_text"` // « depuis 3 min », « il y a 5 min »
+	SinceS    int    `json:"since_s"`
+	New       bool   `json:"new"` // apparue depuis l'instantané précédent
 }
 
 // Input : ce que le serveur sait au moment d'un instantané.
@@ -426,7 +428,7 @@ func build(in Input, s Settings, seq, seen uint64, started bool) Snapshot {
 				ID: n.ID, Seq: n.Seq, Kind: n.Kind, Title: n.Title,
 				Session: detail(n.Session, MaxName), Project: detail(projects[n.SessionID], MaxShort),
 				Label: Fit(n.Label, MaxShort), Tool: tools[n.SessionID], Provider: n.Provider,
-				RequestID: n.RequestID, SinceText: n.SinceText, SinceS: n.SinceS, New: fresh,
+				SessionID: n.SessionID, RequestID: n.RequestID, SinceText: n.SinceText, SinceS: n.SinceS, New: fresh,
 			})
 		}
 		snap.Sound = string(sound)

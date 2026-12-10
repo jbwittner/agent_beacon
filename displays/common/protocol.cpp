@@ -235,6 +235,7 @@ void read_notification(const Value& v, Notification& n, bool& ok) {
   f.text("tool", n.tool);
   f.text("provider", n.provider);
   f.text("request_id", n.request_id);
+  f.text("session_id", n.session_id);
   f.text("since_text", n.since_text);
   f.integer("since_s", n.since_s);
   f.boolean("new", n.is_new);

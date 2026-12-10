@@ -628,7 +628,7 @@ func TestStreamMaxBytes(t *testing.T) {
 	if full.SessionsMore+full.RequestsMore+full.NotificationsMore != 0 || len(full.Sessions) != 100 || len(full.Notifications) != 23 {
 		t.Fatalf("à 256 Kio, rien ne devrait être retiré : %d sessions (+%d) %d notifications (+%d)", len(full.Sessions), full.SessionsMore, len(full.Notifications), full.NotificationsMore)
 	}
-	sizes := []int{MinMaxBytes, 6000, 8192, 12000, 16384, 24000, 32768}
+	sizes := []int{MinMaxBytes, 6000, 8192, 12000, 16384, 24000, 32768, 40000, 48000}
 	stages := map[string]bool{}
 	for _, max := range sizes {
 		s := AllSettings()
@@ -919,5 +919,16 @@ func TestSqueezeDropsHistoryFirst(t *testing.T) {
 				t.Fatalf("courbe gardée : %v", w.History)
 			}
 		}
+	}
+}
+
+func TestNoticeSessionID(t *testing.T) {
+	all := Preview(fixture(), AllSettings())
+	got := map[string]string{}
+	for _, n := range all.Notifications {
+		got[n.ID] = n.SessionID
+	}
+	if got["claude-code/sess-3#1796810400"] != "claude-code/sess-3" || got["claude-code/toolu_01ABCD"] != "claude-code/sess-1" {
+		t.Errorf("session_id : %v", got)
 	}
 }

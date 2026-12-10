@@ -104,7 +104,7 @@ struct Request {
 };
 
 struct Notification {
-  std::string id, kind, title, session, project, label, tool, provider, request_id, since_text;
+  std::string id, kind, title, session, project, label, tool, provider, request_id, since_text, session_id;
   uint64_t seq = 0;
   int64_t since_s = -1;
   bool is_new = false;  // champ « new »
