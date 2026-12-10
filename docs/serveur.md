@@ -295,9 +295,10 @@ Le journal note chaque fin (`notification claude-code/<session>#<n> : done`), sa
 | Alerte de quota | la fenêtre la plus haute au niveau `warning` ou `critical` (une mesure ancienne, absente, à la période finie ou au statut illisible n'alerte pas) : niveau, « Claude · 7 jours : 96 % », données de test ou non. Donnée telle quelle à l'icône (`quota_alert` de `/api/etat`) et à la barre de la page |
 | Notifications | titre (« Autorisation demandée », « Question posée », « Échec », « Terminé »), session, outil, « à l'instant » sous une minute puis « depuis 3 min » (ce qui attend) ou « il y a 5 min » (une fin) ; « +N » ; les acquittées à part |
 | Compteur d'agents | par fournisseur, les sessions qui **travaillent ou attendent une réponse** (`running`, `waiting`) : Claude Desktop garde un processus par session ouverte, même inactive depuis des heures, qu'on ne compte pas (même choix que l'ancien rond, qui comptait les sessions `busy`). Pastille vide à zéro, « 99+ » au-delà de 99 |
-| Sessions, demandes | « Claude · Desktop », « opencode » ; « projet · titre » ; état « Travaille », « Attend une réponse », « Au repos », « En échec » ; « 84 846 tokens » ; durée depuis le début |
-
-Le pourcentage de contexte attendra une clé de configuration donnant la fenêtre de chaque modèle.
+| Sessions, demandes | « Claude · Desktop », « opencode » ; « projet · titre » ; état « Travaille », « Attend une réponse », « Au repos », « En échec » ; « 84 846 tokens · 42 % » ; durée depuis le début |
+| Contexte en % | tokens de contexte ÷ taille de la fenêtre, arrondi au plus proche : la taille donnée par l'outil (opencode) passe avant la table `context.windows` de la config (le plus long préfixe qui commence le nom du modèle) ; aucun token, aucune taille ou un calcul au-dessus de 100 % : pas de pourcentage (-1) |
+| Courbe 24 h d'un quota | 20 cases de 72 min finissant maintenant, la plus ancienne d'abord : dans chaque case la dernière mesure de la fenêtre en % arrondi, -1 sans mesure (historique des quotas, `quotas.Manager.Samples`) |
+| Heure | secondes depuis minuit à l'heure locale du serveur (`clock_s` des afficheurs : l'écran décompte entre deux instantanés) |
 
 ### Quotas
 

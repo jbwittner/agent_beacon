@@ -94,28 +94,25 @@ func SessionName(s core.Session) string {
 	return s.Project + " · " + s.Title
 }
 
-// ContextText : « 84 846 tokens » ; vide si inconnu.
-func ContextText(tokens int) string {
-	if tokens <= 0 {
-		return ""
-	}
-	return Thousands(tokens) + " tokens"
-}
-
 // SessionView : une session prête à afficher.
 type SessionView struct {
 	core.Session
 	Name       string `json:"name"`        // « projet · titre »
 	Label      string `json:"label"`       // « Claude · Desktop »
 	StateLabel string `json:"state_label"` // « Travaille »…
-	Context    string `json:"context"`     // « 84 846 tokens »
-	Duration   string `json:"duration"`    // depuis le début : « 1 h 05 »
-	DurationS  int    `json:"duration_s"`
+	Context    string `json:"context"`     // « 84 846 tokens · 42 % »
+	// ContextPercent : part du contexte utilisée ; -1 : inconnue.
+	ContextPercent int    `json:"context_percent"`
+	Duration       string `json:"duration"` // depuis le début : « 1 h 05 »
+	DurationS      int    `json:"duration_s"`
 }
 
-// Session : la vue d'une session.
-func Session(s core.Session, now time.Time) SessionView {
-	v := SessionView{Session: s, Name: SessionName(s), Label: OriginLabel(s), StateLabel: StateLabel(s.State), Context: ContextText(s.ContextTokens), DurationS: -1}
+// Session : la vue d'une session ; windows : tailles de contexte par
+// préfixe de modèle (config context.windows), pour le pourcentage.
+func Session(s core.Session, now time.Time, windows map[string]int) SessionView {
+	pct := ContextPercent(s.ContextTokens, s.ContextLimit, s.Model, windows)
+	v := SessionView{Session: s, Name: SessionName(s), Label: OriginLabel(s), StateLabel: StateLabel(s.State),
+		Context: ContextText(s.ContextTokens, pct), ContextPercent: pct, DurationS: -1}
 	if !s.Started.IsZero() {
 		v.DurationS = seconds(now.Sub(s.Started))
 		v.Duration = FormatDuration(now.Sub(s.Started))
@@ -162,13 +159,13 @@ type Activity struct {
 	Agents map[string]int `json:"agents"`
 }
 
-// Build : l'activité d'un instantané du cœur.
-func Build(snap core.Snapshot, now time.Time) Activity {
+// Build : l'activité d'un instantané du cœur ; windows : voir Session.
+func Build(snap core.Snapshot, now time.Time, windows map[string]int) Activity {
 	a := Activity{Sessions: []SessionView{}, Requests: []RequestView{}, Notices: []NoticeView{}, Dismissed: []NoticeView{}, Agents: Agents(snap.Sessions)}
 	sessions := map[string]core.Session{}
 	for _, s := range snap.Sessions {
 		sessions[s.ID] = s
-		a.Sessions = append(a.Sessions, Session(s, now))
+		a.Sessions = append(a.Sessions, Session(s, now, windows))
 	}
 	name := func(id string) string {
 		if n := SessionName(sessions[id]); n != "" {

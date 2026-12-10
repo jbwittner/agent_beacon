@@ -134,7 +134,7 @@ func (l *liveConfig) Save(values url.Values, version string) (web.SaveResult, er
 
 // ContextWindows : la table des tailles de contexte qui tourne (à lire
 // seulement) ; nil : aucune.
-func (l *liveConfig) ContextWindows() config.ContextWindows {
+func (l *liveConfig) ContextWindows() map[string]int {
 	if p := l.windows.Load(); p != nil {
 		return *p
 	}

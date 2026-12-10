@@ -268,7 +268,7 @@ func (s *Server) view(snap core.Snapshot, per period) view {
 	v.Period = per
 	v.QuotasTo = chartsTo(now).Local().Format("15:04")
 
-	a := display.Build(snap, now)
+	a := display.Build(snap, now, s.windows())
 	for _, x := range a.Sessions {
 		sv := sessionView{SessionView: x, Started: stamp(x.Session.Started, now), Updated: stamp(x.Session.Updated, now)}
 		if p := x.Session.Provider; p != "" {
@@ -423,7 +423,7 @@ func span(d time.Duration) string {
 // Quotas : ceux du cœur (mesures des planificateurs, données de test avec -demo) ;
 // un fournisseur sans mesure est montré « en attente ».
 func (s *Server) protocolInput(snap core.Snapshot, now time.Time) protocol.Input {
-	return protocol.Input{Core: snap, Quotas: snap.Quotas, Server: s.Version, Now: now}
+	return protocol.Input{Core: snap, Quotas: snap.Quotas, Server: s.Version, Now: now, ContextWindows: s.windows()}
 }
 
 // settingsText : « rubriques quotas, agents, … · répond aux permissions ·
@@ -512,4 +512,12 @@ func quotaCounts(q core.Quota) bool {
 		return !q.MeasuredAt.IsZero()
 	}
 	return true
+}
+
+// windows : la table des tailles de contexte, nil sans réglage.
+func (s *Server) windows() map[string]int {
+	if s.ContextWindows == nil {
+		return nil
+	}
+	return s.ContextWindows()
 }

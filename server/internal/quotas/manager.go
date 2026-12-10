@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/jbwittner/agent_beacon/server/internal/core"
+	"github.com/jbwittner/agent_beacon/server/internal/display"
 )
 
 // providers : ordre des fournisseurs (Details, lignes de démarrage).
@@ -242,6 +243,24 @@ func (m *Manager) Details() []Details {
 // Since : les mesures gardées de provider depuis from (courbes).
 func (m *Manager) Since(provider string, from time.Time) []Point {
 	return m.History.Since(provider, from)
+}
+
+// Samples : les mesures gardées de provider depuis from, pour la courbe
+// 24 h des afficheurs (display.History) ; nil sans historique.
+func (m *Manager) Samples(provider string, from time.Time) []display.Sample {
+	if m.History == nil {
+		return nil
+	}
+	points := m.History.Since(provider, from)
+	out := make([]display.Sample, 0, len(points))
+	for _, p := range points {
+		used := make(map[string]float64, len(p.Windows))
+		for name, v := range p.Windows {
+			used[name] = v.Used
+		}
+		out = append(out, display.Sample{At: p.At, Used: used})
+	}
+	return out
 }
 
 // StartupLine : ce qu'on sait des identifiants d'un fournisseur au

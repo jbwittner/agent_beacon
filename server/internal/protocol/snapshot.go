@@ -167,7 +167,10 @@ type Input struct {
 	Quotas  []core.Quota // mesures ; un fournisseur connu sans mesure est montré « en attente »
 	Server  string       // version du serveur
 	Message string       // message plein écran ; vide : aucun
-	Now     time.Time
+	// ContextWindows : tailles de contexte par préfixe de modèle (config
+	// context.windows), pour context_percent ; nil : pas de pourcentage.
+	ContextWindows map[string]int
+	Now            time.Time
 }
 
 // Settings : ce qu'une liaison envoie. Sections : les rubriques envoyées
@@ -259,7 +262,7 @@ func build(in Input, s Settings, seq, seen uint64, started bool) Snapshot {
 	on := s.Sections
 	details := on[SectionSessionDetails]
 	now := in.Now
-	a := display.Build(in.Core, now)
+	a := display.Build(in.Core, now, in.ContextWindows)
 	snap := Snapshot{
 		Type: TypeSnapshot, Seq: seq, Server: Fit(in.Server, MaxShort), Paused: in.Core.Paused, Message: Fit(in.Message, MaxMessage),
 		Quotas: []Quota{}, Agents: []Agent{}, Tools: []Tool{}, Sessions: []Session{}, Requests: []Request{}, Notifications: []Notice{},

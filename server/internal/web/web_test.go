@@ -130,6 +130,7 @@ func TestPageWithoutSources(t *testing.T) {
 
 func TestStateShowsCore(t *testing.T) {
 	s, src, c := setup(t)
+	s.ContextWindows = func() map[string]int { return map[string]int{"claude-": 200000} }
 	sink := src.Sink()
 	sink.Health(core.Health{State: core.Error, Reason: "outil absent"})
 	sink.Session(core.Session{ID: "s1", Tool: "claude-code", Origin: "Desktop", Project: "beacon", Title: "Refonte",
@@ -141,7 +142,7 @@ func TestStateShowsCore(t *testing.T) {
 	for _, want := range []string{
 		"<code>essai</code>", "outil absent", // source
 		"beacon · Refonte", "rm -rf &lt;build&gt;", "Nettoyer", "<code>allow_once</code> · <code>deny</code>", "300 s", // demande
-		"Claude · Desktop", "claude-opus-5-5", "42 000 tokens", `badge waiting">Attend une réponse`, // session
+		"Claude · Desktop", "claude-opus-5-5", "42 000 tokens · 21 %", `badge waiting">Attend une réponse`, // session
 		`badge permission">Autorisation demandée`, "à l&#39;instant", "Sessions en cours", "Agents par abonnement", // file, pastilles avec les sessions
 		"En pause", "10:00:00",
 	} {

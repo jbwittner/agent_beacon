@@ -234,7 +234,7 @@ func TestLabels(t *testing.T) {
 			t.Errorf("NoticeTitle(%s) = %q", k, got)
 		}
 	}
-	if ContextText(0) != "" || ContextText(84846) != "84 846 tokens" {
+	if ContextText(0, -1) != "" || ContextText(84846, -1) != "84 846 tokens" {
 		t.Error("ContextText")
 	}
 }
@@ -280,7 +280,7 @@ func TestBuild(t *testing.T) {
 			{ID: "c/s2#1", Kind: core.NoticeDone, SessionID: "c/s2", Since: now.Add(-5 * time.Minute)},
 		},
 	}
-	a := Build(snap, now)
+	a := Build(snap, now, nil)
 	if len(a.Sessions) != 2 || a.Sessions[0].Duration != "1 h 05" || a.Sessions[0].StateLabel != "Attend une réponse" || a.Sessions[1].DurationS != -1 {
 		t.Errorf("sessions : %+v", a.Sessions)
 	}

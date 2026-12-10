@@ -45,6 +45,7 @@ import (
 	"github.com/jbwittner/agent_beacon/server/internal/menubar"
 	"github.com/jbwittner/agent_beacon/server/internal/paths"
 	"github.com/jbwittner/agent_beacon/server/internal/presence"
+	"github.com/jbwittner/agent_beacon/server/internal/protocol"
 	"github.com/jbwittner/agent_beacon/server/internal/quotas"
 	"github.com/jbwittner/agent_beacon/server/internal/ressources"
 	"github.com/jbwittner/agent_beacon/server/internal/sims"
@@ -310,8 +311,11 @@ func serve(args []string) error {
 	}
 	live := &liveConfig{path: cfg.Path, core: c, logw: file, log: logger, icon: icon, timeout: &liveTimeout, hooks: hooksCheck, applied: cfg.Config, quotas: quotaManager, displays: links}
 	live.setWindows(cfg.Config.Context.Windows)
+	links.Input = func(snap core.Snapshot, now time.Time) protocol.Input {
+		return protocol.Input{Core: snap, Quotas: snap.Quotas, Now: now, ContextWindows: live.ContextWindows()}
+	}
 	page := &web.Server{Core: c, Version: version, Port: cfg.Web.Port, Log: logger, Info: info, Usage: usage, Token: token, Claude: claudeSrc, Hooks: hooksCheck,
-		PageToken: pageToken, Reprise: reprise, HooksAction: hooksAction(currentTimeout), Journal: recent, USB: ports, Config: live, IconStatus: icon.Status, Quotas: quotaDetails, Links: links, Displays: links.Store}
+		PageToken: pageToken, Reprise: reprise, HooksAction: hooksAction(currentTimeout), Journal: recent, USB: ports, Config: live, IconStatus: icon.Status, Quotas: quotaDetails, Links: links, Displays: links.Store, ContextWindows: live.ContextWindows}
 	ports.OnChange = func() {
 		linkPorts(links, ports)
 		page.Refresh()

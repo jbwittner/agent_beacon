@@ -122,6 +122,10 @@ type Server struct {
 	// Reprise : bilan de la reprise de beacon-host lu au démarrage (ligne de
 	// l'onglet Statut) ; nil : pas de ligne.
 	Reprise *quotas.Reprise
+	// ContextWindows : tailles de contexte par préfixe de modèle (config
+	// context.windows, réglable à chaud), pour le contexte en % ; nil : pas de
+	// pourcentage.
+	ContextWindows func() map[string]int
 
 	kmu   sync.Mutex
 	kicks map[chan struct{}]struct{}
