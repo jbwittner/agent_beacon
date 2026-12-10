@@ -28,11 +28,11 @@ constexpr int kDimHeight = 568;           // fond du détail : tout sauf la barr
 // Transcript (S36), sous la session (titre 112, méta 133, via 154).
 constexpr int kPromptY = 178;             // « ❯ prompt », deux lignes
 constexpr int kSaidY = kPromptY + 2 * tui::kLine;
-constexpr int kColumnsY = 256;            // actions | tâches, 5 lignes
-constexpr int kLowerY = 376;              // sous-agents | fichiers, 3 lignes au plus
+constexpr int kColumnsY = 250;            // actions | tâches, légende et 5 lignes (jusqu'à 376)
+constexpr int kLowerY = 378;              // sous-agents | fichiers, légende et 3 lignes (jusqu'à 462, Acquitter en 464)
 constexpr int kColW = 440;
 constexpr int kRightX = 520;
-constexpr int kTimeW = 64;                // durée ou +/- à droite d'une colonne
+constexpr int kTimeW = 84;                // durée ou +/- à droite d'une colonne (10 caractères)
 constexpr int kActionRows = 5;
 constexpr int kTaskRows = 5;
 constexpr int kAgentRows = 2;
@@ -43,6 +43,13 @@ constexpr int kHintW = kDenyX - 12 - kHintX;
 void add(std::string& d, const std::string& v) {
   d += v;
   d += '\x1f';
+}
+
+// ascii_minus : « − » (U+2212, que la police à chasse fixe n'a pas) en « - ».
+std::string ascii_minus(std::string s) {
+  const std::string minus = "\xE2\x88\x92";
+  for (size_t i = s.find(minus); i != std::string::npos; i = s.find(minus, i + 1)) s.replace(i, minus.size(), "-");
+  return s;
 }
 
 // place : pose obj en (x, y) d'écran dans le cadre.
@@ -231,6 +238,12 @@ void DetailView::build(const DetailState::View& v, const Snapshot& s, bool busy)
     head = {{std::string(state_glyph(v.session->state)) + " " + v.session->state_label, tui::kText, true},
             {"  · " + v.session->label, tui::kDim, false, true}};
   }
+  // Mode de permission de la session (transcript) : avant l'origine, en ambre
+  // quand l'outil ne demande plus rien.
+  if (!r && v.session && !head.empty() && s.has_focus && s.focus.session_id == v.session->id && s.focus.available &&
+      !s.focus.mode.empty()) {
+    head.insert(head.end() - 1, {"  · mode " + s.focus.mode, s.focus.mode_alert ? tui::kAmber : tui::kDim});
+  }
   if (!head.empty()) place(tui::line(panel_, head, kHeadW), kLeft, 66);
 
   // La commande en grand (deux lignes au plus), puis sa description.
@@ -335,9 +348,10 @@ void DetailView::transcript(const Focus& f) {
 
   // right : texte à droite d'une rangée (durée, +/-), gardé pour update s'il court.
   auto right = [&](int x, int y, const std::string& text, int64_t since_s) {
-    lv_obj_t* t = label(panel_, &beacon_mono_14, tui::kDim, since_s >= 0 ? clock_text(since_s) : text);
+    lv_obj_t* t = label(panel_, &beacon_mono_14, tui::kDim, since_s >= 0 ? clock_text(since_s) : ascii_minus(text));
     place(t, x + kColW - kTimeW, y);
     lv_obj_set_width(t, kTimeW);
+    lv_label_set_long_mode(t, LV_LABEL_LONG_CLIP);
     lv_obj_set_style_text_align(t, LV_TEXT_ALIGN_RIGHT, 0);
     if (since_s >= 0) running_.emplace_back(t, since_s);
   };
