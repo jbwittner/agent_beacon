@@ -10,7 +10,7 @@
 
 #include "protocol.h"
 #include "ui/mascot.h"
-#include "widgets.h"
+#include "ui/widgets.h"
 
 namespace beacon::crowpanel {
 

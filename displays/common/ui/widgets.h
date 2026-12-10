@@ -1,6 +1,7 @@
-// widgets.h — petits outils de mise en page partagés par les pages du
-// CrowPanel : conteneurs sans défilement (les glissements doivent atteindre
-// l'écran), étiquettes, recherches dans l'instantané.
+// ui/widgets.h — petits outils de mise en page (LVGL) communs aux écrans :
+// conteneurs sans défilement (les glissements doivent atteindre l'écran),
+// étiquettes, recherches dans l'instantané, comptes à rebours. Jamais
+// compilé par les tests C++ de displays/common (pas de LVGL).
 #pragma once
 
 #include <lvgl.h>
@@ -15,7 +16,7 @@
 #include "mascot_pose.h"
 #include "protocol.h"
 
-namespace beacon::crowpanel {
+namespace beacon {
 
 // box : conteneur nu (sans style, sans défilement, non cliquable).
 lv_obj_t* box(lv_obj_t* parent);
@@ -96,4 +97,4 @@ class Countdowns {
 // thin_bar : fine barre de compte à rebours (largeur, couleur), 0 à 1000.
 lv_obj_t* thin_bar(lv_obj_t* parent, int width, lv_color_t color);
 
-}  // namespace beacon::crowpanel
+}  // namespace beacon

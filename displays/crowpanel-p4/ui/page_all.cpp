@@ -5,7 +5,7 @@
 
 #include "fonts/fonts.h"
 #include "ui/palette.h"
-#include "widgets.h"
+#include "ui/widgets.h"
 
 namespace beacon::crowpanel {
 

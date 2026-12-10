@@ -55,9 +55,9 @@ Usage : ./dev.sh <commande> [arguments...]
   sim [console|<écran>] [options]
                      compile et lance un simulateur d'afficheur derrière un pty : le serveur
                      en marche (service ou run) l'ouvre comme une carte. console (défaut) :
-                     en mode texte, on répond au clavier (a N, r N, x N) ; crowpanel-p4 :
-                     la mise en page du CrowPanel dans une fenêtre SDL2 (LVGL téléchargé
-                     et vérifié au premier besoin)
+                     en mode texte, on répond au clavier (a N, r N, x N) ; crowpanel-p4,
+                     round-s3 : la mise en page de l'écran dans une fenêtre SDL2 (LVGL
+                     téléchargé et vérifié au premier besoin)
   captures <écran> [-o dossier] [scénario]
                      rejoue un scénario (défaut : displays/scenarios/visite.txt) dans le
                      simulateur de l'écran, sans fenêtre : un PNG par @shot (défaut :
@@ -189,7 +189,7 @@ LVGL_SHA256=34a955cdf3a2d005507b704e87357af669a114523b6d3f77b5344fdc68717bc6
 LVGL_CACHE=.cache/lvgl
 LVGL_DIR="$LVGL_CACHE/lvgl-$LVGL_VERSION"
 LV_FONT_CONV="lv_font_conv@1.5.3"   # version figée : polices reproductibles
-SCREENS=(crowpanel-p4)              # écrans qui ont un simulateur graphique
+SCREENS=(crowpanel-p4 round-s3)     # écrans qui ont un simulateur graphique
 
 need_sdl2() {
   command -v sdl2-config >/dev/null || {

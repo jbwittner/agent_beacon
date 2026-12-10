@@ -48,6 +48,16 @@ TEST(pager_retour_a_tout_apres_inactivite) {
   CHECK_EQ(p.index(), size_t(0));
 }
 
+TEST(pager_jamais_de_retour) {
+  Pager p(Pager::kNever);  // le rond garde la page choisie
+  p.set_pages({"claude", "copilot", "agents"});
+  p.select("agents", 5000);
+  p.tick(5000 + 365ull * 24 * 3600 * 1000);
+  CHECK_EQ(p.current(), std::string("agents"));
+  p.tick(4000);  // horloge revenue en arrière : rien non plus
+  CHECK_EQ(p.current(), std::string("agents"));
+}
+
 TEST(pager_glissement_sans_boucler) {
   Pager p;
   p.set_pages({"a", "b"});

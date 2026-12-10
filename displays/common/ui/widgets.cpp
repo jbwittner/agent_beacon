@@ -1,8 +1,8 @@
-#include "widgets.h"
+#include "ui/widgets.h"
 
 #include "ui/palette.h"
 
-namespace beacon::crowpanel {
+namespace beacon {
 
 lv_obj_t* box(lv_obj_t* parent) {
   lv_obj_t* b = lv_obj_create(parent);
@@ -77,9 +77,9 @@ void Targets::on_click(lv_event_t* e) {
   if (item->owner->open_) item->owner->open_(item->session, item->notice);
 }
 
-}  // namespace beacon::crowpanel
+}  // namespace beacon
 
-namespace beacon::crowpanel {
+namespace beacon {
 
 std::string clock_text(int64_t s) {
   if (s < 0) s = 0;
@@ -128,4 +128,4 @@ lv_obj_t* thin_bar(lv_obj_t* parent, int width, lv_color_t color) {
   return bar;
 }
 
-}  // namespace beacon::crowpanel
+}  // namespace beacon

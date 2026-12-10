@@ -40,6 +40,7 @@ void Pager::previous(uint64_t now_ms) {
 void Pager::touch(uint64_t now_ms) { last_touch_ = now_ms; }
 
 void Pager::tick(uint64_t now_ms) {
+  if (idle_ms_ == kNever) return;
   if (index_ != 0 && now_ms - last_touch_ >= idle_ms_) index_ = 0;
 }
 

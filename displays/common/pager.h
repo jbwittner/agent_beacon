@@ -19,7 +19,8 @@ namespace beacon {
 class Pager {
  public:
   // idle_ms : temps sans toucher (touch, select, next, previous) avant le
-  // retour à la première page.
+  // retour à la première page ; kNever : jamais (la page choisie reste).
+  static constexpr uint64_t kNever = UINT64_MAX;
   explicit Pager(uint64_t idle_ms = 60000);
 
   // set_pages : nouvelles pages, la première est l'accueil ; la page

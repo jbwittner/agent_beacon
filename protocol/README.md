@@ -56,7 +56,7 @@ sequenceDiagram
 
 ### `hello`
 
-Premier message, à chaque connexion, répété toutes les 2 s tant que le serveur ne s'est pas manifesté, et de nouveau dès 12 s sans message du serveur (le serveur ne lit qu'à ce moment-là, il n'écrit rien avant, et ferme le port sans `hello` en 45 s). Exemples : [`examples/hello-round-s3.json`](examples/hello-round-s3.json) (rond : quotas, agents, notifications, sans boutons), [`examples/hello-crowpanel-p4.json`](examples/hello-crowpanel-p4.json) (CrowPanel : tout, avec boutons, 32 Kio).
+Premier message, à chaque connexion, répété toutes les 2 s tant que le serveur ne s'est pas manifesté, et de nouveau dès 12 s sans message du serveur (le serveur ne lit qu'à ce moment-là, il n'écrit rien avant, et ferme le port sans `hello` en 45 s). Exemples : [`examples/hello-round-s3.json`](examples/hello-round-s3.json) (rond : quotas, agents, notifications, demandes et sessions pour sa page Agents, sans boutons), [`examples/hello-crowpanel-p4.json`](examples/hello-crowpanel-p4.json) (CrowPanel : tout, avec boutons, 32 Kio).
 
 | Champ | Type | Sens |
 | --- | --- | --- |
@@ -117,7 +117,7 @@ Le catalogue est côté serveur : y ajouter une rubrique est du code serveur ; a
 
 ### `snapshot`
 
-Tout ce que l'afficheur doit montrer. Il remplace entièrement le précédent : ce qui n'y est plus a disparu (décidé, retiré ailleurs, acquitté). Exemples, construits par le serveur à partir du même état, pour les fiches neuves des deux exemples de `hello` : [`examples/snapshot-round-s3.json`](examples/snapshot-round-s3.json) (rond : quotas, agents, notifications avec les détails de session, sans réponses), [`examples/snapshot-crowpanel-p4.json`](examples/snapshot-crowpanel-p4.json) (CrowPanel : toutes les rubriques, avec les réponses), [`examples/snapshot-empty.json`](examples/snapshot-empty.json) (rien en cours, quotas pas encore mesurés).
+Tout ce que l'afficheur doit montrer. Il remplace entièrement le précédent : ce qui n'y est plus a disparu (décidé, retiré ailleurs, acquitté). Exemples, construits par le serveur à partir du même état, pour les fiches neuves des deux exemples de `hello` : [`examples/snapshot-round-s3.json`](examples/snapshot-round-s3.json) (rond : quotas, agents, notifications, demandes et sessions avec les détails de session, sans réponses), [`examples/snapshot-crowpanel-p4.json`](examples/snapshot-crowpanel-p4.json) (CrowPanel : toutes les rubriques, avec les réponses), [`examples/snapshot-empty.json`](examples/snapshot-empty.json) (rien en cours, quotas pas encore mesurés).
 
 | Champ | Sens |
 | --- | --- |

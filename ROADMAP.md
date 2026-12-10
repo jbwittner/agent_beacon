@@ -143,11 +143,11 @@ Code jetable ; chaque essai laisse une note de constats dans `docs/essais/`.
 
 ## 6 · Écran rond
 
-- [ ] Simulateur SDL 480×480 et scénarios de captures.
-- [ ] Quotas du fournisseur choisi, glissement, points de page, badge d'agents (F28, F29).
+- [x] Simulateur SDL 480×480 et scénarios de captures. Fait en S24 : simulateur graphique mis en commun avec le CrowPanel (`displays/common/host/lvgl_sim.*`, coins hors du cadran transparents dans les captures), `./dev.sh sim round-s3`, `./dev.sh captures round-s3`, scénarios `rond.txt` et `rond-etats.txt`, captures dans [la doc](docs/afficheurs/round-s3.md) comparées à celles de `v1.4.0`.
+- [x] Quotas du fournisseur choisi, glissement, points de page, badge d'agents (F28, F29). Fait en S24 dans le simulateur ([conception](docs/superpowers/specs/2026-12-10-crowpanel-mise-en-page-design.md#et-lécran-rond)) : une page par fournisseur, anneaux colorés par niveau, mascotte animée et ses réactions, « ● N en cours » / « 🔔 N attend » à la place de la pastille, page Agents en dernier point (titres, comptes à rebours des demandes, « +N au repos »), la page choisie reste, pause en points orange au bord ; le rond annonce aussi `requests` et `sessions`.
 - [ ] Notifications plein écran en file, appui = suivante, retour aux quotas, sons (F30, F19).
 - [ ] Écran de démarrage avec version, « Déconnecté », message plein écran du serveur (F31).
-- [ ] Doc : `docs/afficheurs/round-s3.md`.
+- [ ] Doc : `docs/afficheurs/round-s3.md` (commencée en S24 : simulateur, pages, comparaison avec `v1.4.0` ; la carte en S26).
 
 Le passage sur la carte (S26) peut se faire dès que le simulateur est validé : le rond n'a plus d'hôte depuis S5.
 

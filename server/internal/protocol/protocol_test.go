@@ -108,7 +108,7 @@ func TestDisplayExamples(t *testing.T) {
 		}
 	}
 	round, panel := helloExample(t, "hello-round-s3.json"), helloExample(t, "hello-crowpanel-p4.json")
-	if round.Model != ModelRound || round.CanReply || !slices.Equal(round.Sections, []Section{SectionQuotas, SectionAgents, SectionNotifications}) {
+	if round.Model != ModelRound || round.CanReply || !slices.Equal(round.Sections, []Section{SectionQuotas, SectionAgents, SectionNotifications, SectionRequests, SectionSessions}) {
 		t.Errorf("rond : %+v", round)
 	}
 	if panel.Model != ModelCrowPanel || !panel.CanReply || !slices.Equal(panel.Sections, Catalog[:len(Catalog)-1]) {

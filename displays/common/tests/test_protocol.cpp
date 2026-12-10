@@ -5,6 +5,8 @@
 
 #include <set>
 
+#include "../../crowpanel-p4/ui/hello.h"
+#include "../../round-s3/ui/hello.h"
 #include "../json.h"
 #include "check.h"
 
@@ -144,10 +146,13 @@ TEST(protocole_instantane_crowpanel) {
 
 TEST(protocole_instantane_rond) {
   Snapshot s = snapshot_of("snapshot-round-s3.json");
-  CHECK(s.requests.empty());
-  CHECK(s.sessions.empty());
+  CHECK(!s.requests.empty());
+  for (const auto& r : s.requests) CHECK(r.answers.empty());  // can_reply faux : montrer seulement
+  CHECK(!s.sessions.empty());
+  CHECK(!s.sessions[0].name.empty());  // session_details coché
+  CHECK(s.tools.empty());              // rubrique non annoncée
   CHECK(!s.notifications.empty());
-  CHECK(!s.notifications[0].session.empty());  // session_details coché
+  CHECK(!s.notifications[0].session.empty());
 }
 
 TEST(protocole_instantane_vide) {
@@ -173,10 +178,11 @@ TEST(protocole_result_et_error) {
 }
 
 TEST(protocole_messages_de_l_afficheur_valent_les_exemples) {
-  Hello round{"rond-3c84a1f0", "round-s3", "2.0.0", false, true, {"quotas", "agents", "notifications"}, 16384};
+  // Les hello des écrans eux-mêmes (ui/hello.h, sans LVGL) : les exemples
+  // disent ce que les firmwares annoncent vraiment.
+  Hello round = round_s3::hello("rond-3c84a1f0", "2.0.0");
+  Hello crow = crowpanel::hello("crowpanel-9f2e04b7", "1.0.0");
   same_json(encode_hello(round), "hello-round-s3.json");
-  Hello crow{"crowpanel-9f2e04b7", "crowpanel-p4", "1.0.0", true, true,
-             {"quotas", "quota_history", "agents", "tools", "notifications", "requests", "sessions"}, 32768};
   same_json(encode_hello(crow), "hello-crowpanel-p4.json");
   same_json(encode_decision("claude-code/toolu_01ABCD", kAllowOnce), "decision-allow.json");
   same_json(encode_decision("claude-code/toolu_01ABCD", kDeny), "decision-deny.json");
