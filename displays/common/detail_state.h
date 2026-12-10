@@ -43,10 +43,12 @@ class DetailState {
   bool holds_request(const Snapshot& s);
 
   // decide / dismiss : le geste sur la demande ou la notification montrée.
-  // Pendant l'attente d'un result (busy), rien n'est envoyé et Sent est
-  // rendu.
-  Link::Gesture decide(Link& link, std::string_view answer, uint64_t now_ms);
-  Link::Gesture dismiss(Link& link, uint64_t now_ms);
+  // expected : id de la demande (notification) que le panneau dessinait au
+  // moment de l'appui ; une autre à sa place → Unknown, rien d'envoyé (vide :
+  // pas de contrôle). Pendant l'attente d'un result (busy), rien n'est envoyé
+  // et Sent est rendu.
+  Link::Gesture decide(Link& link, std::string_view answer, uint64_t now_ms, std::string_view expected = {});
+  Link::Gesture dismiss(Link& link, uint64_t now_ms, std::string_view expected = {});
   void on_result(const Result& r, uint64_t now_ms);
   void tick(uint64_t now_ms);
 
@@ -54,12 +56,14 @@ class DetailState {
   // decided : une décision acceptée par le serveur pour cette demande (les
   // boutons restent grisés jusqu'à ce qu'elle disparaisse de l'instantané).
   bool decided(const Request& r) const { return !decided_.empty() && r.id == decided_; }
-  // feedback : le texte de retour à montrer ; vide : rien.
-  std::string feedback(uint64_t now_ms) const;
+  // feedback : le texte de retour à montrer ; vide : rien. subject : la
+  // demande (notification) montrée maintenant ; un retour qui parlait d'une
+  // autre n'est pas montré (vide : pas de contrôle).
+  std::string feedback(uint64_t now_ms, std::string_view subject = {}) const;
 
  private:
   void sent(Link::Gesture g, std::string what, std::string id, std::string ok_text, uint64_t now_ms);
-  void say(std::string text, uint64_t now_ms);
+  void say(std::string text, uint64_t now_ms, std::string subject = "");
 
   bool open_ = false;
   std::string session_id_, notice_id_;
@@ -70,6 +74,7 @@ class DetailState {
   std::string decided_;  // demande dont la décision a été acceptée
   std::string feedback_;
   uint64_t feedback_until_ = 0;  // 0 avec busy_ : jusqu'au result
+  std::string feedback_subject_;  // id dont parle le retour ; vide : tous
 };
 
 // gesture_text : pourquoi un geste n'est pas parti, en français ; vide pour

@@ -69,6 +69,7 @@ class DetailView {
   lv_obj_t* feedback_ = nullptr;   // « Envoyé… », résultat, erreur
   lv_obj_t* hint_ = nullptr;       // texte de la rangée des boutons quand rien d'autre
   int64_t total_s_ = 0;            // durée totale de la demande (barre)
+  std::string subject_;  // demande (ou notification) dessinée : les gestes la visent
 };
 
 }  // namespace beacon::crowpanel

@@ -167,3 +167,25 @@ TEST(detail_decidee_plus_rien_ne_part) {
   CHECK_EQ(b.sent.size(), size_t(1));
   CHECK_EQ(b.d.feedback(b.now + 500), std::string("Autoris\xC3\xA9"));
 }
+
+// Le geste vise la demande que le panneau montrait : si une autre l'a
+// remplacée entre-temps (même session), rien ne part.
+TEST(detail_geste_lie_a_la_demande_dessinee) {
+  Bench b;
+  b.d.open_session("claude-code/sess-1");
+  CHECK(b.d.decide(b.link, kAllowOnce, b.now, "claude-code/autre") == Link::Gesture::Unknown);
+  CHECK(b.sent.empty());
+  CHECK(b.d.decide(b.link, kAllowOnce, b.now, "claude-code/toolu_01ABCD") == Link::Gesture::Sent);
+  CHECK_EQ(b.sent.size(), size_t(1));
+}
+
+// Le texte de retour ne vaut que pour la demande (ou notification) dont il
+// parle : une nouvelle demande de la même session ne montre pas « Autorisé ».
+TEST(detail_retour_lie_a_sa_demande) {
+  Bench b;
+  b.d.open_session("claude-code/sess-1");
+  b.d.decide(b.link, kAllowOnce, b.now, "claude-code/toolu_01ABCD");
+  b.d.on_result(Result{"decision", "claude-code/toolu_01ABCD", true, ""}, b.now);
+  CHECK_EQ(b.d.feedback(b.now, "claude-code/toolu_01ABCD"), std::string("Autoris\xC3\xA9"));
+  CHECK_EQ(b.d.feedback(b.now, "claude-code/toolu_02"), std::string(""));
+}

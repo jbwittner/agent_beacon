@@ -9,7 +9,7 @@
 //       piloter à la place du serveur. Fermer la fenêtre ou Ctrl-C arrête.
 //
 //   ./dev.sh captures crowpanel-p4 [-o dossier] [scénario]
-//       (@touch : un doigt virtuel appuie 100 ms à la position donnée)
+//       (@touch : un doigt virtuel appuie 100 ms à la position donnée ; @drag : il glisse)
 //       (programme -captures DOSSIER SCÉNARIO) sans fenêtre ni pty, avec une
 //       horloge virtuelle : rejoue le scénario aussi vite que possible, un PNG
 //       DOSSIER/<nom>.png par @shot, puis s'arrête. Comme le joueur du
@@ -234,7 +234,7 @@ uint16_t g_frame[kWidth * kHeight];  // RGB565, ce que recevrait la dalle
 
 void flush_cb(lv_display_t* disp, const lv_area_t*, uint8_t*) { lv_display_flush_ready(disp); }
 
-// Doigt virtuel des captures : @touch appuie à (x, y) pendant 100 ms.
+// Doigt virtuel des captures : @touch appuie à (x, y) pendant 100 ms, @drag glisse.
 struct Finger {
   int32_t x = 0, y = 0;
   bool down = false;
@@ -362,6 +362,18 @@ int run_captures(const Options& opt) {
       case beacon::host::Step::Kind::Touch:
         g_finger = {step.x, step.y, true};
         advance(kStepMs);
+        g_finger.down = false;
+        advance(kStepMs);
+        break;
+      case beacon::host::Step::Kind::Drag:
+        // Doigt posé au départ, six pas jusqu'à l'arrivée, relevé là.
+        g_finger = {step.x, step.y, true};
+        advance(kStepMs);
+        for (int i = 1; i <= 6; ++i) {
+          g_finger.x = step.x + (step.x2 - step.x) * i / 6;
+          g_finger.y = step.y + (step.y2 - step.y) * i / 6;
+          advance(kStepMs);
+        }
         g_finger.down = false;
         advance(kStepMs);
         break;

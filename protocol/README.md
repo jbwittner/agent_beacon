@@ -216,14 +216,14 @@ Poignée de main refusée : version du protocole différente, ou `id` déjà rel
 
 ## Réduction à la taille maximale
 
-Un instantané encodé ne dépasse **jamais** `max_bytes` (saut de ligne compris). S'il dépasse, le serveur retire, dans cet ordre, en comptant chaque élément retiré dans le champ `…_more` de sa liste :
+Un instantané encodé ne dépasse **jamais** `max_bytes` (saut de ligne compris). S'il dépasse, le serveur retire d'abord les **courbes des quotas** (`history` vidé dans toutes les fenêtres, rubrique `quota_history`) ; si cela ne suffit pas, il retire, dans cet ordre, en comptant chaque élément retiré dans le champ `…_more` de sa liste :
 
 1. les sessions au repos (`done`, `failed`), la plus ancienne d'abord ;
 2. les sessions actives (`running`, `waiting`), la plus ancienne d'abord ;
 3. les demandes, la plus ancienne d'abord ;
 4. les notifications, la moins prioritaire d'abord.
 
-Les **quotas**, les **agents** et la **première notification** restent, et `more` compte toute la file, sauf au dernier recours décrit ci-après. Le serveur retire le moins possible : un élément de plus ne tiendrait pas. Si cela ne suffit pas encore (cas pathologique : beaucoup de fournisseurs, textes énormes), il raccourcit les textes de ce qui reste (« … ») ; en dernier recours seulement, les derniers quotas et agents partent, un par un, et si cela ne suffit toujours pas il n'envoie plus que l'en-tête (`type`, `seq`, `paused`, listes vides, les `…_more` comptant les éléments retirés, `server`, `message`, `more` et `sound` vides) : quotas, agents et première notification compris, plus rien n'est alors garanti.
+Les **quotas**, les **agents** et la **première notification** restent, et `more` compte toute la file, sauf au dernier recours décrit ci-après. Le serveur retire le moins possible : un élément de plus ne tiendrait pas. Si cela ne suffit pas encore (cas pathologique : beaucoup de fournisseurs, textes énormes), il raccourcit les textes de ce qui reste (« … ») ; en dernier recours seulement, les onglets (`tools`) puis les derniers quotas et agents partent, un par un, et si cela ne suffit toujours pas il n'envoie plus que l'en-tête (`type`, `seq`, `paused`, `clock_s`, listes vides, les `…_more` comptant les éléments retirés, `server`, `message`, `more` et `sound` vides) : quotas, agents et première notification compris, plus rien n'est alors garanti.
 
 `sound` et `new` sont calculés sur la file entière, avant la réduction : ils peuvent porter sur une notification retirée de l'instantané (comptée dans `notifications_more`). L'afficheur sonne quand même, et montre « +N » ; la notification apparaîtra quand la place le permettra, sans sonner de nouveau.
 

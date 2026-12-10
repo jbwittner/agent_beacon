@@ -213,6 +213,7 @@ func TestContextWindowsFile(t *testing.T) {
 	data, _ := json.Marshal(map[string]any{"context": map[string]any{"windows": big}})
 	for _, bad := range []string{
 		`{"context": {"windows": {"": 1000}}}`,
+		`{"context": {"windows": {"gpt-": 128000, "gpt-": 5}}}`, // préfixe en double
 		`{"context": {"windows": {"claude-": -1}}}`,
 		`{"context": {"windows": {"claude-": "200000"}}}`,
 		`{"context": {"windows": {"a=b": 1000}}}`,

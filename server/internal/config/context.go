@@ -1,6 +1,7 @@
 package config
 
 import (
+	"bytes"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -113,14 +114,34 @@ func validPrefix(p string) error {
 
 // UnmarshalJSON remplace toute la table (le décodage par défaut ajouterait
 // les entrées du fichier à celles des valeurs par défaut) ; null : table
-// vide.
+// vide. Un préfixe en double est refusé (encoding/json garderait le
+// dernier sans rien dire).
 func (w *ContextWindows) UnmarshalJSON(data []byte) error {
 	var m map[string]int
 	if err := json.Unmarshal(data, &m); err != nil {
 		return err
 	}
 	if m == nil {
-		m = map[string]int{}
+		*w = ContextWindows{}
+		return nil
+	}
+	dec := json.NewDecoder(bytes.NewReader(data))
+	dec.Token() // {
+	seen := map[string]bool{}
+	for dec.More() {
+		tok, err := dec.Token()
+		if err != nil {
+			return err
+		}
+		key, _ := tok.(string)
+		if seen[key] {
+			return fmt.Errorf("context.windows : préfixe %q en double", key)
+		}
+		seen[key] = true
+		var skip json.RawMessage
+		if err := dec.Decode(&skip); err != nil {
+			return err
+		}
 	}
 	*w = m
 	return nil

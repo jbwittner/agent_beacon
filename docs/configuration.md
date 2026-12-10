@@ -113,6 +113,6 @@ Exemple, sans « Terminé » :
 | --- | --- | --- | --- |
 | `context.windows` | `{"claude-": 200000}` | au plus 32 entrées ; préfixe de 1 à 64 caractères sans espace, `=` ni `,` ; 1 à 10 000 000 tokens | Tokens de contexte par **préfixe de nom de modèle**, pour le contexte en % de la page et des afficheurs (« 84 846 tokens · 42 % »). Le plus long préfixe qui commence le nom du modèle l'emporte (`claude-opus-5-5` passe avant `claude-`). La taille donnée par l'outil passe avant la table (opencode la donne pour ses modèles, Claude Code jamais). Un calcul au-dessus de 100 % (session à 1 M de contexte non déclarée) ne montre pas de pourcentage plutôt qu'un chiffre faux. Table vide : pas de pourcentage. |
 
-Dans le fichier, la table est un objet qui **remplace** celle par défaut (`{"context": {"windows": {"claude-": 200000, "gpt-5": 400000}}}` ; `null` = table vide). Dans l'onglet Réglages, c'est un champ texte d'une entrée `préfixe = tokens` par ligne.
+Dans le fichier, la table est un objet qui **remplace** celle par défaut (un préfixe en double est refusé) (`{"context": {"windows": {"claude-": 200000, "gpt-5": 400000}}}` ; `null` = table vide). Dans l'onglet Réglages, c'est un champ texte d'une entrée `préfixe = tokens` par ligne.
 
 **À chaud** : la nouvelle table sert dès le prochain rendu de la page et le prochain instantané des afficheurs.

@@ -26,12 +26,16 @@ bool number(std::string_view s, int& out) {
   return true;
 }
 
-// touch_args : « x y », deux entiers positifs ou nuls séparés d'espaces.
-bool touch_args(std::string_view arg, int& x, int& y) {
-  size_t sp = arg.find(' ');
-  if (sp == std::string_view::npos) return false;
-  std::string_view rest = trim(arg.substr(sp + 1));
-  return rest.find(' ') == std::string_view::npos && number(arg.substr(0, sp), x) && number(rest, y);
+// coords : exactement n entiers positifs ou nuls séparés d'espaces.
+bool coords(std::string_view arg, std::initializer_list<int*> out) {
+  for (int* v : out) {
+    arg = trim(arg);
+    size_t sp = arg.find(' ');
+    std::string_view word = arg.substr(0, sp);
+    if (word.empty() || !number(word, *v)) return false;
+    arg = sp == std::string_view::npos ? std::string_view() : arg.substr(sp + 1);
+  }
+  return trim(arg).empty();
 }
 
 }  // namespace
@@ -77,14 +81,19 @@ bool parse_scenario(std::string_view text, std::vector<Step>& out, std::string& 
         step.kind = Step::Kind::Shot;
         step.name = std::string(arg);
       } else if (cmd == "@touch") {
-        if (!touch_args(arg, step.x, step.y)) {
+        if (!coords(arg, {&step.x, &step.y})) {
           return fail(error, n, "@touch attend deux coordonnées : \"" + std::string(arg) + "\"");
         }
         step.kind = Step::Kind::Touch;
+      } else if (cmd == "@drag") {
+        if (!coords(arg, {&step.x, &step.y, &step.x2, &step.y2})) {
+          return fail(error, n, "@drag attend quatre coordonnées : \"" + std::string(arg) + "\"");
+        }
+        step.kind = Step::Kind::Drag;
       } else if (cmd == "@quit") {
         step.kind = Step::Kind::Quit;
       } else {
-        return fail(error, n, "commande inconnue " + std::string(cmd) + " (@wait, @shot, @touch, @quit)");
+        return fail(error, n, "commande inconnue " + std::string(cmd) + " (@wait, @shot, @touch, @drag, @quit)");
       }
     } else {
       return fail(error, n, "ni message JSON, ni commande @, ni commentaire //");

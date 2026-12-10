@@ -23,6 +23,8 @@
 //	              eux-mêmes le scénario pour écrire le PNG : -captures)
 //	@touch <x> <y> appui bref à cette position (pixels de l'écran) ; ici
 //	              une pause (Player.Pause) : le toucher se fait à la main
+//	@drag <x> <y> <x2> <y2> glissement du doigt de (x, y) à (x2, y2) ; ici aussi
+//	              une pause : le geste se fait à la main
 //	              (les simulateurs graphiques le rejouent : -captures)
 //	@quit         fin du scénario (sinon le joueur continue le battement
 //	              jusqu'à Ctrl-C)
@@ -51,6 +53,7 @@ const (
 	Wait              // attendre Duration
 	Shot              // capture : Name
 	Touch             // toucher l'écran en X, Y
+	Drag              // glisser le doigt de X, Y à X2, Y2
 	Quit              // fin
 )
 
@@ -62,7 +65,8 @@ type Step struct {
 	Type     string // Send : type du message
 	Duration time.Duration
 	Name     string
-	X, Y     int // Touch : position en pixels de l'écran
+	X, Y     int // Touch, Drag : position (départ) en pixels de l'écran
+	X2, Y2   int // Drag : arrivée
 }
 
 // Parse lit un scénario. Erreur (avec le numéro de ligne) : JSON invalide,
@@ -114,10 +118,16 @@ func Parse(r io.Reader) ([]Step, error) {
 					return nil, fmt.Errorf("ligne %d : @touch attend deux coordonnées : %q", n, arg)
 				}
 				steps = append(steps, Step{Line: n, Kind: Touch, X: x, Y: y})
+			case "@drag":
+				c, ok := coordArgs(arg, 4)
+				if !ok {
+					return nil, fmt.Errorf("ligne %d : @drag attend quatre coordonnées : %q", n, arg)
+				}
+				steps = append(steps, Step{Line: n, Kind: Drag, X: c[0], Y: c[1], X2: c[2], Y2: c[3]})
 			case "@quit":
 				steps = append(steps, Step{Line: n, Kind: Quit})
 			default:
-				return nil, fmt.Errorf("ligne %d : commande inconnue %s (@wait, @shot, @touch, @quit)", n, cmd)
+				return nil, fmt.Errorf("ligne %d : commande inconnue %s (@wait, @shot, @touch, @drag, @quit)", n, cmd)
 			}
 		default:
 			return nil, fmt.Errorf("ligne %d : ni message JSON, ni commande @, ni commentaire //", n)
@@ -197,6 +207,11 @@ func (p *Player) Run(ctx context.Context, steps []Step) error {
 			}
 		case Touch:
 			p.printf("# toucher (%d, %d) : à faire à la main (ligne %d)\n", s.X, s.Y, s.Line)
+			if done, err := p.idle(ctx, p.Pause); done || err != nil {
+				return err
+			}
+		case Drag:
+			p.printf("# glisser de (%d, %d) à (%d, %d) : à faire à la main (ligne %d)\n", s.X, s.Y, s.X2, s.Y2, s.Line)
 			if done, err := p.idle(ctx, p.Pause); done || err != nil {
 				return err
 			}
@@ -342,14 +357,26 @@ func (p *Player) idle(ctx context.Context, d time.Duration) (done bool, err erro
 
 // touchArgs : « x y », deux entiers positifs ou nuls.
 func touchArgs(arg string) (x, y int, ok bool) {
+	c, ok := coordArgs(arg, 2)
+	if !ok {
+		return 0, 0, false
+	}
+	return c[0], c[1], true
+}
+
+// coordArgs : exactement n entiers positifs ou nuls.
+func coordArgs(arg string, n int) ([]int, bool) {
 	parts := strings.Fields(arg)
-	if len(parts) != 2 {
-		return 0, 0, false
+	if len(parts) != n {
+		return nil, false
 	}
-	x, errX := strconv.Atoi(parts[0])
-	y, errY := strconv.Atoi(parts[1])
-	if errX != nil || errY != nil || x < 0 || y < 0 {
-		return 0, 0, false
+	out := make([]int, n)
+	for i, p := range parts {
+		v, err := strconv.Atoi(p)
+		if err != nil || v < 0 {
+			return nil, false
+		}
+		out[i] = v
 	}
-	return x, y, true
+	return out, true
 }

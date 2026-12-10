@@ -491,6 +491,12 @@ func reduce(full Snapshot, max int, plan []removal) Snapshot {
 	if fits(full, max) {
 		return full
 	}
+	// Les courbes des quotas partent d'abord : décoration, jamais au prix
+	// d'une demande ou d'une notification.
+	full = withoutHistory(full)
+	if fits(full, max) {
+		return full
+	}
 	best := apply(full, plan, len(plan))
 	if !fits(best, max) {
 		return squeeze(best, max)
@@ -563,7 +569,7 @@ func squeeze(snap Snapshot, max int) Snapshot {
 		return snap
 	}
 	return Snapshot{
-		Type: TypeSnapshot, Seq: snap.Seq, Paused: snap.Paused,
+		Type: TypeSnapshot, Seq: snap.Seq, Paused: snap.Paused, ClockS: snap.ClockS,
 		Quotas: []Quota{}, Agents: []Agent{}, Tools: []Tool{}, Sessions: []Session{}, Requests: []Request{}, Notifications: []Notice{},
 		SessionsMore: snap.SessionsMore + len(snap.Sessions), RequestsMore: snap.RequestsMore + len(snap.Requests),
 		NotificationsMore: snap.NotificationsMore + len(snap.Notifications),

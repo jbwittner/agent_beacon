@@ -932,3 +932,32 @@ func TestNoticeSessionID(t *testing.T) {
 		t.Errorf("session_id : %v", got)
 	}
 }
+
+// Trop gros : les courbes partent avant toute session, demande ou
+// notification (une demande ne disparaît jamais pour garder une courbe).
+func TestReduceDropsHistoryBeforeRequests(t *testing.T) {
+	in := fixture()
+	s := AllSettings()
+	delete(s.Sections, SectionQuotaHistory)
+	bare := Preview(in, s)
+	size := encodedLen(t, bare)
+	if size < MinMaxBytes {
+		t.Fatalf("fixture trop petite (%d octets) pour ce test", size)
+	}
+	s = AllSettings()
+	s.MaxBytes = size
+	got := Preview(in, s)
+	if got.SessionsMore+got.RequestsMore+got.NotificationsMore != 0 {
+		t.Errorf("retirés : %d sessions, %d demandes, %d notifications", got.SessionsMore, got.RequestsMore, got.NotificationsMore)
+	}
+	for _, q := range got.Quotas {
+		for _, w := range q.Windows {
+			if len(w.History) != 0 {
+				t.Errorf("courbe gardée : %s %s", q.Provider, w.Name)
+			}
+		}
+	}
+	if len(got.Requests) > 0 && got.Requests[0].Text != bare.Requests[0].Text {
+		t.Error("commande raccourcie")
+	}
+}

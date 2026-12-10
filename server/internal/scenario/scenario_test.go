@@ -328,7 +328,22 @@ func TestParseTouch(t *testing.T) {
 		t.Errorf("erreur : %v", err)
 	}
 	_, err = Parse(strings.NewReader("@toucher 1 2\n"))
-	if err == nil || err.Error() != "ligne 1 : commande inconnue @toucher (@wait, @shot, @touch, @quit)" {
+	if err == nil || err.Error() != "ligne 1 : commande inconnue @toucher (@wait, @shot, @touch, @drag, @quit)" {
 		t.Errorf("erreur : %v", err)
+	}
+}
+
+func TestParseDrag(t *testing.T) {
+	steps, err := Parse(strings.NewReader("@drag 196 500 600 510\n"))
+	if err != nil || len(steps) != 1 {
+		t.Fatalf("%v %v", steps, err)
+	}
+	if s := steps[0]; s.Kind != Drag || s.X != 196 || s.Y != 500 || s.X2 != 600 || s.Y2 != 510 {
+		t.Errorf("étape : %+v", s)
+	}
+	for _, bad := range []string{"@drag", "@drag 1 2", "@drag 1 2 3", "@drag 1 2 3 -4", "@drag 1 2 3 4 5"} {
+		if _, err := Parse(strings.NewReader(bad)); err == nil || !strings.Contains(err.Error(), "@drag attend quatre coordonnées") {
+			t.Errorf("%q : %v", bad, err)
+		}
 	}
 }

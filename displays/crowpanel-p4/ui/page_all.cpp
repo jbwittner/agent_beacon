@@ -80,7 +80,7 @@ lv_obj_t* agent_row(lv_obj_t* parent, const Session& x, const Request* r, Countd
   if (counting) {
     lv_obj_t* bar = thin_bar(row, kAgentsWidth - 24, palette::kAmber);
     lv_obj_set_pos(bar, 12, kRowHeight - 4);  // sous la sous-ligne (qui finit vers 49 px)
-    countdowns.add(state, bar, prefix, *r);
+    countdowns.add(state, bar, prefix, x);
   }
   return row;
 }

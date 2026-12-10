@@ -96,15 +96,14 @@ const Request* request_for(const Snapshot& s, std::string_view session_id) {
   return question;
 }
 
-void Countdowns::add(lv_obj_t* label, lv_obj_t* bar, std::string prefix, const Request& r) {
-  if (r.remaining_s < 0) return;
-  items_.push_back(Item{label, bar, std::move(prefix), r.id});
+void Countdowns::add(lv_obj_t* label, lv_obj_t* bar, std::string prefix, const Session& x) {
+  items_.push_back(Item{label, bar, std::move(prefix), x.id});
 }
 
 void Countdowns::tick(const Link& link, uint64_t now_ms) {
   for (const auto& it : items_) {
-    const Request* r = link.snapshot().request(it.request_id);
-    if (!r || r->remaining_s < 0) continue;  // partie : la page sera redessinée
+    const Request* r = request_for(link.snapshot(), it.session_id);
+    if (!r || r->remaining_s < 0) continue;  // plus rien en attente : la page sera redessinée (état)
     int64_t left = link.countdown(r->remaining_s, now_ms);
     int64_t total = (r->since_s > 0 ? r->since_s : 0) + r->remaining_s;
     std::string text = it.prefix + clock_text(left);

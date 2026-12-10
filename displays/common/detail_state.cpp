@@ -71,11 +71,11 @@ bool DetailState::holds_request(const Snapshot& s) {
   return resolve(s, v) && v.request;
 }
 
-Link::Gesture DetailState::decide(Link& link, std::string_view answer, uint64_t now_ms) {
+Link::Gesture DetailState::decide(Link& link, std::string_view answer, uint64_t now_ms, std::string_view expected) {
   if (busy_) return Link::Gesture::Sent;
   View v;
   resolve(link.snapshot(), v);
-  if (!v.request) {
+  if (!v.request || (!expected.empty() && v.request->id != expected)) {
     say(gesture_text(Link::Gesture::Unknown), now_ms);
     return Link::Gesture::Unknown;
   }
@@ -86,11 +86,11 @@ Link::Gesture DetailState::decide(Link& link, std::string_view answer, uint64_t 
   return g;
 }
 
-Link::Gesture DetailState::dismiss(Link& link, uint64_t now_ms) {
+Link::Gesture DetailState::dismiss(Link& link, uint64_t now_ms, std::string_view expected) {
   if (busy_) return Link::Gesture::Sent;
   View v;
   resolve(link.snapshot(), v);
-  if (!v.notice) {
+  if (!v.notice || (!expected.empty() && v.notice->id != expected)) {
     say(gesture_text(Link::Gesture::Unknown), now_ms);
     return Link::Gesture::Unknown;
   }
@@ -102,7 +102,7 @@ Link::Gesture DetailState::dismiss(Link& link, uint64_t now_ms) {
 
 void DetailState::sent(Link::Gesture g, std::string what, std::string id, std::string ok_text, uint64_t now_ms) {
   if (g != Link::Gesture::Sent) {
-    say(gesture_text(g), now_ms);
+    say(gesture_text(g), now_ms, id);
     return;
   }
   busy_ = true;
@@ -112,30 +112,33 @@ void DetailState::sent(Link::Gesture g, std::string what, std::string id, std::s
   sent_at_ = now_ms;
   feedback_ = "Envoyé…";
   feedback_until_ = 0;
+  feedback_subject_ = pending_id_;
 }
 
 void DetailState::on_result(const Result& r, uint64_t now_ms) {
   if (!busy_ || r.what != pending_what_ || r.id != pending_id_) return;
   busy_ = false;
   if (r.ok && r.what == "decision") decided_ = r.id;
-  say(r.ok ? ok_text_ : (r.text.empty() ? "Refusé par le serveur." : r.text), now_ms);
+  say(r.ok ? ok_text_ : (r.text.empty() ? "Refusé par le serveur." : r.text), now_ms, pending_id_);
 }
 
 void DetailState::tick(uint64_t now_ms) {
   if (busy_ && now_ms >= sent_at_ + kGestureTimeoutMs) {
     busy_ = false;
-    say("Pas de réponse du serveur.", now_ms);
+    say("Pas de réponse du serveur.", now_ms, pending_id_);
   }
 }
 
-std::string DetailState::feedback(uint64_t now_ms) const {
+std::string DetailState::feedback(uint64_t now_ms, std::string_view subject) const {
+  if (!subject.empty() && !feedback_subject_.empty() && subject != feedback_subject_) return "";
   if (busy_ || now_ms < feedback_until_) return feedback_;
   return "";
 }
 
-void DetailState::say(std::string text, uint64_t now_ms) {
+void DetailState::say(std::string text, uint64_t now_ms, std::string subject) {
   feedback_ = std::move(text);
   feedback_until_ = now_ms + kFeedbackMs;
+  feedback_subject_ = std::move(subject);
 }
 
 std::string gesture_text(Link::Gesture g) {

@@ -100,7 +100,7 @@ lv_obj_t* card(lv_obj_t* parent, const Session& x, const Request* r, Countdowns&
     lv_obj_t* bar = thin_bar(c, w, palette::kAmber);
     lv_obj_add_flag(bar, LV_OBJ_FLAG_IGNORE_LAYOUT);
     lv_obj_align(bar, LV_ALIGN_BOTTOM_LEFT, 0, 9);  // dans la marge du bas, sous la durée
-    countdowns.add(state_label, bar, prefix, *r);
+    countdowns.add(state_label, bar, prefix, x);
   }
   return c;
 }

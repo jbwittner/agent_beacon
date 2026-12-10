@@ -75,9 +75,11 @@ const Request* request_for(const Snapshot& s, std::string_view session_id);
 class Countdowns {
  public:
   // add : label reçoit prefix + « 3:25 », bar (peut être nullptr) se vide
-  // de since_s + remaining_s à 0. La demande est relue à chaque tour dans
-  // l'instantané courant (la liaison décompte depuis le dernier reçu).
-  void add(lv_obj_t* label, lv_obj_t* bar, std::string prefix, const Request& r);
+  // de since_s + remaining_s à 0. La demande de la session est relue à
+  // chaque tour dans l'instantané courant (la liaison décompte depuis le
+  // dernier reçu ; une demande peut en remplacer une autre sans que la page
+  // soit redessinée).
+  void add(lv_obj_t* label, lv_obj_t* bar, std::string prefix, const Session& x);
   void tick(const Link& link, uint64_t now_ms);
   void clear() { items_.clear(); }
 
@@ -86,7 +88,7 @@ class Countdowns {
     lv_obj_t* label;
     lv_obj_t* bar;
     std::string prefix;
-    std::string request_id;
+    std::string session_id;
   };
   std::vector<Item> items_;
 };

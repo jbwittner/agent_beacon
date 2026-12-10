@@ -24,6 +24,21 @@ void add(std::string& d, const std::string& v) {
   d += '\x1f';
 }
 
+// tapped : un vrai appui sur le bouton : ni glissement, ni doigt relâché
+// ailleurs (LVGL envoie CLICKED au relâcher où qu'il soit, l'objet appuyé
+// restant verrouillé). Jamais de décision sur un glissement qui part d'un
+// bouton.
+bool tapped(lv_event_t* e) {
+  lv_indev_t* indev = lv_indev_active();
+  if (!indev) return false;
+  if (lv_indev_get_gesture_dir(indev) != LV_DIR_NONE) return false;
+  lv_point_t p;
+  lv_indev_get_point(indev, &p);
+  lv_area_t a;
+  lv_obj_get_coords(static_cast<lv_obj_t*>(lv_event_get_current_target(e)), &a);
+  return p.x >= a.x1 && p.x <= a.x2 && p.y >= a.y1 && p.y <= a.y2;
+}
+
 }  // namespace
 
 DetailView::DetailView(lv_obj_t* layer) {
@@ -92,7 +107,7 @@ void DetailView::update(const DetailState::View& v) {
     if (bar_ && total_s_ > 0) lv_bar_set_value(bar_, int32_t(left * 1000 / total_s_), LV_ANIM_OFF);
   }
   if (feedback_) {
-    std::string text = state_->feedback(now_);
+    std::string text = state_->feedback(now_, subject_);
     if (text != lv_label_get_text(feedback_)) lv_label_set_text(feedback_, text.c_str());
     if (hint_) {
       bool quiet = text.empty();
@@ -127,6 +142,7 @@ void DetailView::build(const DetailState::View& v, const Snapshot& s, bool busy)
   if (panel_) lv_obj_delete(panel_);
   countdown_ = bar_ = feedback_ = hint_ = nullptr;
   total_s_ = 0;
+  subject_ = v.request ? v.request->id : (v.notice ? v.notice->id : "");
 
   panel_ = box(dim_);
   lv_obj_add_flag(panel_, LV_OBJ_FLAG_CLICKABLE);  // un toucher dans le panneau ne ferme pas
@@ -271,17 +287,17 @@ void DetailView::on_close(lv_event_t* e) {
 
 void DetailView::on_allow(lv_event_t* e) {
   auto* self = static_cast<DetailView*>(lv_event_get_user_data(e));
-  if (self->state_ && self->link_) self->state_->decide(*self->link_, kAllowOnce, self->now_);
+  if (self->state_ && self->link_ && tapped(e)) self->state_->decide(*self->link_, kAllowOnce, self->now_, self->subject_);
 }
 
 void DetailView::on_deny(lv_event_t* e) {
   auto* self = static_cast<DetailView*>(lv_event_get_user_data(e));
-  if (self->state_ && self->link_) self->state_->decide(*self->link_, kDeny, self->now_);
+  if (self->state_ && self->link_ && tapped(e)) self->state_->decide(*self->link_, kDeny, self->now_, self->subject_);
 }
 
 void DetailView::on_ack(lv_event_t* e) {
   auto* self = static_cast<DetailView*>(lv_event_get_user_data(e));
-  if (self->state_ && self->link_) self->state_->dismiss(*self->link_, self->now_);
+  if (self->state_ && self->link_ && tapped(e)) self->state_->dismiss(*self->link_, self->now_, self->subject_);
 }
 
 }  // namespace beacon::crowpanel

@@ -50,7 +50,7 @@ TEST(scenario_refus) {
   CHECK_EQ(error_of("@wait -5"), std::string("ligne 1 : @wait attend des millisecondes : \"-5\""));
   CHECK_EQ(error_of("@wait"), std::string("ligne 1 : @wait attend des millisecondes : \"\""));
   CHECK_EQ(error_of("@shot"), std::string("ligne 1 : @shot attend un nom"));
-  CHECK_EQ(error_of("@toucher 10 10"), std::string("ligne 1 : commande inconnue @toucher (@wait, @shot, @touch, @quit)"));
+  CHECK_EQ(error_of("@toucher 10 10"), std::string("ligne 1 : commande inconnue @toucher (@wait, @shot, @touch, @drag, @quit)"));
   CHECK_EQ(error_of("bonjour"), std::string("ligne 1 : ni message JSON, ni commande @, ni commentaire //"));
 }
 
@@ -88,4 +88,16 @@ TEST(scenario_touch) {
     CHECK(error_of(bad).rfind("ligne 1 : @touch attend deux coordonnées : ", 0) == 0);
   }
   CHECK_EQ(error_of("@touch 10"), std::string("ligne 1 : @touch attend deux coordonnées : \"10\""));
+}
+
+TEST(scenario_drag) {
+  std::vector<Step> steps;
+  std::string error;
+  CHECK(parse_scenario("@drag 196 500 600 510", steps, error));
+  CHECK_EQ(steps.size(), size_t(1));
+  CHECK(steps[0].kind == Step::Kind::Drag);
+  CHECK(steps[0].x == 196 && steps[0].y == 500 && steps[0].x2 == 600 && steps[0].y2 == 510);
+  for (const char* bad : {"@drag", "@drag 1 2", "@drag 1 2 3", "@drag 1 2 3 -4", "@drag 1 2 3 4 5"}) {
+    CHECK(error_of(bad).rfind("ligne 1 : @drag attend quatre coordonnées : ", 0) == 0);
+  }
 }
