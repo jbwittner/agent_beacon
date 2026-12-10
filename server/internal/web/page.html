@@ -5,6 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Agent Beacon{{if eq .Tab "quotas-detail"}} · Quotas{{else if eq .Tab "statut"}} · Statut{{else if eq .Tab "afficheurs"}} · Afficheurs{{else if eq .Tab "journal"}} · Journal{{else if eq .Tab "reglages"}} · Réglages{{end}}</title>
 <meta name="htmx-config" content='{"allowEval":false,"allowScriptTags":false,"includeIndicatorStyles":false,"selfRequestsOnly":true,"responseHandling":[{"code":"204","swap":false},{"code":"...","swap":true}]}'>
+<link rel="icon" type="image/svg+xml" href="/favicon.svg">
 <link rel="stylesheet" href="/static/page.css">
 <script src="/static/vendor/htmx-2.0.11.min.js" defer></script>
 <script src="/static/vendor/htmx-ext-sse-2.2.4.js" defer></script>
@@ -13,6 +14,7 @@
 <body data-page="{{.Tab}}" hx-ext="sse" sse-connect="/events{{if eq .Tab "quotas-detail"}}?periode={{.Period.Value}}{{else if .Detail.Open}}?{{.Detail.Query}}{{end}}"{{if .Token}} hx-headers='{"X-Beacon-Token":"{{.Token}}"}'{{end}}>
 <div class="haut">
 <header>
+  <img class="hibou" src="/favicon.svg" width="26" height="28" alt="">
   <h1>Agent Beacon</h1>
   <span class="version">{{.Version}}</span>
   <span id="liaison" class="liaison">connexion…</span>

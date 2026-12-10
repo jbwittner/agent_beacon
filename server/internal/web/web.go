@@ -40,6 +40,7 @@ import (
 	"github.com/jbwittner/agent_beacon/server/internal/core"
 	"github.com/jbwittner/agent_beacon/server/internal/display"
 	"github.com/jbwittner/agent_beacon/server/internal/logfile"
+	"github.com/jbwittner/agent_beacon/server/internal/owl"
 	"github.com/jbwittner/agent_beacon/server/internal/quotas"
 	"github.com/jbwittner/agent_beacon/server/internal/ressources"
 	"github.com/jbwittner/agent_beacon/server/internal/usb"
@@ -209,6 +210,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /api/events", s.serveAPIEvents)
 	static, _ := fs.Sub(files, "static")
 	mux.Handle("GET /static/", http.StripPrefix("/static/", http.FileServerFS(static)))
+	mux.HandleFunc("GET /favicon.svg", serveFavicon)
 	if s.Claude != nil {
 		mux.Handle("POST "+HookPath, s.withToken(s.Claude))
 	}
@@ -375,6 +377,14 @@ func writeJSON(w http.ResponseWriter, code int, v any) {
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(code)
 	w.Write(append(data, '\n'))
+}
+
+// serveFavicon : le hibou, mascotte d'Agent Beacon (paquet owl), en favicon
+// et en logo de l'en-tête ; il ne change qu'avec le binaire.
+func serveFavicon(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("Content-Type", "image/svg+xml")
+	w.Header().Set("Cache-Control", "max-age=86400")
+	w.Write(owl.SVG())
 }
 
 // guard : Host local, GET ou HEAD (POST sur les routes à jeton), en-têtes

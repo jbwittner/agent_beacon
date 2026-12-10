@@ -41,6 +41,7 @@ header {
   background: var(--carte);
 }
 h1 { font-size: 18px; margin: 0; }
+.hibou { image-rendering: pixelated; align-self: center; }
 .version { color: var(--doux); font-family: ui-monospace, Menlo, monospace; font-size: 12px; }
 .liaison { margin-left: auto; font-size: 12px; color: var(--doux); }
 .liaison.ok::before { content: "● "; color: var(--vert); }
