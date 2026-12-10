@@ -34,6 +34,16 @@ extern "C" void app_main() {
   serial::start();
   audio::start();
   const std::string id = board::display_id();
+#ifdef BEACON_PERF
+  // Mesure des performances (lv_conf.h) : les lignes du moniteur de LVGL sur
+  // la liaison, en lignes de journal « # … » (ASCII, sans le saut de ligne).
+  lv_log_register_print_cb([](lv_log_level_t, const char* buf) {
+    std::string line(buf);
+    while (!line.empty() && (line.back() == '\n' || line.back() == '\r')) line.pop_back();
+    serial::log("%s", line.c_str());
+  });
+  serial::log("mesure des performances active (BEACON_PERF)");
+#endif
   serial::log("pret (agent-beacon crowpanel-p4, firmware %s, id %s)", BEACON_VERSION, id.c_str());
 
   beacon::Link link(beacon::crowpanel::hello(id, BEACON_VERSION),
@@ -61,7 +71,16 @@ extern "C" void app_main() {
     size_t n;
     while ((n = serial::read(buf, sizeof buf)) > 0) link.feed(buf, n, now);
     link.tick(now);
+#ifdef BEACON_PERF
+    int64_t shown_at = esp_timer_get_time();
     screen->show(link, now);
+    // Construction d'une page (objets LVGL, hors rendu) : le moniteur de LVGL
+    // ne la voit pas, elle se fait ici sous le verrou.
+    int64_t built_us = esp_timer_get_time() - shown_at;
+    if (built_us >= 5000) serial::log("mise a jour de l'ecran : %d ms", int(built_us / 1000));
+#else
+    screen->show(link, now);
+#endif
     beacon::Link::State state = link.state();
     bool saver_now = screen->saver_on();
     lvgl_port_unlock();

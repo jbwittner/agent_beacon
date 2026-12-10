@@ -135,11 +135,20 @@ Screen::Screen() {
   // Économiseur, par-dessus le détail.
   saver_view_ = std::make_unique<SaverView>(lv_layer_top());
 
-  // Bord orange pulsé à l'arrivée d'une demande, par-dessus le détail.
+  // Bord orange pulsé à l'arrivée d'une demande, par-dessus le détail :
+  // quatre bandes de 10 px, chacune animée seule. Un seul objet plein écran
+  // ferait redessiner tout l'écran à chaque image (mesuré sur la carte en
+  // S31 : 150 ms par image, processeur à 100 % pendant les 6 s).
   pulse_ = box(lv_layer_top());
   lv_obj_set_size(pulse_, kWidth, kHeight);
-  lv_obj_set_style_border_width(pulse_, 10, 0);
-  lv_obj_set_style_border_color(pulse_, palette::kAmber, 0);
+  const int edges[4][4] = {{0, 0, kWidth, 10}, {0, kHeight - 10, kWidth, 10}, {0, 10, 10, kHeight - 20}, {kWidth - 10, 10, 10, kHeight - 20}};
+  for (const auto& e : edges) {
+    lv_obj_t* edge = box(pulse_);
+    lv_obj_set_pos(edge, e[0], e[1]);
+    lv_obj_set_size(edge, e[2], e[3]);
+    lv_obj_set_style_bg_color(edge, palette::kAmber, 0);
+    lv_obj_set_style_bg_opa(edge, LV_OPA_COVER, 0);
+  }
   lv_obj_add_flag(pulse_, LV_OBJ_FLAG_HIDDEN);
 
   // Plein écran par-dessus tout : « Déconnecté », refus du serveur.
@@ -362,7 +371,10 @@ void Screen::watch_requests(const Link& link, uint64_t now_ms) {
       lv_anim_t a;
       lv_anim_init(&a);
       lv_anim_set_var(&a, pulse_);
-      lv_anim_set_exec_cb(&a, [](void* obj, int32_t v) { lv_obj_set_style_border_opa(static_cast<lv_obj_t*>(obj), lv_opa_t(v), 0); });
+      lv_anim_set_exec_cb(&a, [](void* obj, int32_t v) {
+        auto* pulse = static_cast<lv_obj_t*>(obj);
+        for (uint32_t i = 0; i < lv_obj_get_child_count(pulse); ++i) lv_obj_set_style_bg_opa(lv_obj_get_child(pulse, int32_t(i)), lv_opa_t(v), 0);
+      });
       lv_anim_set_values(&a, LV_OPA_COVER, LV_OPA_10);
       lv_anim_set_duration(&a, 500);
       lv_anim_set_reverse_duration(&a, 500);

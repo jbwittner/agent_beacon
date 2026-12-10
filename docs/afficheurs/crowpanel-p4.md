@@ -195,6 +195,20 @@ Chaque notification neuve (`sound` de l'instantané) joue son carillon ([`displa
 
 Un point vert pulse chaque seconde en haut à droite, par-dessus tout (plein écran compris), animé par LVGL ; l'heure des pages a ses secondes (`displays/common/clock.*`), avancées par la boucle. Point immobile : le dessin est figé ; secondes arrêtées : la boucle est figée. Avec quatre onglets d'outil, l'heure touche le dernier onglet (rare : un par outil suivi).
 
+### Performances
+
+`BEACON_PERF=1 ./dev.sh flash crowpanel-p4` compile un firmware de mesure : moniteur de LVGL en mode journal (`lv_conf.h`, une ligne `# sysmon: … FPS …, refr …ms (render …ms | flush …ms), CPU …%` par seconde sur la liaison) et durée de chaque mise à jour de l'écran de plus de 5 ms (`# mise a jour de l'ecran : N ms` : la construction des objets, que le moniteur ne voit pas). Mesure : libérer le port (`.build/agent-beacon afficheur liberer <port>`), rejouer `displays/scenarios/crowpanel-charge.txt` avec `.build/agent-beacon scenario -port <port> -pause 10s`, lire les lignes `#`, reprendre le port (`afficheur reprendre`), reflasher le firmware normal (`./dev.sh flash crowpanel-p4`).
+
+Mesures du style terminal (S31, 10 décembre 2026, page Tout du scénario de charge, PSRAM 80 MHz) :
+
+| Mesure | Valeur | Critère |
+| --- | --- | --- |
+| Rendu d'une page entière après un instantané | 16 à 23 ms | — |
+| Construction des objets d'une page (deux quotas) | 105 à 116 ms | reconstruction < 100 ms, rendu compris : **non tenu** |
+| Construction, page vide (un quota) | 27 ms | — |
+| Processeur en régime établi (mascottes, compte à rebours, secondes) | 0 à 4 % | < 20 % : tenu |
+| Contour ambre pulsé (6 s à l'arrivée d'une demande) | 5 ms par image, 15 % | avant : 150 ms par image, 100 % (un objet plein écran, remplacé par quatre bandes) |
+
 ### Pièges
 
 - Le port suit la prise USB : `/dev/cu.wchusbserial10` pendant l'essai, `/dev/cu.wchusbserial14140` sur un hub ; `./dev.sh flash` le trouve seul.

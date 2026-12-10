@@ -44,4 +44,19 @@
 #define LV_LOG_PRINTF 1
 #endif
 
+/* Mesure des performances (BEACON_PERF=1 ./dev.sh flash crowpanel-p4, carte
+ * seulement) : moniteur de LVGL en mode journal, une ligne « sysmon: … FPS …,
+ * refr …ms (render …ms | flush …ms), CPU …% » environ par seconde, envoyée sur
+ * la liaison série par le rappel du firmware (jamais printf : il couperait une
+ * ligne du protocole). */
+#if defined(BEACON_PERF) && !defined(BEACON_SIM)
+#define LV_USE_SYSMON 1
+#define LV_USE_PERF_MONITOR 1
+#define LV_USE_PERF_MONITOR_LOG_MODE 1
+#define LV_SYSMON_REFR_PERIOD_DEF 1000
+#define LV_USE_LOG 1
+#define LV_LOG_LEVEL LV_LOG_LEVEL_WARN
+#define LV_LOG_PRINTF 0
+#endif
+
 #endif /* LV_CONF_H */

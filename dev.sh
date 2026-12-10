@@ -91,7 +91,8 @@ Usage : ./dev.sh <commande> [arguments...]
                      démo : instantanés reçus, décision et acquittement renvoyés (~30 s)
                      [args] : passés à go test, par exemple -run 'TestE2E/refusée'
   firmware <écran>   compile le firmware d'un écran (crowpanel-p4, round-s3) avec ESP-IDF, dans
-                     .build/firmware-<écran>
+                     .build/firmware-<écran> ; BEACON_PERF=1 devant (firmware, flash) : mesure
+                     des performances de LVGL dans le journal série (CrowPanel)
   flash <écran> [-port p]
                      compile et flashe la carte (port trouvé par son VID:PID, sinon -port) ;
                      le serveur en marche libère le port avant et le reprend après
@@ -466,7 +467,7 @@ build_firmware() {
     touch "displays/$screen/firmware/main/CMakeLists.txt"
     printf '%s\n' "$now" >"$list"
   fi
-  idf "$screen" build
+  idf "$screen" -D BEACON_PERF="${BEACON_PERF:-0}" build
   build_server
   "$SERVER_BIN" afficheur attendu "$screen" "$v"
 }
@@ -560,7 +561,7 @@ firmware_cmd() {
   # celui que le serveur ouvre (lsof ne voit que le nom ouvert).
   port="${port/#\/dev\/tty./\/dev\/cu.}"
   case "$what" in
-    flash) with_port_released "$port" idf "$screen" -p "$port" -b 921600 flash ;;
+    flash) with_port_released "$port" idf "$screen" -D BEACON_PERF="${BEACON_PERF:-0}" -p "$port" -b 921600 flash ;;
     monitor) with_port_released "$port" idf "$screen" -p "$port" monitor ;;
   esac
 }
