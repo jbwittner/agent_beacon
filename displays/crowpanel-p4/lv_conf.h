@@ -16,9 +16,6 @@
 /* Police par défaut de LVGL gardée pour ses propres objets ; la mise en page
  * n'utilise que ses polices (ui/fonts/, avec les accents). */
 #define LV_FONT_MONTSERRAT_14 1
-/* Heure de l'économiseur en grand (chiffres et « : » seulement, l'ASCII de
- * LVGL suffit). */
-#define LV_FONT_MONTSERRAT_48 1
 
 #ifdef BEACON_SIM
 /* Poste : mémoire, chaînes et printf de la bibliothèque C. */
