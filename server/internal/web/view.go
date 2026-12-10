@@ -96,6 +96,9 @@ type view struct {
 	// Config : onglet Réglages (page complète seulement) ; nil : lecture
 	// seule.
 	Config *configView
+	// Detail : panneau de détail d'une session (/?session=, flux
+	// /events?session=) ; fermé sans le paramètre.
+	Detail detailView
 }
 
 type serverView struct {
@@ -162,6 +165,7 @@ type sessionView struct {
 type sessionTable struct {
 	Nom    string
 	Lignes []sessionView
+	Open   string // session dont le détail est ouvert (ligne marquée)
 }
 
 type noticeView struct {

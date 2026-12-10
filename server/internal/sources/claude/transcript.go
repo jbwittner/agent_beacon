@@ -67,6 +67,14 @@ type record struct {
 	LastPrompt     string          `json:"lastPrompt"`
 	PermissionMode string          `json:"permissionMode"`
 	ToolUseResult  json.RawMessage `json:"toolUseResult"`
+	// Content : texte d'une ligne queue-operation ; Attachment : pièce
+	// jointe (queued_command) ; l'une ou l'autre porte la
+	// <task-notification> de fin d'un sous-agent en fond.
+	Content    string `json:"content"`
+	Attachment struct {
+		Type   string `json:"type"`
+		Prompt string `json:"prompt"`
+	} `json:"attachment"`
 	Message        struct {
 		Content json.RawMessage `json:"content"`
 		Model   string          `json:"model"`

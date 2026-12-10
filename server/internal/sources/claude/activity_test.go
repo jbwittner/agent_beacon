@@ -111,7 +111,7 @@ func TestActivityCLI(t *testing.T) {
 			{Text: "Corriger", Status: core.TaskActive},
 		},
 		Agents:     []core.SubAgent{{Description: "Chercher les appels", Kind: "Explore", Started: at("11:00:15.000")}},
-		Files:      []core.File{{Path: "/srv/autre/x.go", Added: -1, Removed: -1}},
+		Files:      []core.File{{Path: "/srv/autre/x.go", Added: 1, Removed: 0}},
 		FilesCount: 1,
 		Updated:    at("11:00:15.000"),
 	}
@@ -196,6 +196,18 @@ func TestActivityRules(t *testing.T) {
 			call("2", "Edit", `{"file_path":"/home/dev/projet/a.go"}`, 2), result("2", false, `{"structuredPatch":[{"lines":["-y","+z"]}]}`, 2)},
 			func(d core.SessionDetail) string {
 				return expectLen(d.FilesCount, 1) + expectLen(d.Files[0].Added, 2) + expectLen(d.Files[0].Removed, 1)
+			}},
+		{"fin de sous-agent par queue-operation", []string{
+			call("1", "Agent", `{"description":"d","subagent_type":"x","run_in_background":true}`, 1), result("1", false, `{"isAsync":true,"status":"async_launched"}`, 1),
+			`{"type":"queue-operation","operation":"enqueue","timestamp":"2026-12-10T12:00:09.000Z","content":"<task-notification>\n<task-id>a</task-id>\n<tool-use-id>1</tool-use-id>\n<status>completed</status>"}`},
+			func(d core.SessionDetail) string { return expectLen(len(d.Agents), 0) }},
+		{"fin de sous-agent par attachment", []string{
+			call("1", "Agent", `{"description":"d","subagent_type":"x","run_in_background":true}`, 1), result("1", false, `{"isAsync":true,"status":"async_launched"}`, 1),
+			`{"type":"attachment","isSidechain":false,"timestamp":"2026-12-10T12:00:09.000Z","attachment":{"type":"queued_command","prompt":"<task-notification>\n<task-id>a</task-id>\n<tool-use-id>1</tool-use-id>\n</task-notification>"}}`},
+			func(d core.SessionDetail) string { return expectLen(len(d.Agents), 0) }},
+		{"Write de création : lignes du contenu", []string{call("1", "Write", `{"file_path":"/home/dev/projet/n.go","content":"a\nb\nc\n"}`, 1), result("1", false, `{"type":"create","filePath":"/home/dev/projet/n.go","content":"a\nb\nc\n","structuredPatch":[]}`, 1)},
+			func(d core.SessionDetail) string {
+				return expectLen(d.Files[0].Added, 3) + expectLen(d.Files[0].Removed, 0)
 			}},
 		{"sous-agent synchrone fini", []string{call("1", "Agent", `{"description":"d","subagent_type":"Explore"}`, 1), result("1", false, `{"status":"completed"}`, 2)},
 			func(d core.SessionDetail) string { return expectLen(len(d.Agents), 0) }},

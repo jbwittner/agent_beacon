@@ -415,7 +415,7 @@ const (
 )
 
 // htmlEvents : les morceaux poussés à chaque rendu, dans l'ordre.
-var htmlEvents = []string{navEvent, "notifications", "quotas", tabQuotas, "demandes", tabActivity, tabStatus, tabDisplays, tabJournal}
+var htmlEvents = []string{navEvent, "notifications", "quotas", tabQuotas, "demandes", tabActivity, "detail", tabStatus, tabDisplays, tabJournal}
 
 func (s *Server) servePage(w http.ResponseWriter, r *http.Request) {
 	s.render(w, r, "page.html", tabActivity)
@@ -450,7 +450,11 @@ func (s *Server) serveState(w http.ResponseWriter, r *http.Request) {
 // ?periode= ne change que les graphes de l'onglet Quotas.
 func (s *Server) render(w http.ResponseWriter, r *http.Request, name, tab string) {
 	var buf bytes.Buffer
-	v := s.view(s.Core.Snapshot(), parsePeriod(r.URL.Query().Get("periode")))
+	snap := s.Core.Snapshot()
+	v := s.view(snap, parsePeriod(r.URL.Query().Get("periode")))
+	if tab == tabActivity {
+		s.openDetail(r.Context(), &v, r.URL.Query().Get("session"), snap)
+	}
 	v.Tab = tab
 	if tab != "" {
 		v.Token = s.PageToken // page complète seulement
@@ -473,8 +477,14 @@ func (s *Server) render(w http.ResponseWriter, r *http.Request, name, tab string
 // (onglet Quotas) : période des graphes du morceau « quotas-detail ».
 func (s *Server) serveEvents(w http.ResponseWriter, r *http.Request) {
 	per := parsePeriod(r.URL.Query().Get("periode"))
-	s.stream(w, r, true, func(snap core.Snapshot) ([]event, error) {
+	session := r.URL.Query().Get("session")
+	every := time.Duration(0)
+	if session != "" {
+		every = detailEvery // le détail change sans réveiller le cœur
+	}
+	s.stream(w, r, true, every, func(snap core.Snapshot) ([]event, error) {
 		v := s.view(snap, per)
+		s.openDetail(r.Context(), &v, session, snap)
 		out := make([]event, 0, len(htmlEvents))
 		for _, name := range htmlEvents {
 			var buf bytes.Buffer
@@ -505,7 +515,7 @@ func (s *Server) serveAPIState(w http.ResponseWriter, r *http.Request) {
 // serveAPIEvents pousse l'état en JSON (événement « etat », une ligne) à
 // chaque changement du cœur.
 func (s *Server) serveAPIEvents(w http.ResponseWriter, r *http.Request) {
-	s.stream(w, r, false, func(snap core.Snapshot) ([]event, error) {
+	s.stream(w, r, false, 0, func(snap core.Snapshot) ([]event, error) {
 		data, err := json.Marshal(s.apiState(snap))
 		return []event{{"etat", string(data)}}, err
 	})
@@ -513,11 +523,11 @@ func (s *Server) serveAPIEvents(w http.ResponseWriter, r *http.Request) {
 
 // stream : flux SSE, les événements rendus par render à la connexion puis à
 // chaque changement ; periodic : aussi toutes les 15 s (durées, « depuis
-// 3 min »). Un événement identique au dernier envoyé sur ce flux n'est pas
+// 3 min ») ; every > 0 : aussi à ce rythme (détail ouvert). Un événement identique au dernier envoyé sur ce flux n'est pas
 // renvoyé : un morceau de la page (les boutons d'une demande) n'est
 // remplacé que s'il change. Sans rien à envoyer pendant 15 s, un
 // commentaire garde la liaison.
-func (s *Server) stream(w http.ResponseWriter, r *http.Request, periodic bool, render func(core.Snapshot) ([]event, error)) {
+func (s *Server) stream(w http.ResponseWriter, r *http.Request, periodic bool, every time.Duration, render func(core.Snapshot) ([]event, error)) {
 	flusher, ok := w.(http.Flusher)
 	if !ok {
 		http.Error(w, "flux impossible", http.StatusInternalServerError)
@@ -563,6 +573,12 @@ func (s *Server) stream(w http.ResponseWriter, r *http.Request, periodic bool, r
 	}
 	tick := time.NewTicker(refreshEvery)
 	defer tick.Stop()
+	var fast <-chan time.Time // cadence du détail ouvert ; nil : aucune
+	if every > 0 {
+		ft := time.NewTicker(every)
+		defer ft.Stop()
+		fast = ft.C
+	}
 	quiet := time.Duration(0)
 	for {
 		var err error
@@ -575,6 +591,8 @@ func (s *Server) stream(w http.ResponseWriter, r *http.Request, periodic bool, r
 		case <-kicks:
 			wrote, err = send()
 		case <-journal:
+			wrote, err = send()
+		case <-fast:
 			wrote, err = send()
 		case <-tick.C:
 			quiet += refreshEvery

@@ -113,6 +113,12 @@ func (a *activity) apply(rec *record, ts time.Time) {
 		a.updated = ts
 	}
 	switch rec.Type {
+	case "queue-operation":
+		a.notified(rec.Content)
+	case "attachment":
+		if rec.Attachment.Type == "queued_command" {
+			a.notified(rec.Attachment.Prompt)
+		}
 	case "last-prompt":
 		if v := oneLine(cutBytes(strings.TrimSpace(rec.LastPrompt), maxText)); v != "" && v != a.prompt {
 			a.prompt, a.dirty = v, true
@@ -158,13 +164,7 @@ func (a *activity) user(rec *record, ts time.Time) {
 	if text == "" {
 		return
 	}
-	if strings.HasPrefix(text, "<task-notification>") {
-		for _, m := range toolUseRe.FindAllStringSubmatch(text, -1) {
-			if _, ok := a.agents[m[1]]; ok {
-				delete(a.agents, m[1])
-				a.dirty = true
-			}
-		}
+	if a.notified(text) {
 		return
 	}
 	if rec.IsMeta {
@@ -229,8 +229,10 @@ func (a *activity) result(b block, tur json.RawMessage, ts time.Time) {
 		a.order = slices.Delete(a.order, i, i+1)
 	}
 	var r struct {
-		Interrupted     bool `json:"interrupted"`
-		IsAsync         bool `json:"isAsync"`
+		Interrupted     bool   `json:"interrupted"`
+		IsAsync         bool   `json:"isAsync"`
+		Type            string `json:"type"`    // « create » : fichier créé par Write
+		Content         string `json:"content"` // son contenu
 		StructuredPatch *[]struct {
 			Lines []string `json:"lines"`
 		} `json:"structuredPatch"`
@@ -261,7 +263,9 @@ func (a *activity) result(b block, tur json.RawMessage, ts time.Time) {
 	case "Edit", "Write", "NotebookEdit", "MultiEdit":
 		if !failed {
 			added, removed := -1, -1
-			if r.StructuredPatch != nil {
+			if r.Type == "create" && c.name == "Write" {
+				added, removed = lineCount(r.Content), 0
+			} else if r.StructuredPatch != nil {
 				added, removed = 0, 0
 				for _, h := range *r.StructuredPatch {
 					for _, l := range h.Lines {
@@ -615,4 +619,30 @@ func cutBytes(s string, n int) string {
 		n--
 	}
 	return s[:n]
+}
+
+// notified : text est une <task-notification> (fin d'une tâche de fond,
+// reçue comme message, ligne queue-operation ou pièce jointe) ; les
+// sous-agents qu'elle cite sont finis.
+func (a *activity) notified(text string) bool {
+	if !strings.HasPrefix(text, "<task-notification>") {
+		return false
+	}
+	for _, m := range toolUseRe.FindAllStringSubmatch(text, -1) {
+		if _, ok := a.agents[m[1]]; ok {
+			delete(a.agents, m[1])
+			a.dirty = true
+		}
+	}
+	return true
+}
+
+// lineCount : nombre de lignes d'un texte (la dernière sans saut de ligne
+// comptée).
+func lineCount(s string) int {
+	n := strings.Count(s, "\n")
+	if s != "" && !strings.HasSuffix(s, "\n") {
+		n++
+	}
+	return n
 }

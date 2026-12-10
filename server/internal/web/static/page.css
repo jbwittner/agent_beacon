@@ -347,3 +347,18 @@ td.boutons { white-space: nowrap; }
 form.reglages .champ textarea { font-family: var(--mono, ui-monospace, monospace); font-size: 0.9em; min-width: 260px; }
 /* F45 : l'écran tourne un autre firmware que celui compilé sur ce poste. */
 .fiche p.attention { margin: 6px 0 0; padding: 6px 10px; border: 1px solid var(--orange); border-radius: 6px; color: var(--orange); font-size: 13px; }
+
+/* Détail d'une session (/?session=) : panneau sous les tableaux ; la ligne
+   de la session ouverte est marquée (aria-current). */
+tr[aria-current="true"] td { background: color-mix(in srgb, var(--bleu) 10%, transparent); }
+section.detail h2 a.fermer { font-size: 0.8rem; font-weight: 400; margin-left: 0.6rem; }
+section.detail .prompt, section.detail .dit { font-family: ui-monospace, Menlo, monospace; white-space: pre-wrap; overflow-wrap: anywhere; }
+section.detail .blocs { display: grid; grid-template-columns: repeat(auto-fit, minmax(16rem, 1fr)); gap: 0.8rem 1.6rem; }
+section.detail h3 { font-size: 0.9rem; margin: 0.6rem 0 0.3rem; color: var(--doux); }
+section.detail ul.lignes { list-style: none; margin: 0; padding: 0; }
+section.detail ul.lignes li { padding: 0.15rem 0; overflow-wrap: anywhere; }
+section.detail .marque { display: inline-block; width: 1.1rem; }
+section.detail .action-ok .marque, section.detail .tache-done .marque { color: var(--vert); }
+section.detail .action-error .marque { color: var(--rouge); }
+section.detail .action-running .marque, section.detail .tache-active .marque { color: var(--orange); }
+section.detail .tache-done { color: var(--doux); }

@@ -1,4 +1,5 @@
-# L'interface
+
+| En cours | Détail d'une session | ouvert en cliquant le titre d'une session (lien `/?session=<id>`, ligne marquée) ; « Fermer » revient à `/`. Le dernier prompt, les 5 dernières actions (✓ réussie, ✗ en échec, … en cours, avec leur durée), la liste de tâches de l'agent et sa progression (« 3/7 »), les sous-agents en cours, le mode (« plan », « éditions acceptées », « auto », « sans permission » en rouge), les fichiers touchés (nombre, 5 derniers, « +12 −3 ») et la dernière phrase de l'agent. Demandé à la source **seulement quand il est ouvert**, rafraîchi toutes les 2 s (flux `/events?session=<id>`, événement `detail`) ; « Session fermée » si elle a disparu, « Pas de détail pour cette source » pour une source qui n'en donne pas (opencode et la démo jusqu'à S35). Ce qui est lu : [docs/sources.md](sources.md#transcript) |# L'interface
 
 Deux vues sur le serveur : une **page de suivi** dans le navigateur, qui sait aussi agir (autoriser, refuser, acquitter, pause, hooks, réglages), et une **[icône dans la barre des menus](#icône-de-barre-des-menus)** (demandes, alerte de quota, Pause).
 
@@ -127,7 +128,7 @@ sequenceDiagram
     N->>P: GET / (ou /quotas, /statut, /afficheurs, /journal, /reglages)
     P-->>N: page complète (onglet rendu en HTML, jeton de la page)
     N->>P: GET /events (SSE)
-    P-->>N: event: onglets, notifications, quotas, quotas-detail, demandes, encours, statut, afficheurs, journal
+    P-->>N: event: onglets, notifications, quotas, quotas-detail, demandes, encours, detail, statut, afficheurs, journal
     loop à chaque changement du cœur, ligne du journal, port USB, et toutes les 15 s
         C-->>P: changement (Subscribe)
         P-->>N: seulement les morceaux qui ont changé
@@ -152,7 +153,7 @@ sequenceDiagram
 | `GET /journal` | la page, onglet Journal |
 | `GET /reglages` | la page, onglet Réglages (formulaire, hors du flux) |
 | `GET /etat` | tous les morceaux à la suite (HTML, pour le débogage) |
-| `GET /events` | flux SSE : `onglets` (barre, alerte de quota et pause), `notifications`, `quotas`, `quotas-detail` (onglet Quotas, à la période de `?periode=`, 7 j sans elle), `demandes`, `encours` (sessions), `statut`, `afficheurs`, `journal`, chacun seulement s'il a changé ; chaque page ne remplace que les siens (`sse-swap`) |
+| `GET /events` | flux SSE : `onglets` (barre, alerte de quota et pause), `notifications`, `quotas`, `quotas-detail` (onglet Quotas, à la période de `?periode=`, 7 j sans elle), `demandes`, `encours`, `detail` (panneau de la session de `?session=`, vide sans elle ; avec elle, le flux se rend aussi toutes les 2 s) (sessions), `statut`, `afficheurs`, `journal`, chacun seulement s'il a changé ; chaque page ne remplace que les siens (`sse-swap`) |
 | `GET /static/…` | feuille de style et script de la page |
 | `GET /api/etat` | l'état du cœur en JSON (le `Snapshot` du paquet `core` : pause, sources, sessions, demandes, notifications, quotas, au premier niveau), `displays`, les écrans vus sur un port (`id`, `name`, `model`, `state` en français, `port`), et `resources`, la consommation de chaque processus (`ressources.Stat` : pid, CPU moyen en %, RSS actuel, moyen et pic en octets, durée couverte), et `quota_alert`, le quota le plus proche de sa limite s'il passe le seuil (`display.Alert` : `level` `warning` ou `critical`, `provider`, `window`, `percent`, `text` « Claude · 7 jours : 96 % », `test` ; absent sinon), pour les clients locaux |
 | `GET /api/events` | flux SSE, événement `etat` : le même JSON sur une ligne, à chaque changement (la consommation y est celle du moment de l'envoi, elle ne déclenche pas d'envoi) |

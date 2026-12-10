@@ -10,7 +10,7 @@
 <script src="/static/vendor/htmx-ext-sse-2.2.4.js" defer></script>
 <script src="/static/page.js" defer></script>
 </head>
-<body data-page="{{.Tab}}" hx-ext="sse" sse-connect="/events{{if eq .Tab "quotas-detail"}}?periode={{.Period.Value}}{{end}}"{{if .Token}} hx-headers='{"X-Beacon-Token":"{{.Token}}"}'{{end}}>
+<body data-page="{{.Tab}}" hx-ext="sse" sse-connect="/events{{if eq .Tab "quotas-detail"}}?periode={{.Period.Value}}{{else if .Detail.Open}}?{{.Detail.Query}}{{end}}"{{if .Token}} hx-headers='{"X-Beacon-Token":"{{.Token}}"}'{{end}}>
 <div class="haut">
 <header>
   <h1>Agent Beacon</h1>
@@ -39,6 +39,7 @@
 <div id="demandes" sse-swap="demandes">{{template "demandes" .}}</div>
 <div id="quotas" sse-swap="quotas">{{template "quotas" .}}</div>
 <div id="sessions" sse-swap="encours">{{template "encours" .}}</div>
+<div id="detail" sse-swap="detail">{{template "detail" .}}</div>
 </main>
 {{- end}}
 <footer>Agent Beacon {{.Version}} · page servie sur 127.0.0.1 seulement ; les boutons agissent sur le serveur (jeton de la page, origine vérifiée).</footer>
@@ -46,7 +47,7 @@
 </html>
 
 {{/* Tous les morceaux à la suite : GET /etat (débogage, tests). */}}
-{{define "etat"}}{{template "onglets" .}}{{template "notifications" .}}{{template "demandes" .}}{{template "quotas" .}}{{template "quotas-detail" .}}{{template "encours" .}}{{template "statut" .}}{{template "afficheurs" .}}{{template "journal" .}}{{end}}
+{{define "etat"}}{{template "onglets" .}}{{template "notifications" .}}{{template "demandes" .}}{{template "quotas" .}}{{template "quotas-detail" .}}{{template "encours" .}}{{template "detail" .}}{{template "statut" .}}{{template "afficheurs" .}}{{template "journal" .}}{{end}}
 
 {{/* Barre des onglets, commune aux deux pages ; l'onglet actif est marqué
      par l'attribut data-page du body (feuille de style). Pas « data-onglet » :
@@ -238,14 +239,66 @@
 <p class="maj">Mis à jour à {{.Updated}}</p>
 {{end}}
 
+{{/* Détail d'une session (/?session=<id>), demandé à sa source seulement quand il est ouvert. */}}
+{{define "detail"}}{{with .Detail}}{{if .Open}}
+<section class="detail">
+  <h2>Détail · {{.Title}} <a class="fermer" href="/">Fermer</a></h2>
+  {{- if .Closed}}
+  <p class="vide">Session fermée.</p>
+  {{- else if .None}}
+  <p class="vide">Pas de détail pour cette source.</p>
+  {{- else if .Reason}}
+  <p class="vide">Détail indisponible.</p>
+  {{- else}}
+  {{- if .Mode}}
+  <p>Mode : <span class="badge {{if .ModeAlert}}error{{else}}stopped{{end}}">{{.Mode}}</span></p>
+  {{- end}}
+  {{- if .Prompt}}
+  <p class="prompt" title="dernier prompt">❯ {{.Prompt}}</p>
+  {{- end}}
+  <div class="blocs">
+    <div>
+      <h3>Actions</h3>
+      {{- if .Actions}}
+      <ul class="lignes">{{range .Actions}}<li class="action-{{.Status}}"><span class="marque">{{if eq .Status "ok"}}✓{{else if eq .Status "error"}}✗{{else}}…{{end}}</span> <code>{{.Tool}}{{if .Arg}}({{.Arg}}){{end}}</code> <span class="desc">{{.Duration}}</span></li>{{end}}</ul>
+      {{- else}}
+      <p class="vide">Aucune action.</p>
+      {{- end}}
+    </div>
+    {{- if .HasTasks}}
+    <div>
+      <h3>Tâches{{if .Progress}} · {{.Progress}}{{end}}</h3>
+      <ul class="lignes">{{range .Tasks}}<li class="tache-{{.Status}}"><span class="marque">{{if eq .Status "done"}}✓{{else if eq .Status "active"}}●{{else}}○{{end}}</span> {{.Text}}</li>{{end}}{{if .TasksMore}}<li class="desc">+{{.TasksMore}}</li>{{end}}</ul>
+    </div>
+    {{- end}}
+    {{- if .Agents}}
+    <div>
+      <h3>Sous-agents · {{len .Agents}}</h3>
+      <ul class="lignes">{{range .Agents}}<li>{{.Description}}{{if .Kind}} <span class="desc">{{.Kind}}</span>{{end}} <span class="desc">depuis {{.Since}}</span></li>{{end}}</ul>
+    </div>
+    {{- end}}
+    {{- if .Files}}
+    <div>
+      <h3>Fichiers · {{.FilesCount}}</h3>
+      <ul class="lignes">{{range .Files}}<li><code>{{.Path}}</code>{{if .Change}} <span class="desc">{{.Change}}</span>{{end}}</li>{{end}}</ul>
+    </div>
+    {{- end}}
+  </div>
+  {{- if .Said}}
+  <p class="dit" title="dernière phrase de l'agent">⏺ {{.Said}}</p>
+  {{- end}}
+  {{- end}}
+</section>
+{{- end}}{{end}}{{end}}
+
 {{/* Un tableau de sessions (Nom : clé du tri et du filtre). */}}
 {{define "tableau-sessions"}}
   <table data-tableau="{{.Nom}}">
     <thead><tr><th class="triable">Session</th><th class="triable">Outil</th><th class="triable">État</th><th class="triable">Modèle</th><th class="triable">Branche</th><th class="triable">Contexte</th><th class="triable">Début</th><th class="triable" title="dernier message, réponse ou appel d'outil dans la session">Dernière activité</th></tr></thead>
     <tbody>
     {{- range .Lignes}}
-      <tr>
-        <td>{{if .Name}}{{.Name}}{{else}}<code>{{.ID}}</code>{{end}}</td>
+      <tr{{if eq .ID $.Open}} aria-current="true"{{end}}>
+        <td><a href="/?session={{.ID}}" title="voir le détail de la session">{{if .Name}}{{.Name}}{{else}}<code>{{.ID}}</code>{{end}}</a></td>
         <td>{{.Label}}{{if .Autonomous}} <span class="fournisseur" title="personne devant la session : pas de notification « terminé »">autonome</span>{{end}}</td>
         <td><span class="badge {{.State}}">{{.StateLabel}}</span></td>
         <td><code>{{.Model}}</code>{{if .ProviderName}}<div class="desc" title="abonnement qui paie ce modèle, celui dont le quota baisse">via {{.ProviderName}}</div>{{end}}</td>
