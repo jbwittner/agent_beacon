@@ -352,6 +352,8 @@ form.reglages .champ textarea { font-family: var(--mono, ui-monospace, monospace
 /* Détail d'une session (/?session=) : panneau sous les tableaux ; la ligne
    de la session ouverte est marquée (aria-current). */
 tr[aria-current="true"] td { background: color-mix(in srgb, var(--bleu) 10%, transparent); }
+/* #detail : sous l'en-tête collant (div.haut, ~103 px) quand le lien y mène. */
+#detail { scroll-margin-top: 8rem; }
 section.detail h2 a.fermer { font-size: 0.8rem; font-weight: 400; margin-left: 0.6rem; }
 section.detail .prompt, section.detail .dit { font-family: ui-monospace, Menlo, monospace; white-space: pre-wrap; overflow-wrap: anywhere; }
 section.detail .blocs { display: grid; grid-template-columns: repeat(auto-fit, minmax(16rem, 1fr)); gap: 0.8rem 1.6rem; }

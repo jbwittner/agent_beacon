@@ -51,7 +51,7 @@ func TestDetailPanel(t *testing.T) {
 	if strings.Contains(body, `class="detail"`) || src.DetailCalls() != 0 {
 		t.Errorf("panneau ouvert ou détail demandé sans ?session= (%d appels)", src.DetailCalls())
 	}
-	if !strings.Contains(body, `href="/?session=essai%2fs1"`) {
+	if !strings.Contains(body, `href="/?session=essai%2fs1#detail"`) {
 		t.Errorf("ligne de session sans lien vers son détail")
 	}
 	body = get(t, s, "GET", "127.0.0.1:7342", "/?session=essai/s1").Body.String()
@@ -205,5 +205,19 @@ func TestDetailPanelNoTimes(t *testing.T) {
 	panel := panelOf(get(t, s, "GET", "127.0.0.1:7342", "/?session=essai/s1").Body.String())
 	if strings.Contains(panel, `data-debut="0"`) {
 		t.Errorf("data-debut à 0 : %s", panel)
+	}
+}
+
+// Le panneau se voit sans faire défiler : avant les quotas et les tableaux
+// de sessions, et le lien y mène (#detail).
+func TestDetailPanelVisible(t *testing.T) {
+	s, _, _ := detailSetup(t, core.Capabilities{Detail: true})
+	body := get(t, s, "GET", "127.0.0.1:7342", "/?session=essai/s1").Body.String()
+	panel, quotas, sessions := strings.Index(body, `id="detail"`), strings.Index(body, `id="quotas"`), strings.Index(body, `id="sessions"`)
+	if panel < 0 || panel > quotas || panel > sessions {
+		t.Errorf("panneau à %d, quotas à %d, sessions à %d", panel, quotas, sessions)
+	}
+	if !strings.Contains(body, `href="/?session=essai%2fs1#detail"`) {
+		t.Error("lien sans #detail")
 	}
 }
