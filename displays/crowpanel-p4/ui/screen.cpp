@@ -156,9 +156,10 @@ Screen::Screen() {
   lv_obj_add_flag(pulse_, LV_OBJ_FLAG_HIDDEN);
 
   // Plein écran par-dessus tout (démarrage, « Déconnecté », refus) : un cadre
-  // centré, refait par full_screen ; le fond absorbe les touchers (rien ne
-  // change dessous), opaque au démarrage, transparent ensuite (pas de voile
-  // semi-transparent : la page reste visible, intouchable).
+  // centré, refait par full_screen, sur un fond uni opaque qui absorbe les
+  // touchers (rien ne change dessous). Opaque : un remplissage au changement
+  // d'état, pas le mélange coûteux d'un voile ; et la page, périmée dès la
+  // liaison perdue, ne doit pas avoir l'air de montrer des demandes en cours.
   overlay_ = box(lv_layer_top());
   lv_obj_add_flag(overlay_, LV_OBJ_FLAG_CLICKABLE);
   lv_obj_set_size(overlay_, kWidth, kHeight);
@@ -296,8 +297,8 @@ void Screen::boot_screen(const Hello& h) {
 // seulement quand ce qu'il montre change (sinon LVGL redessinerait à chaque
 // tour de boucle). Démarrage : les deux mascottes, le modèle et la version,
 // l'identifiant, « * en attente du serveur… », sur fond opaque (pas encore de
-// page). Déconnecté, refus : cadre rouge, la raison ; la page reste visible
-// derrière, intouchable.
+// page). Déconnecté, refus : cadre rouge, la raison, sur le même fond uni
+// (la page derrière est périmée).
 void Screen::full_screen(Cover kind, const std::string& title, const std::string& text, const std::string& detail) {
   dirty_ = false;
   std::string key = std::to_string(int(kind)) + '\x1f' + title + '\x1f' + text + '\x1f' + detail;
@@ -306,7 +307,7 @@ void Screen::full_screen(Cover kind, const std::string& title, const std::string
   overlay_mascots_.clear();
   lv_obj_clean(overlay_);
   bool boot = kind == Cover::Boot;
-  lv_obj_set_style_bg_opa(overlay_, boot ? LV_OPA_COVER : LV_OPA_TRANSP, 0);
+  lv_obj_set_style_bg_opa(overlay_, LV_OPA_COVER, 0);  // fond uni : rien de la page périmée ne reste visible
   lv_obj_remove_flag(overlay_, LV_OBJ_FLAG_HIDDEN);
 
   constexpr int kW = 720, kH = 200;
