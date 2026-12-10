@@ -305,15 +305,15 @@ func TestLinesResult(t *testing.T) {
 	}
 }
 
-func TestCloseFlushBounded(t *testing.T) {
+func TestCloseDrainBounded(t *testing.T) {
 	t.Parallel()
-	// Le vidage de la file de sortie peut bloquer lui aussi : il est fait
+	// L'attente de la fin d'envoi peut bloquer elle aussi : elle est faite
 	// dans la goroutine bornée de la fermeture.
 	_, p := ptyPort(t)
 	pp := p.(*port)
 	release := make(chan struct{})
 	defer close(release)
-	pp.flushOut = func() { <-release }
+	pp.drainOut = func() { <-release }
 	start := time.Now()
 	if err := p.Close(); err == nil {
 		t.Fatal("fermeture bloquée sans erreur")
@@ -450,4 +450,26 @@ func TestOpenPTYSimulatorGoneLeavesTerminalUntouched(t *testing.T) {
 		t.Fatal(err)
 	}
 	p.Close()
+}
+
+func TestCloseDrainsOutput(t *testing.T) {
+	t.Parallel()
+	// Fermer pendant que des octets attendent encore dans la file de sortie :
+	// ils partent avant la fermeture, rien n'est jeté. Le pilote CH340K du
+	// CrowPanel (macOS) reste coincé jusqu'au rebranchement si l'on ferme
+	// avec des données en attente, vidées ou non (essai sur la carte, S23).
+	master, p := ptyPort(t)
+	data := bytes.Repeat([]byte("z"), 900)
+	if _, err := p.Write(data); err != nil {
+		t.Fatal(err)
+	}
+	closed := make(chan error, 1)
+	go func() { closed <- p.Close() }()
+	time.Sleep(200 * time.Millisecond) // la « carte » ne lit qu'après la demande de fermeture
+	if got := readN(t, master, len(data)); !bytes.Equal(got, data) {
+		t.Fatalf("%d octets reçus sur %d", len(got), len(data))
+	}
+	if err := <-closed; err != nil {
+		t.Fatalf("fermeture : %v", err)
+	}
 }

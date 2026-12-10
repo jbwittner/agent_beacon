@@ -46,7 +46,7 @@ func open(path string, check func() error) (Port, error) {
 		return nil, fmt.Errorf("%s : écriture avec délai impossible : %w", path, err)
 	}
 	p := &port{f: f, closeFile: f.Close, linesUnset: unset}
-	p.flushOut = p.flush
+	p.drainOut = p.drain
 	return p, nil
 }
 
@@ -121,7 +121,7 @@ func makeRaw(t *syscall.Termios) {
 type port struct {
 	f          *os.File
 	closeFile  func() error // f.Close ; remplacé par les tests
-	flushOut   func()       // p.flush ; remplacé par les tests
+	drainOut   func()       // p.drain ; remplacé par les tests
 	linesUnset bool         // DTR et RTS refusés par le pilote (linesResult)
 
 	mu       sync.Mutex
@@ -161,11 +161,15 @@ func (p *port) Close() error {
 // le port est ouvert quand même, la liaison le journalise.
 func (p *port) LinesUnset() bool { return p.linesUnset }
 
-// flush vide la file de sortie : sinon la fermeture attend qu'elle parte.
-// Pas f.Fd(), qui repasserait le descripteur en mode bloquant.
-func (p *port) flush() {
+// drain attend que la file de sortie soit partie avant la fermeture. Ne
+// jamais la vider ni fermer avec des octets en attente : le pilote du pont
+// CH340K (CrowPanel, macOS) reste alors coincé jusqu'au rebranchement
+// (essai sur la carte, S23). Sans contrôle de flux, la file part au débit
+// de la ligne même si la carte ne lit plus ; la fermeture reste bornée par
+// CloseTimeout. Pas f.Fd(), qui repasserait le descripteur en mode bloquant.
+func (p *port) drain() {
 	if rc, err := p.f.SyscallConn(); err == nil {
-		rc.Control(func(fd uintptr) { flushOutput(fd) }) // débranché : erreur sans conséquence
+		rc.Control(func(fd uintptr) { drainOutput(fd) }) // débranché : erreur sans conséquence
 	}
 }
 
@@ -180,12 +184,12 @@ func (p *port) release() {
 }
 
 func (p *port) close() error {
-	// Vidage et fermeture dans une goroutine bornée : l'un comme l'autre
-	// peut bloquer sur une carte qui ne lit plus.
+	// Fin d'envoi et fermeture dans une goroutine bornée : l'une comme
+	// l'autre peut bloquer (pilote coincé, port débranché).
 	done := make(chan error, 1)
 	go func() {
 		p.release()
-		p.flushOut()
+		p.drainOut()
 		done <- p.closeFile()
 	}()
 	select {
