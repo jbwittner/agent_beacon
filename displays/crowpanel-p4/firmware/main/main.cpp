@@ -7,6 +7,7 @@
 #include <cstdint>
 #include <string>
 
+#include "audio.h"
 #include "board.h"
 #include "esp_lvgl_port.h"
 #include "esp_timer.h"
@@ -29,6 +30,7 @@ uint64_t now_ms() { return uint64_t(esp_timer_get_time() / 1000); }
 extern "C" void app_main() {
   board::start();
   serial::start();
+  audio::start();
   const std::string id = board::display_id();
   serial::log("pret (agent-beacon crowpanel-p4, firmware %s, id %s)", BEACON_VERSION, id.c_str());
 
@@ -39,7 +41,10 @@ extern "C" void app_main() {
   lvgl_port_lock(0);
   screen = new beacon::crowpanel::Screen();
   lvgl_port_unlock();
-  screen->on_sound = [](const std::string& kind) { serial::log("son : %s", kind.c_str()); };
+  screen->on_sound = [](const std::string& kind) {
+    bool queued = audio::play(kind);
+    serial::log("son : %s%s", kind.c_str(), queued ? "" : " (file pleine, ignore)");
+  };
   // Journal en ASCII : ni le texte du résultat ni la sorte traduite.
   screen->on_result = [](const beacon::Result& r) {
     serial::log("resultat %s %s : %s", r.what.c_str(), r.id.c_str(), r.ok ? "ok" : "refuse");

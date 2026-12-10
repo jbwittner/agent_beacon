@@ -2,6 +2,7 @@
 
 #include <cstdio>
 
+#include "clock.h"
 #include "fonts/fonts.h"
 #include "ui/palette.h"
 #include "widgets.h"
@@ -72,13 +73,7 @@ void SaverView::show(const Snapshot& s, int64_t clock_s) {
     walker(MascotKind::Copilot, 3, 3, 430, 31000, copilot_);
     lv_obj_remove_flag(root_, LV_OBJ_FLAG_HIDDEN);
   }
-  std::string text;
-  if (clock_s >= 0) {
-    int64_t m = (clock_s / 60) % 1440;
-    char buf[8];
-    std::snprintf(buf, sizeof buf, "%02d:%02d", int(m / 60), int(m % 60));
-    text = buf;
-  }
+  std::string text = clock_hm(clock_s);
   if (text != lv_label_get_text(clock_)) lv_label_set_text(clock_, text.c_str());
   std::string q = quota_line(s);
   if (q != lv_label_get_text(quotas_)) lv_label_set_text(quotas_, q.c_str());

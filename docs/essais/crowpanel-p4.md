@@ -109,7 +109,7 @@ Relevé avant d'être écrasé (aucune sauvegarde faite) : démo `esp_brookesia_
 - [x] Relever la révision imprimée sur la carte : **V1.3**.
 
 ![Sérigraphie de la carte : V1.3](crowpanel-p4/carte-v1.3.jpg)
-- [ ] Son (S23) : le P4 a un codec audio en I2S (haut-parleur), pas un buzzer ; non essayé.
+- [x] Son (S23) : ampli I2S NS4168 sans codec sur la V1.3 (le codec ES8311 est sur la V2.0), LRCK 21, BCLK 22, DOUT 23, ampli GPIO 30 actif à l'état bas, vérifié à l'oreille ; voir [la doc de la carte](../afficheurs/crowpanel-p4.md#son).
 
 ## Recalage
 

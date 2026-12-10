@@ -4,6 +4,7 @@
 #include <string>
 #include <vector>
 
+#include "clock.h"
 #include "fonts/fonts.h"
 #include "ui/palette.h"
 #include "widgets.h"
@@ -145,6 +146,25 @@ Screen::Screen() {
   lv_obj_set_width(overlay_text_, kWidth - 160);
   lv_label_set_long_mode(overlay_text_, LV_LABEL_LONG_WRAP);
   lv_obj_set_style_text_align(overlay_text_, LV_TEXT_ALIGN_CENTER, 0);
+
+  // Témoin de vie, par-dessus tout (plein écran compris) : un point qui pulse
+  // chaque seconde, animé par LVGL. Avec les secondes de l'heure (avancées
+  // par la boucle), on voit tout de suite si l'écran est figé.
+  heartbeat_ = box(lv_layer_top());
+  lv_obj_set_size(heartbeat_, kHeartbeatSize, kHeartbeatSize);
+  lv_obj_set_pos(heartbeat_, kWidth - kHeartbeatSize - 4, 4);
+  lv_obj_set_style_radius(heartbeat_, LV_RADIUS_CIRCLE, 0);
+  lv_obj_set_style_bg_color(heartbeat_, palette::kGreen, 0);
+  lv_obj_set_style_bg_opa(heartbeat_, LV_OPA_COVER, 0);
+  lv_anim_t a;
+  lv_anim_init(&a);
+  lv_anim_set_var(&a, heartbeat_);
+  lv_anim_set_exec_cb(&a, [](void* obj, int32_t v) { lv_obj_set_style_bg_opa(static_cast<lv_obj_t*>(obj), lv_opa_t(v), 0); });
+  lv_anim_set_values(&a, LV_OPA_COVER, LV_OPA_10);
+  lv_anim_set_duration(&a, 500);
+  lv_anim_set_reverse_duration(&a, 500);
+  lv_anim_set_repeat_count(&a, LV_ANIM_REPEAT_INFINITE);
+  lv_anim_start(&a);
 
   pager_.set_pages({kHome});
 }
@@ -341,17 +361,12 @@ void Screen::draw_banners(const Snapshot& s) {
   if (s.message != lv_label_get_text(message_text_)) lv_label_set_text(message_text_, s.message.c_str());
 }
 
-// draw_clock : HH:MM depuis clock_s, avancée par la liaison entre deux
-// instantanés ; rien si l'heure est inconnue.
+// draw_clock : HH:MM:SS depuis clock_s, avancée par la liaison entre deux
+// instantanés ; rien si l'heure est inconnue. Les secondes montrent que la
+// boucle tourne.
 void Screen::draw_clock(const Link& link, uint64_t now_ms) {
-  std::string text;
   int64_t s = link.state() == Link::State::Linked ? link.count_up(link.snapshot().clock_s, now_ms) : -1;
-  if (s >= 0) {
-    int64_t m = (s / 60) % 1440;
-    char buf[8];
-    std::snprintf(buf, sizeof buf, "%02d:%02d", int(m / 60), int(m % 60));
-    text = buf;
-  }
+  std::string text = clock_hms(s);
   if (text != lv_label_get_text(clock_)) lv_label_set_text(clock_, text.c_str());
 }
 

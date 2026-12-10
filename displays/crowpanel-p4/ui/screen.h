@@ -42,6 +42,7 @@ constexpr int kTabGap = 10;
 
 constexpr uint64_t kHomeAfterMs = 60000;  // retour à « Tout » sans toucher
 constexpr uint64_t kPulseMs = 6000;        // bord orange pulsé à l'arrivée d'une demande
+constexpr int kHeartbeatSize = 12;        // témoin de vie, en haut à droite
 
 class Screen {
  public:
@@ -103,6 +104,7 @@ class Screen {
   lv_obj_t* message_ = nullptr;      // message du serveur : bandeau en bas
   lv_obj_t* message_text_ = nullptr;
   lv_obj_t* clock_ = nullptr;        // heure, à droite des onglets
+  lv_obj_t* heartbeat_ = nullptr;    // témoin de vie qui pulse (lv_layer_top, tout en haut)
   PageAll all_;
   PageTool tool_;
   DetailState detail_;

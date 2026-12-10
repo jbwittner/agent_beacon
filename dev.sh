@@ -150,7 +150,7 @@ build_menubar() {
 # Le compilateur C++ du système (clang des outils en ligne de commande Xcode,
 # g++ ou clang sous Linux), sans cmake : quelques fichiers, aucune dépendance.
 CXXFLAGS_COMMON=(-std=c++17 -O1 -Wall -Wextra -Werror -Idisplays/common)
-COMMON_SRC=(displays/common/json.cpp displays/common/protocol.cpp displays/common/link.cpp displays/common/pager.cpp displays/common/mascot_pose.cpp displays/common/saver.cpp displays/common/detail_state.cpp displays/common/chime.cpp displays/common/line_out.cpp)
+COMMON_SRC=(displays/common/json.cpp displays/common/protocol.cpp displays/common/link.cpp displays/common/pager.cpp displays/common/mascot_pose.cpp displays/common/saver.cpp displays/common/detail_state.cpp displays/common/chime.cpp displays/common/line_out.cpp displays/common/clock.cpp)
 
 need_cxx() {
   command -v "${CXX:-c++}" >/dev/null || {
@@ -369,6 +369,15 @@ build_firmware() {
   version="#define BEACON_VERSION \"$(repo_version)\""
   [ "$(cat "$header" 2>/dev/null)" = "$version" ] || echo "$version" >"$header"
   mkdir -p "$BUILD/firmware-$screen"
+  # main/CMakeLists.txt relève les sources par file(GLOB), figé au premier
+  # passage de cmake (IDF refuse CONFIGURE_DEPENDS) : une source ajoutée ou
+  # retirée le fait toucher, cmake se relance.
+  local list="$BUILD/firmware-$screen/sources.txt" now
+  now="$(ls displays/"$screen"/ui/*.cpp displays/"$screen"/ui/fonts/*.c displays/common/*.cpp displays/common/ui/*.cpp)"
+  if [ "$(cat "$list" 2>/dev/null)" != "$now" ]; then
+    touch "displays/$screen/firmware/main/CMakeLists.txt"
+    printf '%s\n' "$now" >"$list"
+  fi
   idf "$screen" build
 }
 

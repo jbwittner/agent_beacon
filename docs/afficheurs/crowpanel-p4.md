@@ -136,6 +136,7 @@ Elecrow CrowPanel Advanced 10.1" **V1.3** (sérigraphie « ESP32 P4-Advance HMI 
 | Rétroéclairage | LEDC 30 kHz, 11 bits | GPIO 31 |
 | Tactile 5 doigts | GT911, I2C 400 kHz (deux adresses possibles) | SDA 45, SCL 46, reset 40, interruption 42 |
 | Alimentations | LDO3 2,5 V (PHY DSI), LDO4 3,3 V (analogique) | — |
+| Haut-parleur | ampli I2S NS4168, sans codec ; I2S1 maître, standard, 16 kHz, 16 bits stéréo | LRCK 21, BCLK 22, DOUT 23, pas de MCLK ; ampli GPIO 30, **actif à l'état bas** (vérifié à l'oreille) |
 | Série vers le Mac | pont WCH CH340K `1A86:7522`, UART0 115 200 bauds | pilote macOS : [`tools/pilotes/`](../../tools/pilotes/README.md) |
 
 Ouvrir le port ne redémarre pas la carte ; esptool la redémarre par RTS/DTR.
@@ -178,6 +179,14 @@ sequenceDiagram
 - **Boucle** (`main.cpp`, celle du simulateur fenêtre) : toutes les 10 ms, octets reçus → `Link::feed`, `Link::tick`, `Screen::show`. La tâche d'`esp_lvgl_port` dessine et appelle les rappels des boutons, qui touchent la liaison (Autoriser, Refuser, Acquitter) : la boucle tient le verrou de LVGL pendant tout ce qui touche `Link` et `Screen`.
 - **Journal série** : en ASCII, les lignes du firmware commencent par `#` (`# pret (agent-beacon crowpanel-p4, firmware <version>, id <id>)` au démarrage, `# liaison : reliee`, `# son : permission`, `# resultat decision <id> : ok`), celles d'ESP-IDF par leur préfixe (`I (…)`). Journal et protocole partagent l'UART0 : tout sort par lignes entières sous un seul verrou (`displays/common/line_out.*`), une ligne du protocole n'est jamais coupée par une ligne du journal. Le serveur ignore les lignes qu'il ne sait pas lire.
 - **Vérifier la version flashée** : la carte de l'écran dans l'onglet Afficheurs (« firmware … ») ou la ligne `# pret` de `./dev.sh monitor` doit donner `./dev.sh version`.
+
+### Son
+
+Chaque notification neuve (`sound` de l'instantané) joue son carillon ([`displays/common/chime.*`](commun.md#carillons) : permission, trois notes montantes ; question, deux montantes ; échec, deux descendantes ; fin, une note brève), à volume fixe modéré (`kAmplitude`, réglée à l'oreille). Une tâche à part (`main/audio.*`) allume l'ampli, écrit les échantillons en I2S, pousse un peu de silence pour vider les tampons DMA et l'éteint : la boucle de l'écran n'attend jamais. File de deux sons : au-delà, ignorés (« # son : … (file pleine, ignore) » dans le journal) ; à 115 200 bauds, les instantanés arrivent trop lentement pour la remplir (essai : quatre sons à 100 ms d'intervalle dans le scénario, tous joués à la suite). Le serveur coupe une sorte par `notifications.*` ; l'écran annonce `sounds` dans son `hello`.
+
+### Témoin de vie
+
+Un point vert pulse chaque seconde en haut à droite, par-dessus tout (plein écran compris), animé par LVGL ; l'heure des pages a ses secondes (`displays/common/clock.*`), avancées par la boucle. Point immobile : le dessin est figé ; secondes arrêtées : la boucle est figée. Avec quatre onglets d'outil, l'heure touche le dernier onglet (rare : un par outil suivi).
 
 ### Pièges
 
