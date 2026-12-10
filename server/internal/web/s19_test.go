@@ -2,6 +2,7 @@ package web
 
 import (
 	"encoding/json"
+	"fmt"
 	"html"
 	"net/http"
 	"net/url"
@@ -51,6 +52,25 @@ func (f *recLinks) Release(id string) error { f.note("liberer " + id); return ni
 func (f *recLinks) Resume(id string) error  { f.note("reprendre " + id); return nil }
 func (f *recLinks) Retry(port string) error { f.note("reessayer " + port); return nil }
 func (f *recLinks) Settings(id string)      { f.note("fiche " + id) }
+
+// portInconnu : port que le faux gestionnaire ne connaît pas.
+const portInconnu = "/dev/cu.inconnu"
+
+func (f *recLinks) ReleasePort(p string) error {
+	if p == portInconnu {
+		return fmt.Errorf("%w : %s", link.ErrUnknownPort, p)
+	}
+	f.note("liberer-port " + p)
+	return nil
+}
+
+func (f *recLinks) ResumePort(p string) error {
+	if p == portInconnu {
+		return fmt.Errorf("%w : %s", link.ErrUnknownPort, p)
+	}
+	f.note("reprendre-port " + p)
+	return nil
+}
 
 const (
 	portA = "/dev/cu.usbmodemA"  // rond relié

@@ -22,6 +22,11 @@ import (
 // HookBinary : nom du programme des hooks de Claude Code, à côté du serveur.
 const HookBinary = "beacon-hook"
 
+// errUnreachable : pas de serveur en marche à qui parler (pas d'acces.json,
+// ou rien n'écoute à son adresse) ; la commande sort alors avec le code 3
+// (./dev.sh flash flashe directement : personne ne tient le port).
+var errUnreachable = errors.New("serveur injoignable")
+
 // readAccess lit le fichier d'accès du serveur en marche.
 func readAccess() (access.Access, error) {
 	dir, err := paths.CacheDir()
@@ -30,7 +35,7 @@ func readAccess() (access.Access, error) {
 	}
 	a, err := access.Read(filepath.Join(dir, access.FileName))
 	if errors.Is(err, os.ErrNotExist) {
-		return a, errors.New("serveur arrêté (pas de fichier d'accès) : ./dev.sh status")
+		return a, fmt.Errorf("%w : serveur arrêté (pas de fichier d'accès) : ./dev.sh status", errUnreachable)
 	}
 	return a, err
 }
@@ -228,7 +233,7 @@ func postAction(path string, payload any) error {
 	client := &http.Client{Timeout: time.Minute}
 	resp, err := client.Do(req)
 	if err != nil {
-		return fmt.Errorf("serveur injoignable : %v", err)
+		return fmt.Errorf("%w : %v", errUnreachable, err)
 	}
 	defer resp.Body.Close()
 	data, _ := io.ReadAll(io.LimitReader(resp.Body, 64<<10))
@@ -304,6 +309,25 @@ func hooksAction(timeout func() time.Duration) func(install bool) (string, error
 		}
 		return fmt.Sprintf("Hooks d'Agent Beacon installés dans %s (sauvegarde dans le cache).", h.Settings), nil
 	}
+}
+
+// afficheur : « agent-beacon afficheur liberer|reprendre <port> », libère un
+// port d'afficheur du serveur en marche (esptool peut l'ouvrir pour flasher)
+// ou le lui rend.
+func afficheur(args []string) error {
+	if len(args) != 2 || (args[0] != "liberer" && args[0] != "reprendre") {
+		return errors.New("usage : agent-beacon afficheur liberer|reprendre <port>")
+	}
+	op, port := args[0], args[1]
+	if err := postAction(web.DisplayPath, map[string]string{"op": op, "port": port}); err != nil {
+		return fmt.Errorf("afficheur : %w", err)
+	}
+	if op == "liberer" {
+		fmt.Printf("%s libéré : le serveur ne l'ouvre plus avant « agent-beacon afficheur reprendre » ou un rebranchement\n", port)
+	} else {
+		fmt.Printf("%s repris : le serveur le rouvre\n", port)
+	}
+	return nil
 }
 
 // pause : « agent-beacon pause on|off », met le serveur en marche en pause

@@ -589,7 +589,7 @@ func TestActionsNeedToken(t *testing.T) {
 	hits := 0
 	s.Claude = http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { hits++ })
 	s.Token = testToken
-	for _, path := range []string{"/hook/claude", "/api/decision", "/api/dismiss"} {
+	for _, path := range []string{"/hook/claude", "/api/decision", "/api/dismiss", "/api/afficheur"} {
 		cases := []struct {
 			headers map[string]string
 			code    int
@@ -1145,11 +1145,13 @@ func TestEventsOnlyWhenChanged(t *testing.T) {
 
 type fakeLinks []link.Status
 
-func (f fakeLinks) Status() []link.Status { return f }
-func (f fakeLinks) Release(string) error  { return nil }
-func (f fakeLinks) Resume(string) error   { return nil }
-func (f fakeLinks) Retry(string) error    { return nil }
-func (f fakeLinks) Settings(string)       {}
+func (f fakeLinks) Status() []link.Status    { return f }
+func (f fakeLinks) Release(string) error     { return nil }
+func (f fakeLinks) Resume(string) error      { return nil }
+func (f fakeLinks) Retry(string) error       { return nil }
+func (f fakeLinks) Settings(string)          {}
+func (f fakeLinks) ReleasePort(string) error { return nil }
+func (f fakeLinks) ResumePort(string) error  { return nil }
 
 func TestAPIStateDisplays(t *testing.T) {
 	s, _, _ := setup(t)

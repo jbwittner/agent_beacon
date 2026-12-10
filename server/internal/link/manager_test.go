@@ -2,6 +2,7 @@ package link
 
 import (
 	"encoding/json"
+	"errors"
 	"os"
 	"strings"
 	"sync"
@@ -462,4 +463,97 @@ func TestManagerSimulatorPort(t *testing.T) {
 	r2.m.Ports([]usb.Port{{Path: sim, Sim: "sim-console"}})
 	r2.waitState(sim, StateExcluded)
 	r2.noOpen()
+}
+
+// ReleasePort sur un écran relié : fermé, bloqué « libéré pour flasher »,
+// pas rouvert ; ResumePort : rouvert.
+func TestManagerReleasePortLinked(t *testing.T) {
+	r := newRig(t, "")
+	d, _ := r.linked(pathA, "rond-1")
+	if err := r.m.ReleasePort(pathA); err != nil {
+		t.Fatal(err)
+	}
+	d.closed()
+	if s := r.waitState(pathA, StateReleased); s.Reason != ReasonFlash {
+		t.Errorf("état : %+v", s)
+	}
+	r.m.Ports([]usb.Port{round(pathA)})
+	r.advance(time.Minute)
+	time.Sleep(50 * time.Millisecond)
+	if n := r.op.count(pathA); n != 1 {
+		t.Fatalf("rouvert pendant le flash : %d", n)
+	}
+	if err := r.m.ResumePort(pathA); err != nil {
+		t.Fatal(err)
+	}
+	d = r.op.next(pathA)
+	d.send(hello("rond-1", true))
+	if snap := d.snapshot(); snap.Seq != 1 {
+		t.Errorf("seq %d", snap.Seq)
+	}
+	r.waitState(pathA, StateLinked)
+}
+
+// ReleasePort sur un port ouvert qui attend encore son hello (firmware
+// d'essai, carte qui démarre) : fermé et bloqué aussi.
+func TestManagerReleasePortWaitingHello(t *testing.T) {
+	r := newRig(t, "")
+	r.m.Ports([]usb.Port{round(pathA)})
+	d := r.op.next(pathA)
+	r.waitState(pathA, StateWaitHello)
+	if err := r.m.ReleasePort(pathA); err != nil {
+		t.Fatal(err)
+	}
+	d.closed()
+	r.waitState(pathA, StateReleased)
+	r.advance(time.Minute)
+	time.Sleep(50 * time.Millisecond)
+	if n := r.op.count(pathA); n != 1 {
+		t.Errorf("rouvert : %d", n)
+	}
+}
+
+// /dev/tty.X désigne le même port que /dev/cu.X.
+func TestManagerReleasePortTwin(t *testing.T) {
+	r := newRig(t, "")
+	d, _ := r.linked(pathA, "rond-1")
+	if err := r.m.ReleasePort(strings.Replace(pathA, "/dev/cu.", "/dev/tty.", 1)); err != nil {
+		t.Fatal(err)
+	}
+	d.closed()
+	r.waitState(pathA, StateReleased)
+}
+
+func TestManagerReleasePortUnknown(t *testing.T) {
+	r := newRig(t, "")
+	err := r.m.ReleasePort("/dev/cu.inconnu")
+	if !errors.Is(err, ErrUnknownPort) || !strings.Contains(err.Error(), "/dev/cu.inconnu") {
+		t.Errorf("erreur : %v", err)
+	}
+	if err := r.m.ResumePort("/dev/cu.inconnu"); !errors.Is(err, ErrUnknownPort) {
+		t.Errorf("reprise : %v", err)
+	}
+}
+
+// ResumePort d'un port non libéré : refusé ; libéré puis rebranché pendant
+// le flash : le rebranchement a levé le blocage, la reprise le dit.
+func TestManagerResumePortNotReleased(t *testing.T) {
+	r := newRig(t, "")
+	d, _ := r.linked(pathA, "rond-1")
+	if err := r.m.ResumePort(pathA); !errors.Is(err, ErrNotReleased) {
+		t.Errorf("port relié : %v", err)
+	}
+	if err := r.m.ReleasePort(pathA); err != nil {
+		t.Fatal(err)
+	}
+	d.closed()
+	r.waitState(pathA, StateReleased)
+	r.m.Ports(nil)
+	r.m.Ports([]usb.Port{round(pathA)})
+	d = r.op.next(pathA)
+	if err := r.m.ResumePort(pathA); !errors.Is(err, ErrNotReleased) {
+		t.Errorf("après rebranchement : %v", err)
+	}
+	d.send(hello("rond-1", true))
+	r.waitState(pathA, StateLinked)
 }

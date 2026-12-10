@@ -403,6 +403,7 @@
         {{- if or $.CardsEdit $.LinkEdit}}
         <td class="boutons">
           {{- if .Retry}}<button type="button" class="petit" hx-post="/action/afficheur" hx-vals="{{.Vals "reessayer"}}" hx-include="#afficheurs-version" hx-target="#retour" title="nouvel essai sans attendre un rebranchement">Réessayer</button> {{end}}
+          {{- if .Resume}}<button type="button" class="petit" hx-post="/action/afficheur" hx-vals="{{.Vals "reprendre-port"}}" hx-include="#afficheurs-version" hx-target="#retour" title="rouvre le port (libéré pour flasher)">Reprendre</button> {{end}}
           {{- if .Exclude}}<button type="button" class="petit refuser" hx-post="/action/afficheur" hx-vals="{{.Vals "exclure"}}" hx-include="#afficheurs-version" hx-target="#retour" title="ajouté à ports_exclus : jamais ouvert (une autre carte ESP32, par exemple)">Ne jamais ouvrir</button>{{end}}
           {{- if .Allow}}<button type="button" class="petit autoriser" hx-post="/action/afficheur" hx-vals="{{.Vals "autoriser"}}" hx-include="#afficheurs-version" hx-target="#retour" title="retiré de ports_exclus">Autoriser</button>{{end}}
           {{- if .Try}}<button type="button" class="petit" hx-post="/action/afficheur" hx-vals="{{.USBVals}}" hx-include="#afficheurs-version" hx-target="#retour" hx-confirm="Ajouter {{.ID}} à usb_en_plus ? Ses ports seront ouverts (DTR et RTS bas, rien écrit avant un hello valide).">Essayer ce port</button>{{end}}

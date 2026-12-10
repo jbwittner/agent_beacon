@@ -35,7 +35,7 @@ import (
 // sans rien écrire.
 
 // ActionDisplay : les actions de l'onglet Afficheurs. Champ op : fiche (ecran,
-// nom, rubrique…, proposee…), oublier (ecran), liberer / reprendre (ecran),
+// nom, rubrique…, proposee…), oublier (ecran), liberer / reprendre (ecran), reprendre-port (port),
 // exclure / autoriser (port), essayer (usb : VID:PID), reessayer (port) ;
 // version : celle d'afficheurs.json affichée (fiche, oublier, exclure,
 // autoriser, essayer).
@@ -48,6 +48,10 @@ type DisplayLinks interface {
 	Release(id string) error
 	Resume(id string) error
 	Retry(port string) error
+	// ReleasePort / ResumePort : libérer un port pour flasher et le rendre
+	// (POST /api/afficheur, bouton Reprendre d'un port libéré).
+	ReleasePort(path string) error
+	ResumePort(path string) error
 	// Settings : la fiche id a changé, réappliquée à l'instantané suivant.
 	Settings(id string)
 }
@@ -142,6 +146,7 @@ func (s *Server) displaysView(v *view, snap core.Snapshot, now time.Time) {
 		p.Exclude = v.CardsEdit && !excluded && known && cu
 		p.Try = v.CardsEdit && !known && cu && p.ID != ""
 		p.Retry = v.LinkEdit && ok && blocked(st.State)
+		p.Resume = v.LinkEdit && ok && st.State == link.StateReleased
 	}
 	for _, path := range file.Excluded {
 		if !plugged[path] {
@@ -516,6 +521,11 @@ func (s *Server) displayAction(op string, r *http.Request) (string, error) {
 			return "", err
 		}
 		return "Écran " + id + " repris : son port est rouvert.", nil
+	case "reprendre-port":
+		if err := s.Links.ResumePort(port); err != nil {
+			return "", err
+		}
+		return "Port " + port + " repris : il est rouvert.", nil
 	case "reessayer":
 		if err := s.Links.Retry(port); err != nil {
 			return "", err

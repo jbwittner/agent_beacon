@@ -122,6 +122,7 @@ type portView struct {
 	StateClass               string
 	Exclude, Allow, Try      bool // Ne jamais ouvrir, Autoriser, Essayer ce port
 	Retry                    bool // Réessayer
+	Resume                   bool // Reprendre (port libéré, avec ou sans écran reconnu)
 	Sim                      bool // simulateur d'afficheur (pty), pas un port USB
 }
 

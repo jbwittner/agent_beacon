@@ -404,6 +404,76 @@ func (m *Manager) refusal(ps *portState, f displays.File, broken error) (string,
 	return "", ""
 }
 
+// Erreurs de ReleasePort / ResumePort.
+var (
+	ErrUnknownPort = errors.New("port inconnu")
+	ErrNotReleased = errors.New("port non libéré")
+)
+
+// ReasonFlash : raison d'un port libéré par ReleasePort.
+const ReasonFlash = "libéré pour flasher"
+
+// portOf (verrou tenu) : l'état du port vu sous ce nom ou son jumeau
+// (/dev/tty.X pour /dev/cu.X) ; nil s'il n'est pas dans le relevé.
+func (m *Manager) portOf(path string) *portState {
+	if ps := m.seen[path]; ps != nil {
+		return ps
+	}
+	for p, ps := range m.seen {
+		if samePort(p, path) {
+			return ps
+		}
+	}
+	return nil
+}
+
+// ReleasePort ferme ce qui tient le port (écran relié ou attente du hello)
+// et le bloque jusqu'à ResumePort ou rebranchement : esptool peut alors
+// l'ouvrir pour flasher (./dev.sh flash). Un port vu sans liaison est
+// bloqué aussi, pour que le serveur ne s'en empare pas pendant le flash.
+func (m *Manager) ReleasePort(path string) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.init()
+	ps := m.portOf(path)
+	if ps == nil {
+		return fmt.Errorf("%w : %s", ErrUnknownPort, path)
+	}
+	ps.block = StateReleased
+	ps.hold(StateReleased, ReasonFlash, m.now())
+	m.logf("afficheur %s : %s", ps.usb.Path, ReasonFlash)
+	if l := m.links[ps.usb.Path]; l != nil {
+		for id, x := range m.ids {
+			if x == l {
+				delete(m.ids, id)
+			}
+		}
+		m.stopLink(l, end{block: StateReleased, reason: ReasonFlash})
+	}
+	m.publish()
+	return nil
+}
+
+// ResumePort lève le blocage posé par ReleasePort (ou par Libérer depuis la
+// page) : le port est rouvert. ErrNotReleased si le port n'est pas libéré
+// (un rebranchement pendant le flash a déjà levé le blocage).
+func (m *Manager) ResumePort(path string) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.init()
+	ps := m.portOf(path)
+	if ps == nil {
+		return fmt.Errorf("%w : %s", ErrUnknownPort, path)
+	}
+	if ps.block != StateReleased {
+		return fmt.Errorf("%w : %s", ErrNotReleased, path)
+	}
+	ps.block = ""
+	m.logf("afficheur %s : repris", ps.usb.Path)
+	m.reconcile()
+	return nil
+}
+
 // samePort : même port, aux jumeaux près (/dev/tty.X exclu à la main exclut
 // /dev/cu.X : c'est le même appareil).
 func samePort(a, b string) bool {

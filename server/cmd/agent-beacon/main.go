@@ -84,6 +84,8 @@ func main() {
 		err = dismiss(args)
 	case "pause":
 		err = pause(args)
+	case "afficheur":
+		err = afficheur(args)
 	case "hooks":
 		err = hooks(args)
 	case "scenario":
@@ -91,12 +93,21 @@ func main() {
 	case "version":
 		fmt.Println(version)
 	default:
-		err = fmt.Errorf("commande inconnue %q (serve, check, devices, decide, dismiss, pause, hooks, scenario, version)", cmd)
+		err = fmt.Errorf("commande inconnue %q (serve, check, devices, decide, dismiss, pause, afficheur, hooks, scenario, version)", cmd)
 	}
 	if err != nil {
 		fmt.Fprintln(os.Stderr, "agent-beacon :", err)
-		os.Exit(1)
+		os.Exit(exitCode(err))
 	}
+}
+
+// exitCode : 3 quand aucun serveur ne répond (errUnreachable), 1 pour
+// toute autre erreur.
+func exitCode(err error) int {
+	if errors.Is(err, errUnreachable) {
+		return 3
+	}
+	return 1
 }
 
 // loadConfig lit -config, ou config.json du dossier de configuration.

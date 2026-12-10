@@ -52,13 +52,13 @@ import (
 type Kind int
 
 const (
-	Send  Kind = iota // envoyer Message
-	Wait              // attendre Duration
-	Shot              // capture : Name
-	Touch             // toucher l'écran en X, Y
-	Drag              // glisser le doigt de X, Y à X2, Y2
-	Quit              // fin
-	Silence           // le serveur se tait jusqu'au prochain message
+	Send    Kind = iota // envoyer Message
+	Wait                // attendre Duration
+	Shot                // capture : Name
+	Touch               // toucher l'écran en X, Y
+	Drag                // glisser le doigt de X, Y à X2, Y2
+	Quit                // fin
+	Silence             // le serveur se tait jusqu'au prochain message
 )
 
 // Step : une commande du scénario.

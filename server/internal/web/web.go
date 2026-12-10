@@ -215,6 +215,7 @@ func (s *Server) Handler() http.Handler {
 	mux.Handle("POST "+DecisionPath, s.withToken(http.HandlerFunc(s.serveDecision)))
 	mux.Handle("POST "+DismissPath, s.withToken(http.HandlerFunc(s.serveDismiss)))
 	mux.Handle("POST "+PausePath, s.withToken(http.HandlerFunc(s.servePause)))
+	mux.Handle("POST "+DisplayPath, s.withToken(http.HandlerFunc(s.serveDisplay)))
 	mux.Handle("POST "+ActionDecision, s.withPage(s.actionDecision))
 	mux.Handle("POST "+ActionDismiss, s.withPage(s.actionDismiss))
 	mux.Handle("POST "+ActionPause, s.withPage(s.actionPause))
@@ -228,12 +229,13 @@ func (s *Server) Handler() http.Handler {
 const (
 	HookPath     = "/hook/claude" // hooks de Claude Code, relayés par beacon-hook
 	DecisionPath = "/api/decision"
-	DismissPath  = "/api/dismiss" // acquitter une notification
-	PausePath    = "/api/pause"   // mettre en pause ou reprendre (icône de barre des menus, agent-beacon pause)
+	DismissPath  = "/api/dismiss"   // acquitter une notification
+	PausePath    = "/api/pause"     // mettre en pause ou reprendre (icône de barre des menus, agent-beacon pause)
+	DisplayPath  = "/api/afficheur" // libérer ou reprendre un port d'afficheur (./dev.sh flash, agent-beacon afficheur)
 )
 
 // actions : les routes qui acceptent POST, derrière le jeton.
-var actions = map[string]bool{HookPath: true, DecisionPath: true, DismissPath: true, PausePath: true}
+var actions = map[string]bool{HookPath: true, DecisionPath: true, DismissPath: true, PausePath: true, DisplayPath: true}
 
 // withToken : jeton local exigé, pas d'en-tête Origin (un navigateur en
 // met un à toute requête POST), corps JSON.
@@ -329,6 +331,43 @@ func (s *Server) servePause(w http.ResponseWriter, r *http.Request) {
 		s.logf("fin de pause demandée par %s", p.From)
 	}
 	writeJSON(w, http.StatusOK, map[string]bool{"ok": true, "paused": *p.Paused})
+}
+
+// serveDisplay : POST /api/afficheur {"op": "liberer"|"reprendre", "port": "/dev/cu.…"} ;
+// réponse {"ok":true}. Libérer ferme ce qui tient le port et le bloque
+// jusqu'à la reprise ou un rebranchement, pour qu'esptool puisse l'ouvrir.
+func (s *Server) serveDisplay(w http.ResponseWriter, r *http.Request) {
+	var d struct {
+		Op   string `json:"op"`
+		Port string `json:"port"`
+	}
+	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 4<<10)).Decode(&d); err != nil {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "demande illisible : {\"op\": \"liberer\" ou \"reprendre\", \"port\": …} attendu"})
+		return
+	}
+	if d.Port == "" {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "port manquant"})
+		return
+	}
+	if s.Links == nil {
+		writeJSON(w, http.StatusServiceUnavailable, map[string]string{"error": "afficheurs non gérés par ce serveur"})
+		return
+	}
+	var err error
+	switch d.Op {
+	case "liberer":
+		err = s.Links.ReleasePort(d.Port)
+	case "reprendre":
+		err = s.Links.ResumePort(d.Port)
+	default:
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": fmt.Sprintf("op %q inconnue : liberer ou reprendre", d.Op)})
+		return
+	}
+	if err != nil {
+		writeJSON(w, http.StatusNotFound, map[string]string{"error": err.Error()})
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]bool{"ok": true})
 }
 
 func writeJSON(w http.ResponseWriter, code int, v any) {
