@@ -65,6 +65,9 @@ Une session = quelques heures de travail (Claude code, l'auteur relit et teste),
 | S31 | 8 | CrowPanel en style terminal ([conception](docs/superpowers/specs/2026-12-10-crowpanel-tui-design.md)) : police à chasse fixe, palette Sobre, primitives, onglets, barre d'état, page Tout ; performances mesurées sur la carte | page Tout au simulateur et sur la carte, mesures dans `docs/afficheurs/crowpanel-p4.md` |
 | S32 | 8 | Champ `recent` côté serveur ; page d'outil, sessions au repos récentes, détail façon boîte de permission qui se ferme dès l'appui | scénarios rejoués au simulateur, captures relues par l'auteur |
 | S33 | 8 | Écrans secondaires (démarrage, Déconnecté, refus, pause, message, économiseur), sur la carte, doc et décisions | sur la carte : on voit ses agents, on autorise une vraie commande et le détail se ferme ; doc à jour |
+| S34 | 9 | Détail de session à la demande, côté serveur : cœur (`SessionDetail`, `Detailer`), source Claude (résumé tiré de la lecture existante du transcript), textes, panneau de la page | sur la page, cliquer une vraie session Claude montre son prompt, ses actions, ses tâches, sa dernière phrase ; aucune lecture de plus (tests) ; `./dev.sh e2e claude` |
+| S35 | 9 | opencode à la demande, protocole (`focus`, rubrique `session_focus`, réduction), liaison, source démo | page avec une vraie session opencode ; `./dev.sh e2e sim` avec le focus |
+| S36 | 9 | CrowPanel : vue transcript dans le détail, scénario et captures, carte, doc | sur la carte, toucher une session montre son transcript qui avance |
 
 S3–S4 peuvent attendre juste avant l'étape 4 si l'on veut d'abord un serveur utilisable avec l'interface seule (S5–S18).
 
@@ -191,12 +194,21 @@ L'allure du CrowPanel refaite dans le style de Claude Code dans le terminal, plu
 
 **Terminé quand** : sur la carte, toutes les pages en style terminal, on autorise une vraie commande et le détail se ferme aussitôt. Atteint en S33 : deux vraies commandes de Claude Code (Desktop) autorisées depuis le CrowPanel (« allow_once par afficheur crowpanel-p4 c285 » dans le journal du serveur), le détail s'est fermé à l'appui et la barre d'état a montré « └ envoi… » puis « └ ✓ Autorisée ». Le style terminal du CrowPanel est terminé.
 
+## 9 · Détail d'une session à la demande
+
+Cliquer une session (page) ou la toucher (CrowPanel) montre où elle en est : dernier prompt, 5 dernières actions, tâches, dernière phrase, sous-agents, mode, fichiers touchés ; envoyé et demandé à un outil seulement quand une vue l'a ouverte ([conception](docs/superpowers/specs/2026-12-10-detail-session-design.md), planche E du style terminal).
+
+- [x] Serveur et page (Claude). Fait en S34 ([plan](docs/superpowers/plans/2026-12-10-s34-detail-session.md)) : `core.SessionDetail`, capacité `Detailer`, `core.Detail` ; source Claude : résumé borné tiré de la lecture existante du transcript (aucune lecture de plus ; fin d'un sous-agent de fond aussi par `queue-operation` / pièce jointe `queued_command`, vu sur une vraie session) ; `display.Detail` ; panneau `/?session=` rafraîchi toutes les 2 s ; vérifié sur une vraie session Claude Desktop et par `./dev.sh e2e claude`.
+- [ ] opencode, protocole (`focus`, rubrique `session_focus`, réduction, session épinglée), liaison, démo (S35).
+- [ ] CrowPanel : vue transcript, scénario, captures, carte (S36).
+
+**Terminé quand** : sur la carte, toucher une session montre son transcript qui avance.
+
 ## Plus tard
 
 - [ ] Autre outil d'agent par une nouvelle source (F9)
 - [ ] Source **Hermes Agent** (F52), précédée d'un essai : hook shell `pre_tool_call` → binaire Go (le même que le plan B Claude) qui attend la décision du serveur, webhooks pour les états ; vérifier où tourne Hermes (local seulement, sinon liaison réseau sécurisée) et la cohabitation avec sa validation intégrée
 - [ ] Approuver un plan, répondre à une question depuis un afficheur (F13)
-- [ ] Détail d'une session façon transcript sur le CrowPanel : dernières actions (`⏺ Bash(…)`, `⎿ ✓ 0,2 s`), dernière phrase de l'agent ; nouveau champ de protocole et suivi des actions côté serveur (maquette E de la conception du style terminal)
 - [ ] Message libre ou réponse vocale vers une session opencode (F14)
 - [ ] Nouvelles sources de quotas, fenêtres du forfait Max (F27)
 - [ ] Fenêtre d'application native (F43)

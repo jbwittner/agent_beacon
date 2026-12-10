@@ -3,7 +3,9 @@
 package e2e
 
 import (
+	"io"
 	"net/http"
+	"net/url"
 	"strings"
 	"testing"
 	"time"
@@ -216,5 +218,21 @@ func caseTranscript(t *testing.T, e *env) {
 	})
 	if x.Origin != "Terminal" || x.Autonomous || x.Started.IsZero() || x.Started.After(time.Now()) {
 		t.Errorf("session : %+v", x)
+	}
+	// Détail de la session (S34) : le prompt du cas précédent et sa
+	// commande Bash, sur la page /?session=.
+	var page string
+	waitUntil(t, "détail de la session sur la page", stepTimeout, func() bool {
+		resp, err := http.Get(e.acc.Endpoint("?session=" + url.QueryEscape(x.ID)))
+		if err != nil {
+			return false
+		}
+		defer resp.Body.Close()
+		b, _ := io.ReadAll(resp.Body)
+		page = string(b)
+		return strings.Contains(page, "autorisee-serveur") && strings.Contains(page, "<code>Bash(touch ")
+	})
+	if !strings.Contains(page, `class="detail"`) || !strings.Contains(page, "❯ ") {
+		t.Errorf("panneau de détail sans prompt")
 	}
 }

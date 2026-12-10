@@ -75,7 +75,7 @@ type record struct {
 		Type   string `json:"type"`
 		Prompt string `json:"prompt"`
 	} `json:"attachment"`
-	Message        struct {
+	Message struct {
 		Content json.RawMessage `json:"content"`
 		Model   string          `json:"model"`
 		Usage   *struct {
