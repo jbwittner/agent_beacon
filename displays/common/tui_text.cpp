@@ -47,12 +47,14 @@ std::string_view notice_glyph(std::string_view kind) {
 
 bool is_active(const Session& x) { return x.state == "running" || x.state == "waiting"; }
 
+bool is_listed(const Session& x) { return is_active(x) || x.recent; }
+
 StatusCounts status_counts(const Snapshot& s) {
   StatusCounts c;
   for (const auto& x : s.sessions) {
     if (x.state == "running") ++c.running;
     else if (x.state == "waiting") ++c.waiting;
-    else if (x.state == "done" || x.state == "failed") ++c.resting;
+    else if ((x.state == "done" || x.state == "failed") && !x.recent) ++c.resting;
   }
   c.resting_more = s.sessions_more > 0;
   return c;

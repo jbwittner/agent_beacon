@@ -26,13 +26,18 @@ std::string_view notice_glyph(std::string_view kind);
 // is_active : la session travaille ou attend.
 bool is_active(const Session& x);
 
+// is_listed : la session apparaît dans les listes du CrowPanel : active, ou
+// au repos depuis peu (recent, calculé par le serveur).
+bool is_listed(const Session& x);
+
 struct StatusCounts {
   int64_t running = 0, waiting = 0, resting = 0;
   bool resting_more = false;  // des sessions retirées de l'instantané (état inconnu)
 };
 
 // status_counts : sessions de l'instantané par état ; resting = done + failed
-// présents, resting_more = sessions_more > 0.
+// présents et non récents (les récentes sont listées), resting_more =
+// sessions_more > 0.
 StatusCounts status_counts(const Snapshot& s);
 
 // status_text : « 3 en cours · 1 attend · 2 au repos » (« 2 attendent »,

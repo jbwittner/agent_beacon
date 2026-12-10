@@ -203,6 +203,7 @@ void read_session(const Value& v, Session& s, bool& ok) {
   f.text("duration", s.duration);
   f.integer("duration_s", s.duration_s);
   f.text("via", s.via);
+  f.boolean("recent", s.recent);
   f.integer("context_percent", s.context_percent);
 }
 

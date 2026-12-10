@@ -63,3 +63,26 @@ TEST(tui_barre_etat) {
   CHECK_EQ(status_text(StatusCounts{0, 2, 0, false}), std::string("2 attendent"));
   CHECK_EQ(status_text(StatusCounts{0, 0, 0, true}), std::string("0+ au repos"));
 }
+
+TEST(tui_listees) {
+  Session x;
+  x.state = "running";
+  CHECK(is_listed(x));
+  x.state = "done";
+  CHECK(!is_listed(x));
+  x.recent = true;
+  CHECK(is_listed(x));
+  x.state = "failed";
+  CHECK(is_listed(x));
+}
+
+TEST(tui_recentes_hors_du_compte_au_repos) {
+  Snapshot s;
+  for (bool recent : {true, false, false}) {
+    Session x;
+    x.state = "done";
+    x.recent = recent;
+    s.sessions.push_back(x);
+  }
+  CHECK_EQ(status_counts(s).resting, int64_t(2));  // la récente est listée, pas comptée
+}

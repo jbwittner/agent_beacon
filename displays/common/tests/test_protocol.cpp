@@ -67,7 +67,7 @@ const std::set<std::string> kAgentKeys = {"provider", "name", "count", "badge", 
 const std::set<std::string> kToolKeys = {"tool", "name", "providers", "running", "waiting"};
 const std::set<std::string> kSessionKeys = {"id", "tool", "label", "provider", "project", "title", "name", "model",
                                             "branch", "state", "state_label", "autonomous", "context", "duration",
-                                            "duration_s", "via", "context_percent"};
+                                            "duration_s", "via", "context_percent", "recent"};
 const std::set<std::string> kRequestKeys = {"id", "session_id", "kind", "title", "session", "project", "label", "text",
                                             "description", "answers", "since_text", "since_s", "remaining_s"};
 const std::set<std::string> kNotificationKeys = {"id", "seq", "kind", "title", "session", "project", "label", "tool",

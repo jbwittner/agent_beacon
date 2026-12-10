@@ -90,6 +90,7 @@ struct Tool {
 struct Session {
   std::string id, tool, label, provider, project, title, name, model, branch, state, state_label, context, duration, via;
   bool autonomous = false;
+  bool recent = false;  // au repos depuis moins de 10 min (règle du serveur)
   int64_t duration_s = -1;
   int64_t context_percent = -1;  // -1 : inconnu
 };
