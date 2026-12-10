@@ -276,7 +276,7 @@
     {{- if .Agents}}
     <div>
       <h3>Sous-agents · {{len .Agents}}</h3>
-      <ul class="lignes">{{range .Agents}}<li>{{.Description}}{{if .Kind}} <span class="desc">{{.Kind}}</span>{{end}} <span class="desc">depuis <span data-debut="{{.StartMS}}"></span></span></li>{{end}}</ul>
+      <ul class="lignes">{{range .Agents}}<li>{{.Description}}{{if .Kind}} <span class="desc">{{.Kind}}</span>{{end}}{{if .StartMS}} <span class="desc">depuis <span data-debut="{{.StartMS}}"></span></span>{{end}}</li>{{end}}</ul>
     </div>
     {{- end}}
     {{- if .Files}}

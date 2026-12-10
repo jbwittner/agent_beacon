@@ -149,6 +149,8 @@ func Detail(d core.SessionDetail, now time.Time, active bool) DetailView {
 		switch {
 		case a.Status == core.ActionRunning && !active:
 			av.Status = "unknown"
+		case a.Started.IsZero():
+			// Heure de début inconnue : ni durée ni décompte.
 		case a.Status == core.ActionRunning:
 			av.StartMS = a.Started.UnixMilli()
 		default:
@@ -172,7 +174,7 @@ func Detail(d core.SessionDetail, now time.Time, active bool) DetailView {
 		if i == DetailSubs || !active {
 			break
 		}
-		v.Agents = append(v.Agents, AgentView{Description: CutText(s.Description, DetailArg), Kind: s.Kind, StartMS: s.Started.UnixMilli()})
+		v.Agents = append(v.Agents, AgentView{Description: CutText(s.Description, DetailArg), Kind: s.Kind, StartMS: unixMilli(s.Started)})
 	}
 	for _, f := range d.Files {
 		fv := FileView{Path: CutPath(f.Path, DetailPath)}
@@ -182,4 +184,12 @@ func Detail(d core.SessionDetail, now time.Time, active bool) DetailView {
 		v.Files = append(v.Files, fv)
 	}
 	return v
+}
+
+// unixMilli : t en millisecondes Unix ; 0 pour une heure inconnue.
+func unixMilli(t time.Time) int64 {
+	if t.IsZero() {
+		return 0
+	}
+	return t.UnixMilli()
 }

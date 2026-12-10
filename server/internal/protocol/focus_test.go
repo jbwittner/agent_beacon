@@ -159,7 +159,9 @@ func TestFocusSqueeze(t *testing.T) {
 	if !pinned {
 		t.Error("session ouverte retirée")
 	}
-	if snap.Focus == nil || len(snap.Focus.Files.Items) != 0 || snap.Focus.Files.Count != 5 {
+	// Ce banc chargé ne tient pas même sans aucune autre session : le focus
+	// finit « trop grand », jamais au prix d'une demande (D81).
+	if snap.Focus == nil || snap.Focus.SessionID != "claude-code/sess-3" || len(snap.Focus.Files.Items) != 0 {
 		t.Errorf("focus réduit : %+v", snap.Focus)
 	}
 }
@@ -183,4 +185,51 @@ func focusPanel(s Settings) Settings {
 	s.Sections = maps.Clone(s.Sections)
 	s.Sections[SectionSessionFocus] = true
 	return s
+}
+
+// Heures absentes : since_s -1, jamais un nombre de secondes depuis l'an 1.
+func TestFocusNoTimes(t *testing.T) {
+	in := fixture()
+	in.Focus = &FocusInput{SessionID: "opencode/ses_2", Detail: core.SessionDetail{
+		Actions: []core.Action{{Tool: "shell", Status: core.ActionRunning}},
+		Agents:  []core.SubAgent{{Description: "d"}},
+	}}
+	f := Preview(in, focusSettings()).Focus
+	if f.Actions[0].SinceS != -1 || f.Agents[0].SinceS != -1 {
+		t.Errorf("since_s : action %d, sous-agent %d", f.Actions[0].SinceS, f.Agents[0].SinceS)
+	}
+}
+
+// Pire cas à 4096 octets : textes de 120 caractères partout ; les demandes
+// et la session ouverte restent (D81).
+func TestFocusSqueezeWorst(t *testing.T) {
+	in := fixture()
+	long := strings.Repeat("x", 120)
+	d := core.SessionDetail{Prompt: strings.Repeat("p", 300), Said: strings.Repeat("s", 300), Mode: "plan"}
+	for range 5 {
+		d.Actions = append(d.Actions, core.Action{Tool: long, Arg: long, Status: core.ActionOK, Started: now.Add(-time.Minute), Ended: now})
+	}
+	for range 10 {
+		d.Tasks = append(d.Tasks, core.Task{Text: long, Status: core.TaskTodo})
+	}
+	for range 4 {
+		d.Agents = append(d.Agents, core.SubAgent{Description: long, Kind: long, Started: now.Add(-time.Minute)})
+	}
+	for range 5 {
+		d.Files = append(d.Files, core.File{Path: long, Added: 1, Removed: 1})
+	}
+	in.Focus = &FocusInput{SessionID: "opencode/ses_2", Detail: d}
+	s := focusSettings()
+	s.MaxBytes = MinMaxBytes
+	snap := Preview(in, s)
+	data, err := Encode(snap)
+	if err != nil || len(data) > MinMaxBytes {
+		t.Fatalf("encodé : %d octets, %v", len(data), err)
+	}
+	if len(snap.Requests) != 2 || snap.RequestsMore != 0 {
+		t.Errorf("demandes retirées pour le détail : %d envoyées, %d retirées", len(snap.Requests), snap.RequestsMore)
+	}
+	if snap.Focus == nil || snap.Focus.SessionID != "opencode/ses_2" {
+		t.Errorf("focus : %+v", snap.Focus)
+	}
 }

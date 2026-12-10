@@ -378,7 +378,7 @@ func build(in Input, s Settings, seq, seen uint64, started bool) Snapshot {
 		}
 		snap.Focus = buildFocus(*in.Focus, active, now)
 		pinned = in.Focus.SessionID
-		for step := range focusSteps {
+		for step := range focusStub { // le dernier pas vient après les sessions
 			plan = append(plan, removal{listFocus, step})
 		}
 	}
@@ -414,6 +414,10 @@ func build(in Input, s Settings, seq, seen uint64, started bool) Snapshot {
 				plan = append(plan, removal{listSessions, i})
 			}
 		}
+	}
+	if snap.Focus != nil {
+		// Dernier pas du focus : « trop grand », jamais au prix d'une demande (D81).
+		plan = append(plan, removal{listFocus, focusStub})
 	}
 
 	projects := map[string]string{}

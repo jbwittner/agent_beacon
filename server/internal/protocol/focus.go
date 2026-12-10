@@ -92,12 +92,17 @@ const focusPath = 48
 // réduction.
 const focusShort = 60
 
+// focusTiny : longueur des autres textes du focus à l'avant-dernier pas.
+const focusTiny = 40
+
 // Pas de réduction du focus, dans l'ordre (index de removal listFocus).
 const (
 	focusNoFiles = iota
 	focusFewTasks
 	focusFewActions
 	focusShortTexts
+	focusTinyTexts // textes des actions, tâches et sous-agents à 40 caractères, un seul sous-agent
+	focusStub      // plus que « trop grand » : placé après les sessions, avant les demandes
 	focusSteps
 )
 
@@ -135,7 +140,11 @@ func buildFocus(f FocusInput, active bool, now time.Time) *Focus {
 		out.Tasks.Items = append(out.Tasks.Items, FocusTask{Text: t.Text, Status: t.Status})
 	}
 	for _, a := range v.Agents {
-		out.Agents = append(out.Agents, FocusAgent{Description: a.Description, Kind: a.Kind, SinceS: int(max(nowMS-a.StartMS, 0) / 1000)})
+		fa := FocusAgent{Description: a.Description, Kind: a.Kind, SinceS: -1}
+		if a.StartMS != 0 {
+			fa.SinceS = int(max(nowMS-a.StartMS, 0) / 1000)
+		}
+		out.Agents = append(out.Agents, fa)
 	}
 	out.Files.Count = v.FilesCount
 	for i, f := range f.Detail.Files {
@@ -162,6 +171,15 @@ func reduceFocus(f *Focus, steps int) *Focus {
 	}
 	if steps > focusShortTexts {
 		c.Prompt, c.Said = Fit(c.Prompt, focusShort), Fit(c.Said, focusShort)
+	}
+	if steps > focusTinyTexts {
+		c = *shortenFocus(&c, focusTiny)
+		if len(c.Agents) > 1 {
+			c.Agents = c.Agents[:1]
+		}
+	}
+	if steps > focusStub {
+		return tooBig(&c)
 	}
 	return &c
 }

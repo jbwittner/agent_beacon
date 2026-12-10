@@ -373,6 +373,9 @@ func (l *link) apply() {
 	}
 	l.settings = l.m.Store.Settings(l.hello.ID, l.hello)
 	l.stream.SetSettings(l.settings)
+	if !l.settings.Sections[protocol.SectionSessionFocus] {
+		l.clearFocus() // rubrique décochée : plus aucun détail demandé
+	}
 	l.m.update(l, func(s *Status) { s.Name, s.MaxBytes = l.name, l.settings.MaxBytes })
 }
 
@@ -490,16 +493,20 @@ type focusResult struct {
 // envoyée à cet écran. Un instantané part tout de suite (« chargement… »),
 // le détail suit.
 func (l *link) onFocus(f protocol.FocusRequest) *end {
+	if f.SessionID == "" { // fermer : toujours accepté
+		if l.focusID == "" {
+			return nil
+		}
+		l.clearFocus()
+		return l.send()
+	}
 	if l.m.Detail == nil || !l.settings.Sections[protocol.SectionSessionFocus] {
 		return nil
 	}
-	l.focusID, l.detailDirty = f.SessionID, false
-	l.focusGen++
-	l.focusIn = nil
-	if f.SessionID != "" {
-		l.focusIn = &protocol.FocusInput{SessionID: f.SessionID, Loading: true}
-		l.fetch()
-	}
+	l.clearFocus()
+	l.focusID = f.SessionID
+	l.focusIn = &protocol.FocusInput{SessionID: f.SessionID, Loading: true}
+	l.fetch()
 	return l.send()
 }
 
@@ -543,4 +550,10 @@ func (l *link) onDetail(fr focusResult) *end {
 	}
 	l.lastDetailSend = now
 	return l.send()
+}
+
+// clearFocus oublie le focus : un calcul en cours sera jeté (génération).
+func (l *link) clearFocus() {
+	l.focusID, l.focusIn, l.detailDirty = "", nil, false
+	l.focusGen++
 }

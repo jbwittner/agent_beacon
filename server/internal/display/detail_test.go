@@ -159,3 +159,23 @@ func TestDetailInactive(t *testing.T) {
 		t.Errorf("sous-agents d'une session au repos : %+v", v.Agents)
 	}
 }
+
+// Heures absentes (outil qui ne les donne pas) : ni durée ni début à
+// décompter, jamais une durée depuis l'an 1.
+func TestDetailNoTimes(t *testing.T) {
+	now := time.Date(2026, 12, 10, 12, 0, 0, 0, time.UTC)
+	d := core.SessionDetail{
+		Actions: []core.Action{{Tool: "shell", Status: core.ActionRunning}, {Tool: "read", Status: core.ActionOK}},
+		Agents:  []core.SubAgent{{Description: "d"}},
+	}
+	v := Detail(d, now, true)
+	if a := v.Actions[0]; a.StartMS != 0 || a.Duration != "" {
+		t.Errorf("action en cours sans début : %+v", a)
+	}
+	if a := v.Actions[1]; a.Duration != "" {
+		t.Errorf("action finie sans heures : %+v", a)
+	}
+	if a := v.Agents[0]; a.StartMS != 0 {
+		t.Errorf("sous-agent sans début : %+v", a)
+	}
+}

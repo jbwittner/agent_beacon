@@ -197,3 +197,13 @@ func TestDetailInactiveSession(t *testing.T) {
 		t.Errorf("action d'une session au repos : %s", panel)
 	}
 }
+
+// Heures absentes : pas de data-debut (la page compterait depuis 1970).
+func TestDetailPanelNoTimes(t *testing.T) {
+	s, src, _ := detailSetup(t, core.Capabilities{Detail: true})
+	src.SetDetail("s1", core.SessionDetail{Actions: []core.Action{{Tool: "shell", Status: core.ActionRunning}}, Agents: []core.SubAgent{{Description: "d"}}})
+	panel := panelOf(get(t, s, "GET", "127.0.0.1:7342", "/?session=essai/s1").Body.String())
+	if strings.Contains(panel, `data-debut="0"`) {
+		t.Errorf("data-debut à 0 : %s", panel)
+	}
+}

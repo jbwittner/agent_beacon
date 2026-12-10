@@ -245,9 +245,10 @@ Poignée de main refusée : version du protocole différente, ou `id` déjà rel
 
 Un instantané encodé ne dépasse **jamais** `max_bytes` (saut de ligne compris). S'il dépasse, le serveur retire d'abord les **courbes des quotas** (`history` vidé dans toutes les fenêtres, rubrique `quota_history`) ; si cela ne suffit pas, il retire, dans cet ordre, en comptant chaque élément retiré dans le champ `…_more` de sa liste :
 
-0. le **focus** est réduit, sans être retiré : ses fichiers (`count` gardé), puis ses tâches au-delà de 3 (comptées dans `more`), puis ses actions au-delà des 2 dernières, puis `prompt` et `said` coupés à 60 caractères (D81) ;
+0. le **focus** est réduit, sans être retiré : ses fichiers (`count` gardé), puis ses tâches au-delà de 3 (comptées dans `more`), puis ses actions au-delà des 2 dernières, puis `prompt` et `said` coupés à 60 caractères, puis les autres textes à 40 caractères et un seul sous-agent (D81) ;
 1. les sessions au repos (`done`, `failed`), la plus ancienne d'abord, sauf celle du focus (jamais retirée) ;
 2. les sessions actives (`running`, `waiting`), la plus ancienne d'abord, sauf celle du focus ;
+2 bis. si cela ne suffit toujours pas, le focus est remplacé par `available: false`, `reason` « trop grand » (son `session_id` reste) : jamais une demande ne part pour lui ;
 3. les demandes, la plus ancienne d'abord ;
 4. les notifications, la moins prioritaire d'abord.
 

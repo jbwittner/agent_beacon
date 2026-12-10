@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/jbwittner/agent_beacon/server/internal/core"
+	"github.com/jbwittner/agent_beacon/server/internal/displays"
 	"github.com/jbwittner/agent_beacon/server/internal/protocol"
 	"github.com/jbwittner/agent_beacon/server/internal/usb"
 )
@@ -229,5 +230,44 @@ func TestFocusClearedByHello(t *testing.T) {
 	snap := d.snapshot()
 	if snap.Focus != nil || snap.Seq != 1 {
 		t.Errorf("après hello : seq %d, focus %+v", snap.Seq, snap.Focus)
+	}
+}
+
+// Rubrique décochée pendant qu'un détail est ouvert : le focus est oublié,
+// plus aucun détail n'est demandé.
+func TestFocusSectionUnticked(t *testing.T) {
+	f := &details{}
+	r, d := focusRig(t, f)
+	d.send(focusLine("essai/s1"))
+	focusOf(t, d)
+	focusOf(t, d)
+	_, version := r.store.Snapshot()
+	if err := r.store.Update(version, "ecran", func(c *displays.Card) { c.Sections[protocol.SectionSessionFocus] = false }); err != nil {
+		t.Fatal(err)
+	}
+	r.m.Settings("ecran")
+	if fo := focusOf(t, d); fo != nil {
+		t.Errorf("focus après décochage : %+v", fo)
+	}
+	before := f.count()
+	r.advance(FocusEvery)
+	r.advance(FocusEvery)
+	r.session("s2") // changement du cœur
+	d.snapshot()
+	if n := f.count(); n != before {
+		t.Errorf("%d appels à Detail après décochage", n-before)
+	}
+}
+
+// Un focus vide est toujours accepté, même rubrique décochée.
+func TestFocusCloseWithoutSection(t *testing.T) {
+	f := &details{}
+	r := newRig(t, "", func(m *Manager) { m.Detail = f.detail })
+	r.session("s1")
+	d, _ := r.linked(pathA, "ecran")
+	d.send(focusLine(""))
+	d.silent(300 * time.Millisecond)
+	if f.count() != 0 {
+		t.Errorf("%d appels à Detail", f.count())
 	}
 }
