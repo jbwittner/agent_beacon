@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <string>
 
+#include "fonts/fonts.h"
 #include "perf.h"
 #include "tui.h"
 #include "tui_text.h"
@@ -58,11 +59,46 @@ void below(lv_obj_t* frame, int y, int width, const std::string& text) {
   lv_obj_set_y(tui::line(frame, {{text, tui::kDim}}, width), y);
 }
 
+// Piece : un morceau de la ligne des quotas, dans sa police (14 px, 14 px gras
+// ou 24 px gras pour les valeurs) ; chasse fixe dans chaque police.
+struct Piece {
+  std::string text;
+  const lv_font_t* font;
+  lv_color_t color;
+};
+
+int advance(const lv_font_t* font) { return int(lv_font_get_glyph_width(font, '0', 0)); }
+
+// quota_line : place les morceaux sur une rangée de width px, alignés sur la
+// même ligne de base ; un morceau qui ne tient plus est remplacé par « … » et
+// la suite est omise. Renvoie la rangée.
+lv_obj_t* quota_line(lv_obj_t* parent, const std::vector<Piece>& pieces, int width) {
+  int top = 0, height = 0;  // ligne de base depuis le haut ; hauteur de la rangée
+  for (const auto& p : pieces) top = std::max(top, int(p.font->line_height - p.font->base_line));
+  for (const auto& p : pieces) height = std::max(height, top + int(p.font->base_line));
+  lv_obj_t* row = box(parent);
+  lv_obj_set_size(row, width, height);
+  int x = 0;
+  for (const auto& p : pieces) {
+    int w = int(tui::chars(p.text)) * advance(p.font);
+    if (x + w > width) {
+      lv_obj_t* cut = label(row, &beacon_mono_14, tui::kDim, "…");
+      lv_obj_set_pos(cut, x, top - int(beacon_mono_14.line_height - beacon_mono_14.base_line));
+      break;
+    }
+    lv_obj_t* l = label(row, p.font, p.color, p.text);
+    lv_obj_set_pos(l, x, top - int(p.font->line_height - p.font->base_line));
+    x += w;
+  }
+  return row;
+}
+
 // quotas : cadre des quotas, sur une ligne à droite du hibou d'Agent Beacon
-// (D83) : chaque fournisseur, puis la légende et le pourcentage de chaque
-// fenêtre dans la couleur de son niveau ; « ! » si la dernière mesure est
-// gardée, le titre du serveur pour un quota illisible. Barres, remises à zéro
-// et crédits sont sur la page de l'outil. Trop long : coupé par « … ».
+// (D83) : chaque fournisseur, puis pour chaque fenêtre sa légende, une jauge
+// de 10 cases et le pourcentage en 24 px gras — blanc au niveau normal, sinon
+// la couleur du niveau (ambre, rouge, gris foncé périmé) ; « ! » si la
+// dernière mesure est gardée, le titre du serveur pour un quota illisible.
+// Remises à zéro et crédits sont sur la page de l'outil. Trop long : « … ».
 // Renvoie la hauteur du cadre.
 int quotas(lv_obj_t* parent, const Snapshot& s, std::unique_ptr<Owl>& owl) {
   lv_obj_t* f = tui::frame(parent, "quotas", 0, kLegendRoom);
@@ -70,33 +106,34 @@ int quotas(lv_obj_t* parent, const Snapshot& s, std::unique_ptr<Owl>& owl) {
     PERF_SPAN("hibou");
     owl = std::make_unique<Owl>(f, OwlMood::Awake, kOwlPixel);
   }
-  std::vector<tui::Run> runs;
+  std::vector<Piece> pieces;
   for (const auto& q : s.quotas) {
-    runs.push_back({std::string(runs.empty() ? "" : "    ") + q.name, palette::provider_color(q.provider), true});
+    pieces.push_back({std::string(pieces.empty() ? "" : "   ") + q.name, &beacon_mono_14_bold, palette::provider_color(q.provider)});
     if (!q.title.empty() || q.windows.empty()) {
-      runs.push_back({" " + q.title, tui::kDim});
+      pieces.push_back({" " + q.title, &beacon_mono_14, tui::kDim});
       continue;
     }
     for (const auto& w : q.windows) {
-      // La valeur se lit d'un coup d'œil : en gras, blanche au niveau normal
-      // (le gris neutre se confondait avec la légende), sinon la couleur du
-      // niveau (ambre, rouge, gris foncé périmé).
-      lv_color_t c = w.level == "normal" ? tui::kText : tui::level_color(w.level);
-      runs.push_back({"  " + w.caption + " ", tui::kDim});
-      runs.push_back({w.value, c, true});
+      bool normal = w.level == "normal";
+      lv_color_t c = tui::level_color(w.level);
+      pieces.push_back({"  " + w.caption + " ", &beacon_mono_14, tui::kDim});
+      pieces.push_back({text_bar(w.percent, 10) + " ", &beacon_mono_14, c});
+      pieces.push_back({w.value, &beacon_mono_24_bold, normal ? tui::kText : c});
     }
-    if (!q.detail.empty()) runs.push_back({" !", tui::kAmber, true});
+    if (!q.detail.empty()) pieces.push_back({" !", &beacon_mono_14_bold, tui::kAmber});
   }
-  if (runs.empty()) runs.push_back({"Aucun quota mesuré.", tui::kDim});
-  runs.back().fill = true;  // la place qui reste, coupée par « … »
+  if (pieces.empty()) pieces.push_back({"Aucun quota mesuré.", &beacon_mono_14, tui::kDim});
 
-  // Hauteur : celle du hibou ; la ligne centrée sur son corps (sous la bande
-  // du « z », trois pixels du dessin).
+  // Hauteur : le hibou ou la rangée, la plus haute ; la rangée centrée sur le
+  // corps du hibou (sous la bande du « z », trois pixels du dessin).
   int oh = int(lv_obj_get_style_height(owl->obj(), LV_PART_MAIN));
+  lv_obj_t* row = quota_line(f, pieces, kWidth - kFrameSides - kOwlColumn);
+  int rh = int(lv_obj_get_style_height(row, LV_PART_MAIN));
   int body_mid = (3 + kOwlRows / 2) * kOwlPixel;
+  int ry = std::max(0, body_mid - rh / 2);
   lv_obj_set_pos(owl->obj(), 0, 0);
-  lv_obj_set_pos(tui::line(f, runs, kWidth - kFrameSides - kOwlColumn), kOwlColumn, body_mid - tui::kLine / 2);
-  int height = kFrameChrome + oh;
+  lv_obj_set_pos(row, kOwlColumn, ry);
+  int height = kFrameChrome + std::max(oh, ry + rh);
   lv_obj_set_size(f, kWidth, height);
   return height;
 }

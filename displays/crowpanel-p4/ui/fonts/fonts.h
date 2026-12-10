@@ -14,3 +14,4 @@ LV_FONT_DECLARE(beacon_font_20)  // commande d'une demande dans le détail (la s
 LV_FONT_DECLARE(beacon_mono_14)       // corps des pages en style terminal
 LV_FONT_DECLARE(beacon_mono_14_bold)  // titres de ligne, ce qui attend
 LV_FONT_DECLARE(beacon_mono_48)       // heure de l'économiseur : chiffres, « : » et espace seulement
+LV_FONT_DECLARE(beacon_mono_24_bold)  // pourcentages des quotas de la page Tout : chiffres, espace, % , . - / — seulement

@@ -347,8 +347,10 @@ mono_check() {
 # Medium de LVGL, ASCII + Latin-1 + ponctuation française, et les symboles
 # intégrés de LVGL) par lv_font_conv (npx, Node.js), puis, si le fichier
 # « mono » existe, les polices à chasse fixe qu'il liste (« 14 Regular »,
-# « 14 Bold », « 48 Regular chiffres » : chiffres, « : » et espace) :
-# beacon_mono_14, beacon_mono_14_bold, beacon_mono_48. Les .c générés sont
+# « 14 Bold », « 48 Regular chiffres » : chiffres, « : » et espace, « 24 Bold
+# valeurs » : chiffres, espace, % , . - / —) :
+# beacon_mono_14, beacon_mono_14_bold, beacon_mono_48, beacon_mono_24_bold.
+# Les .c générés sont
 # commités : compiler n'a pas besoin de Node.
 fonts() {
   [ $# -eq 1 ] || { echo "Usage : ./dev.sh fonts <écran>" >&2; exit 2; }
@@ -377,7 +379,7 @@ fonts() {
   done
   [ -f "$out/mono" ] || return 0
   mono_sources
-  local weight subset file
+  local weight subset file range
   while read -r size weight subset; do
     [ -n "$size" ] || continue
     case "$weight" in
@@ -386,17 +388,25 @@ fonts() {
       *) echo "$out/mono : graisse inconnue « $weight » (Regular ou Bold)" >&2; exit 1 ;;
     esac
     file="$MONO_DIR/JetBrainsMono-$weight.ttf"
-    if [ "$subset" = chiffres ]; then
-      # Chiffres, « : » et l'espace seulement (heure de l'économiseur) : une
-      # grande taille avec tout le texte prendrait beaucoup de place.
-      npx --yes "$LV_FONT_CONV" --no-compress --no-prefilter --bpp 4 --size "$size" --font "$file" --range "0x20,0x30-0x3A" \
+    # Sous-ensembles d'une grande taille (tout le texte prendrait beaucoup de
+    # place) : chiffres = chiffres, « : » et espace (heure de l'économiseur) ;
+    # valeurs = chiffres, espace, insécable, % , . - / et — (pourcentages des
+    # quotas de la page Tout).
+    case "$subset" in
+      chiffres) range="0x20,0x30-0x3A" ;;
+      valeurs) range="0x20,0x25,0x2C-0x39,0xA0,0x2014" ;;
+      "") range="" ;;
+      *) echo "$out/mono : sous-ensemble inconnu « $subset » (chiffres ou valeurs)" >&2; exit 1 ;;
+    esac
+    if [ -n "$range" ]; then
+      npx --yes "$LV_FONT_CONV" --no-compress --no-prefilter --bpp 4 --size "$size" --font "$file" --range "$range" \
         --format lvgl --lv-include lvgl.h --lv-font-name "$name" --force-fast-kern-format -o "$out/$name.c" >/dev/null
     else
       mono_font "$file" "$size" "$name" "$out/$name.c" "$text"
     fi
     sed -i.bak -e "s|--font [^ ]*/JetBrainsMono-|--font JetBrainsMono-|" -e "s| -o [^ ]*$||" "$out/$name.c"
     rm -f "$out/$name.c.bak"
-    [ "$subset" = chiffres ] || mono_check "$out/$name.c" || exit 1
+    [ -n "$range" ] || mono_check "$out/$name.c" || exit 1
     echo "$out/$name.c"
   done <"$out/mono"
 }
