@@ -16,9 +16,9 @@
 #include <functional>
 #include <memory>
 #include <string>
-#include <set>
 #include <vector>
 
+#include "alert.h"
 #include "detail.h"
 #include "detail_state.h"
 #include "link.h"
@@ -46,7 +46,6 @@ constexpr int kContentHeight = 500;
 constexpr int kStatusTop = 572;
 
 constexpr uint64_t kHomeAfterMs = 60000;  // retour à « Tout » sans toucher
-constexpr uint64_t kPulseMs = 6000;        // bord orange pulsé à l'arrivée d'une demande
 constexpr int kHeartbeatSize = 12;        // témoin de vie, en haut à droite
 
 class Screen {
@@ -78,7 +77,7 @@ class Screen {
   void draw_tabs(const Snapshot& s);
   void draw_page(const Snapshot& s);
   void open(const std::string& session_id, const std::string& notice_id);
-  void watch_requests(const Link& link, uint64_t now_ms);
+  void watch_alert(const Link& link, uint64_t now_ms);
   void draw_banners(const Snapshot& s);
   void draw_clock(const Link& link, uint64_t now_ms);
   void draw_status(const Snapshot& s);
@@ -104,10 +103,9 @@ class Screen {
   lv_obj_t* overlay_ = nullptr;
   std::string overlay_key_;  // ce que montre le plein écran : refait seulement s'il change
   std::vector<std::unique_ptr<Mascot>> overlay_mascots_;
-  lv_obj_t* pulse_ = nullptr;         // bord orange (lv_layer_top), non cliquable
-  uint64_t pulse_until_ = 0;
-  std::set<std::string> seen_;       // demandes déjà vues sur cette liaison
-  bool watching_ = false;            // un instantané reçu depuis la liaison
+  lv_obj_t* pulse_ = nullptr;         // bord pulsé de l'alerte (lv_layer_top), non cliquable
+  Alert alert_;                      // demandes et notifications nouvelles, à voir
+  std::string pulse_kind_;           // sorte montrée par le bord ; vide : caché
   uint32_t watched_revision_ = 0;
   lv_obj_t* pause_ = nullptr;        // pause : « ‖ EN PAUSE » dans la rangée des onglets
   lv_obj_t* message_ = nullptr;      // message du serveur : bande au-dessus de la barre d'état

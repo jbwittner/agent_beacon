@@ -30,7 +30,7 @@ LVGL_LIB := $(SORTIE)/liblvgl.a
 
 APP_C := $(wildcard $(ECRAN)/ui/fonts/*.c)
 APP_CXX := $(wildcard $(ECRAN)/ui/*.cpp) $(wildcard $(ECRAN)/sim/*.cpp) \
-	$(COMMUN)/json.cpp $(COMMUN)/protocol.cpp $(COMMUN)/link.cpp $(COMMUN)/pager.cpp $(COMMUN)/mascot_pose.cpp $(COMMUN)/saver.cpp $(COMMUN)/detail_state.cpp $(COMMUN)/clock.cpp $(COMMUN)/beeps.cpp $(COMMUN)/tui_text.cpp \
+	$(COMMUN)/json.cpp $(COMMUN)/protocol.cpp $(COMMUN)/link.cpp $(COMMUN)/pager.cpp $(COMMUN)/mascot_pose.cpp $(COMMUN)/saver.cpp $(COMMUN)/detail_state.cpp $(COMMUN)/clock.cpp $(COMMUN)/beeps.cpp $(COMMUN)/tui_text.cpp $(COMMUN)/alert.cpp \
 	$(COMMUN)/host/pty_port.cpp $(COMMUN)/host/scenario.cpp $(COMMUN)/host/lvgl_sim.cpp $(wildcard $(COMMUN)/ui/*.cpp)
 APP_OBJ := $(patsubst %.c,$(SORTIE)/app/%.o,$(APP_C)) $(patsubst %.cpp,$(SORTIE)/app/%.o,$(APP_CXX))
 

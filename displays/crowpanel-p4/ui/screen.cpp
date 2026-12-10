@@ -139,7 +139,8 @@ Screen::Screen() {
   // Économiseur, par-dessus le détail.
   saver_view_ = std::make_unique<SaverView>(lv_layer_top());
 
-  // Bord orange pulsé à l'arrivée d'une demande, par-dessus le détail :
+  // Bord pulsé de l'alerte (demande ou notification nouvelle, couleur de
+  // sa sorte, jusqu'au toucher), par-dessus le détail :
   // quatre bandes de 10 px, chacune animée seule. Un seul objet plein écran
   // ferait redessiner tout l'écran à chaque image (mesuré sur la carte en
   // S31 : 150 ms par image, processeur à 100 % pendant les 6 s).
@@ -205,12 +206,13 @@ void Screen::show(Link& link, uint64_t now_ms) {
   if (lv_display_get_inactive_time(nullptr) < 250) {
     pager_.touch(now_ms);
     saver_.touch(now_ms);
+    alert_.touch();  // vu : le bord s'arrête
   }
   if (linked && detail_.is_open() && detail_.holds_request(link.snapshot())) pager_.touch(now_ms);
   size_t before = pager_.index();
   pager_.tick(now_ms);
   if (pager_.index() != before) dirty_ = true;
-  watch_requests(link, now_ms);
+  watch_alert(link, now_ms);
   if (!drawn_ || link.revision() != revision_ || dirty_) {
     drawn_ = true;
     revision_ = link.revision();
@@ -434,23 +436,36 @@ void Screen::draw_page(const Snapshot& s) {
   tool_.build(content_, s, s.tools[pager_.index() - 1], [this](const std::string& sid, const std::string& nid) { open(sid, nid); });
 }
 
-// watch_requests : une demande jamais vue sur cette liaison fait pulser le
-// bord kPulseMs ; pas au premier instantané (rien de neuf à la connexion).
-void Screen::watch_requests(const Link& link, uint64_t now_ms) {
+// pulse_color : couleur du bord pour la sorte à voir. « Terminé » en vert :
+// le gris des listes ne se verrait pas sur le bord.
+static lv_color_t pulse_color(const std::string& kind) {
+  if (kind == "done") return tui::kAllow;
+  return tui::notice_color(kind);
+}
+
+// watch_alert : une demande ou une notification jamais vue sur cette liaison
+// (pas au premier instantané) fait pulser le bord, dans la couleur de la plus
+// urgente, jusqu'à ce qu'on touche l'écran ou qu'elle disparaisse ; tant
+// qu'elle est à voir, l'économiseur reste éteint. Le son coupé, c'est ce qui
+// avertit.
+void Screen::watch_alert(const Link& link, uint64_t now_ms) {
   if (link.state() != Link::State::Linked) {
-    watching_ = false;
-    seen_.clear();
+    alert_.lost();
   } else if (link.revision() != watched_revision_) {
     watched_revision_ = link.revision();
-    std::set<std::string> now_seen;
-    bool fresh = false;
-    for (const auto& r : link.snapshot().requests) {
-      now_seen.insert(r.id);
-      if (!seen_.count(r.id)) fresh = true;
+    alert_.seen(link.snapshot());
+  }
+  std::string kind = alert_.kind();
+  if (!kind.empty()) saver_.touch(now_ms);
+  if (kind == pulse_kind_) return;
+  if (kind.empty()) {
+    lv_anim_delete(pulse_, nullptr);
+    lv_obj_add_flag(pulse_, LV_OBJ_FLAG_HIDDEN);
+  } else {
+    for (uint32_t i = 0; i < lv_obj_get_child_count(pulse_); ++i) {
+      lv_obj_set_style_bg_color(lv_obj_get_child(pulse_, int32_t(i)), pulse_color(kind), 0);
     }
-    if (fresh && watching_) {
-      pulse_until_ = now_ms + kPulseMs;
-      saver_.touch(now_ms);  // une demande réveille l'écran
+    if (pulse_kind_.empty()) {
       lv_anim_t a;
       lv_anim_init(&a);
       lv_anim_set_var(&a, pulse_);
@@ -465,14 +480,8 @@ void Screen::watch_requests(const Link& link, uint64_t now_ms) {
       lv_anim_start(&a);
       lv_obj_remove_flag(pulse_, LV_OBJ_FLAG_HIDDEN);
     }
-    seen_ = std::move(now_seen);
-    watching_ = true;
   }
-  if (pulse_until_ && now_ms >= pulse_until_) {
-    pulse_until_ = 0;
-    lv_anim_delete(pulse_, nullptr);
-    lv_obj_add_flag(pulse_, LV_OBJ_FLAG_HIDDEN);
-  }
+  pulse_kind_ = kind;
 }
 
 // draw_banners : pause (dans la rangée des onglets) et message du serveur.

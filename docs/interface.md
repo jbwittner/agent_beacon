@@ -1,4 +1,4 @@
-| Identité | modèle, identifiant (`rond-3c84a1f0`), firmware annoncés dans le dernier `hello` ; en orange, quand l'écran tourne un autre firmware que celui compilé sur ce poste pour son modèle : « Firmware … : celui compilé sur ce poste est …. Reflasher : `./dev.sh flash <modèle>` » ([firmware attendu](serveur.md#firmware-attendu)) |# L'interface
+# L'interface
 
 Deux vues sur le serveur : une **page de suivi** dans le navigateur, qui sait aussi agir (autoriser, refuser, acquitter, pause, hooks, réglages), et une **[icône dans la barre des menus](#icône-de-barre-des-menus)** (demandes, alerte de quota, Pause).
 
@@ -52,11 +52,11 @@ Depuis S19, chaque écran a sa **fiche** dans `afficheurs.json` ([docs/serveur.m
 | Partie de la carte | Contenu |
 | --- | --- |
 | Titre | nom, état (**relié** en vert, **libéré**, **non relié** en gris), **Nouvel écran** pour une fiche créée par un hello depuis le démarrage et pas encore enregistrée depuis la page |
-| Identité | modèle, identifiant (`rond-3c84a1f0`), firmware annoncés dans le dernier `hello` |
+| Identité | modèle, identifiant (`rond-3c84a1f0`), firmware annoncés dans le dernier `hello` ; en orange, quand l'écran tourne un autre firmware que celui compilé sur ce poste pour son modèle : « Firmware … : celui compilé sur ce poste est …. Reflasher : `./dev.sh flash <modèle>` » ([firmware attendu](serveur.md#firmware-attendu)) |
 | État | « relié par `/dev/cu.usbmodem101` depuis 10:42 », « libéré depuis 10:50 : `/dev/cu.…` n'est pas rouvert avant « Reprendre » ou un rebranchement », ou « vu hier 18:42 » (dernier hello), avec l'état du port s'il en a un (« perdu… », « figé, nouvel essai à … ») |
 | Dernier instantané | « Dernier instantané : 3 412 octets sur 8 192 au plus · 2 éléments retirés (les moins prioritaires, comptés dans les « … de plus ») » ou « rien retiré » : la taille maximale est celle annoncée par l'écran, la réduction suit l'ordre du [protocole](../protocol/README.md) |
 | Nom et rubriques | champ **Nom** (64 caractères au plus) et une case par rubrique du catalogue (Quotas, Courbes 24 h, Agents, Outils (onglets), Notifications, Demandes, Sessions, Détails) ; une rubrique que l'écran n'annonce pas est **grisée** (sans hello depuis le démarrage : celles que la fiche connaît) ; bouton **Enregistrer** : la fiche est réécrite et la liaison envoie aussitôt un instantané avec les nouvelles rubriques (sans recommencer à `seq` 1). Une rubrique nouvellement annoncée par un firmware mis à jour reste décochée jusqu'à ce qu'on la coche |
-| Son | case **Sonner aux notifications**, cochée par défaut : décochée puis **Enregistrer**, l'écran ne sonne plus (champ `muet` de la fiche, le serveur laisse `sound` vide ; aucun firmware à changer) ; grisée quand le `hello` de l'écran annonce qu'il ne sonne pas. Fiche non modifiable : « Son : ☑ sonne » ou « ☐ coupé » |
+| Son | case **Sonner aux notifications**, cochée par défaut : décochée puis **Enregistrer**, l'écran ne sonne plus (champ `muet` de la fiche, le serveur laisse `sound` vide ; aucun firmware à changer), il avertit encore à l'œil (bord pulsé du CrowPanel, notification plein écran du rond) ; grisée quand le `hello` de l'écran annonce qu'il ne sonne pas. Fiche non modifiable : « Son : ☑ sonne » ou « ☐ coupé » |
 | Boutons | **Libérer** (relié : liaison fermée, port non rouvert avant « Reprendre » ou un rebranchement — pour flasher sans arrêter le serveur), **Reprendre** (libéré), **Oublier** (après confirmation : fiche supprimée, recréée au prochain hello avec les valeurs par défaut) |
 | Aperçu de l'instantané | replié : les réglages et l'instantané que reçoit cet écran (relié : rubriques de la fiche et de son hello, sa taille, réponses et sons) ou recevrait d'après sa fiche (16 Kio, réponses et sons par défaut, que son hello précisera), en JSON ; `GET /api/instantane?ecran=<id>` le donne tel qu'envoyé |
 

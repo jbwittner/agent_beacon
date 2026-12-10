@@ -1,4 +1,4 @@
-| `sim/main.cpp` | le simulateur : branche `ui/` (1024×600, son `hello`) au simulateur commun `displays/common/host/lvgl_sim.*`, fenêtre SDL2 ou captures sans fenêtre |# CrowPanel Advanced 10.1" (ESP32-P4, 1024×600)
+# CrowPanel Advanced 10.1" (ESP32-P4, 1024×600)
 
 L'écran de bureau d'Agent Beacon : plusieurs sessions à la fois, les demandes avec **Autoriser** / **Refuser**, les quotas des deux fournisseurs ensemble. Son code vit dans [`displays/crowpanel-p4/`](../../displays/crowpanel-p4/) ; ce qu'il partage avec l'écran rond (protocole, liaison, comptes à rebours) est dans [`displays/common/`](commun.md).
 
@@ -11,7 +11,7 @@ L'écran de bureau d'Agent Beacon : plusieurs sessions à la fois, les demandes 
 | `lv_conf.h` | réglages de LVGL 9.5, communs à la carte et au simulateur (RGB565 comme la dalle) ; ceux du poste (mémoire, SDL, PNG) sous `BEACON_SIM` |
 | `ui/` | la mise en page : `screen.*` (onglets, pages, glissement, retour à l'accueil, plein écran : démarrage, Déconnecté, refus), `hello.h` (le `hello` de la carte et du simulateur : rubriques, 32 768 octets, réponses, sons), `page_all.*` (page Tout), `page_tool.*` (page d'un outil), `detail.*` (panneau de détail d'une session, Autoriser / Refuser / Acquitter ; sa logique est dans `displays/common/detail_state.*`), `saver_view.*` (économiseur ; quand l'allumer : `displays/common/saver.*`), et les outils communs aux écrans de `displays/common/ui/` (`widgets.*`, `mascot.*`, `palette.h`) ; LVGL et la liaison de `displays/common` seulement, ni pilote, ni SDL, ni port — le même code sur la carte et dans le simulateur |
 | `ui/fonts/` | polices générées : JetBrains Mono à chasse fixe (liste `mono` : 14 px normal et gras, 48 px chiffres seulement pour l'heure de l'économiseur) et Montserrat Medium 20 px (liste `tailles`, la commande d'une demande dans le détail) |
-| `sim/main.cpp` | le simulateur : fenêtre SDL2 ou captures sans fenêtre |
+| `sim/main.cpp` | le simulateur : branche `ui/` (1024×600, son `hello`) au simulateur commun `displays/common/host/lvgl_sim.*`, fenêtre SDL2 ou captures sans fenêtre |
 | `firmware/` | le firmware de la carte (projet ESP-IDF) : `main/board.*` (alimentations, écran DSI, rétroéclairage, tactile, LVGL), `main/serial.*` (UART0 vers le Mac, journal et protocole par lignes entières), `main/main.cpp` (la boucle) ; il compile `ui/` et `displays/common/` tels quels |
 
 ```mermaid
@@ -106,15 +106,15 @@ Captures : `./dev.sh captures crowpanel-p4 -o docs/afficheurs/crowpanel-p4 displ
 ### Alertes, pause, heure
 
 - **Comptes à rebours** : une ligne d'agent ou une session qui attend une permission montre « ◆ … 3:25 » (« attend 3:25 » sur la page d'outil), le temps avant que le serveur rende la main à l'outil sans décision, et une fine barre qui se vide. Ils avancent sur place chaque seconde (l'écran décompte `remaining_s` du dernier instantané) sans redessiner la page.
-- **Alerte** : une demande jamais vue sur la liaison fait pulser le bord de l'écran en orange pendant 6 s, par-dessus tout sauf « Déconnecté » (pas au premier instantané après la connexion : rien n'est neuf). Le son est demandé en même temps (`sound` ; « ♪ son : permission » sur la sortie du simulateur, haut-parleur de la carte en S23).
+- **Alerte** : une demande ou une notification jamais vue sur la liaison (`displays/common/alert.*`) fait pulser le bord de l'écran dans la couleur de la plus urgente — ambre pour une permission, bleu pour une question, rouge pour un échec, vert quand un agent a terminé —, par-dessus tout sauf « Déconnecté », **jusqu'à ce qu'on touche l'écran** ou que la notification disparaisse (acquittée ailleurs, session reprise) ; pas au premier instantané après la connexion (rien n'est neuf). Tant qu'elle est à voir, l'économiseur reste éteint. Elle ne dépend pas du son : un écran muet (case « Son » décochée dans sa fiche) avertit quand même. Le son est demandé en même temps quand il n'est pas coupé (`sound` ; « ♪ son : permission » sur la sortie du simulateur, haut-parleur de la carte en S23).
 - **Pause** (`paused`, S33) : « ‖ EN PAUSE » ambre dans la rangée des onglets, après le dernier, et « pause : aucune décision acceptée » à la place de l'aide dans la barre d'état ; on peut encore ouvrir le détail, le serveur refuse les décisions.
 - **Message du serveur** (`message`, S33) : bande ambre de deux lignes au plus (coupée par « … ») juste au-dessus de la barre d'état, qu'elle ne cache pas.
 - **Heure** : à droite des onglets, celle du serveur (`clock_s`) que l'écran fait avancer entre deux instantanés ; rien si elle est inconnue.
 - **Jeton de Claude expiré** (`detail` sans `title`) : la dernière mesure reste ; sur Tout un ⚠ orange après les fenêtres, sur la page de l'outil « ⚠ Jeton expiré / lance claude » à côté des barres.
 
-| Comptes à rebours | Alerte (bord pulsé) |
-| --- | --- |
-| ![Comptes à rebours](crowpanel-p4/rebours.png) | ![Alerte](crowpanel-p4/alerte.png) |
+| Comptes à rebours | Alerte : demande | Alerte : agent terminé |
+| --- | --- | --- |
+| ![Comptes à rebours](crowpanel-p4/rebours.png) | ![Alerte, demande](crowpanel-p4/alerte.png) | ![Alerte, agent terminé](crowpanel-p4/alerte-fin.png) |
 
 | Pause | Message du serveur |
 | --- | --- |
@@ -130,7 +130,7 @@ Captures : `./dev.sh captures crowpanel-p4 -o docs/afficheurs/crowpanel-p4 displ
 
 Plus de courbes des 24 h sur le CrowPanel depuis S32 : son hello n'annonce plus `quota_history`, les courbes restent sur la page web du Mac (onglet Quotas).
 
-- **Économiseur** : après 5 min sans agent qui travaille ou attend et sans toucher (`displays/common/saver.*`), l'écran passe à l'économiseur (S33, style terminal) : l'heure HH:MM en chasse fixe 48 px, « Claude 62 % · Copilot 40 % » en discret (la première fenêtre de chaque fournisseur), les mascottes de Claude et de Copilot qui traversent l'écran lentement. Un toucher le réveille sans rien ouvrir dessous ; un agent qui se remet au travail ou une nouvelle demande aussi. Sur la carte, le rétroéclairage baisse à 15 %.
+- **Économiseur** : après 5 min sans agent qui travaille ou attend et sans toucher (`displays/common/saver.*`), l'écran passe à l'économiseur (S33, style terminal) : l'heure HH:MM en chasse fixe 48 px, « Claude 62 % · Copilot 40 % » en discret (la première fenêtre de chaque fournisseur), les mascottes de Claude et de Copilot qui traversent l'écran lentement. Un toucher le réveille sans rien ouvrir dessous ; un agent qui se remet au travail, une nouvelle demande ou une nouvelle notification aussi (il ne revient pas tant que l'alerte n'a pas été vue). Sur la carte, le rétroéclairage baisse à 15 %.
 
 | Économiseur | Réveil |
 | --- | --- |
