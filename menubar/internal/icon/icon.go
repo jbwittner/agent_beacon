@@ -1,7 +1,12 @@
-// Package icon dessine l'icône de barre des menus : un gyrophare (dôme sur
-// un socle, trois rayons au-dessus), noir sur fond transparent, en gabarit
-// que macOS teinte selon le thème clair ou sombre. 44×44 px, soit 22 pt en
-// @2x. Le dessin suit une grille de 44 unités, la même que le croquis validé.
+// Package icon dessine l'icône de barre des menus : le hibou, mascotte
+// d'Agent Beacon, noir sur fond transparent, en gabarit que macOS teinte
+// selon le thème clair ou sombre. 44×44 px, soit 22 pt en @2x ; le dessin
+// de 13 × 14 pixels à 3 px par pixel, net (pas d'anticrénelage).
+//
+// Un gabarit n'a qu'une teinte : la silhouette est pleine, les yeux (Y)
+// sont troués et la pupille (K) reste pleine, un œil en anneau qui garde le
+// hibou lisible. Le dessin est une copie de displays/common/hibou.txt ; un
+// test vérifie qu'elle n'en a pas divergé.
 package icon
 
 import (
@@ -9,62 +14,30 @@ import (
 	"image"
 	"image/color"
 	"image/png"
-	"math"
 )
 
 // Size : côté de l'icône en pixels.
 const Size = 44
 
-const supersample = 4 // échantillons par côté de pixel (anticrénelage)
+const scale = 3               // pixels d'écran par pixel du dessin
+const offsetX, offsetY = 2, 1 // le dessin (39 × 42) centré dans 44 × 44
 
-// Dôme : demi-disque supérieur.
-const domeX, domeY, domeR = 22.0, 30.0, 11.0
-
-// Socle : rectangle aux coins arrondis.
-const baseX0, baseY0, baseX1, baseY1, baseR = 8.0, 31.0, 36.0, 37.0, 1.5
-
-// Rayons : bâtonnets arrondis (de y 4 à 12, 3 de large) tournés autour du
-// centre de l'icône.
-const (
-	rayTop, rayBottom, rayHalfWidth = 4.0, 12.0, 1.5
-	pivot                           = 22.0
-)
-
-var rayAngles = []float64{-45, 0, 45} // degrés
-
-// inside : le point (x, y) est dans le dessin.
-func inside(x, y float64) bool {
-	return inDome(x, y) || inBase(x, y) || inRay(x, y)
-}
-
-func inDome(x, y float64) bool {
-	return y <= domeY && math.Hypot(x-domeX, y-domeY) <= domeR
-}
-
-func inBase(x, y float64) bool {
-	if x < baseX0 || x > baseX1 || y < baseY0 || y > baseY1 {
-		return false
-	}
-	// Coins : distance au centre de l'arrondi le plus proche.
-	cx := math.Max(baseX0+baseR, math.Min(x, baseX1-baseR))
-	cy := math.Max(baseY0+baseR, math.Min(y, baseY1-baseR))
-	return math.Hypot(x-cx, y-cy) <= baseR
-}
-
-func inRay(x, y float64) bool {
-	for _, deg := range rayAngles {
-		// Ramène le point dans le repère du rayon vertical.
-		a := -deg * math.Pi / 180
-		dx, dy := x-pivot, y-pivot
-		rx := pivot + dx*math.Cos(a) - dy*math.Sin(a)
-		ry := pivot + dx*math.Sin(a) + dy*math.Cos(a)
-		// Bâtonnet = segment vertical épaissi (bouts arrondis).
-		sy := math.Max(rayTop+rayHalfWidth, math.Min(ry, rayBottom-rayHalfWidth))
-		if math.Hypot(rx-pivot, ry-sy) <= rayHalfWidth {
-			return true
-		}
-	}
-	return false
+// grid : le hibou (copie de la section [grille] de hibou.txt).
+var grid = [14]string{
+	"D...........D",
+	"DD.........DD",
+	"BDBBBBBBBBBDB",
+	"BBFFFFBFFFFBB",
+	"BFYYYFBFYYYFB",
+	"BFYKYFOFYKYFB",
+	"BFYYYFOFYYYFB",
+	"BBFFFBBBFFFBB",
+	"DBLLLLLLLLLBD",
+	"DBLBLBLBLBLBD",
+	"DBLLLLLLLLLBD",
+	".DBLBLBLBLBD.",
+	"..DBBBBBBBD..",
+	"...OO...OO...",
 }
 
 // Template : l'icône en PNG, en gabarit (teintée par macOS).
@@ -80,23 +53,20 @@ var (
 // Colored : l'icône pleine dans la couleur c (alerte), en PNG.
 func Colored(c color.NRGBA) []byte { return draw(c) }
 
-// draw : le dessin dans la couleur c (noir en gabarit), alpha anticrénelé.
+// draw : la silhouette dans la couleur c (noir en gabarit), alpha 0 ou 255.
 func draw(c color.NRGBA) []byte {
 	img := image.NewNRGBA(image.Rect(0, 0, Size, Size))
-	const n = supersample * supersample
-	for py := range Size {
-		for px := range Size {
-			hits := 0
-			for sy := range supersample {
-				for sx := range supersample {
-					x := float64(px) + (float64(sx)+0.5)/supersample
-					y := float64(py) + (float64(sy)+0.5)/supersample
-					if inside(x, y) {
-						hits++
-					}
+	full := color.NRGBA{R: c.R, G: c.G, B: c.B, A: 255}
+	for row, line := range grid {
+		for col := range len(line) {
+			if line[col] == '.' || line[col] == 'Y' {
+				continue
+			}
+			for dy := range scale {
+				for dx := range scale {
+					img.SetNRGBA(offsetX+col*scale+dx, offsetY+row*scale+dy, full)
 				}
 			}
-			img.SetNRGBA(px, py, color.NRGBA{R: c.R, G: c.G, B: c.B, A: uint8(255 * hits / n)})
 		}
 	}
 	var buf bytes.Buffer
