@@ -90,7 +90,7 @@ Usage : ./dev.sh <commande> [arguments...]
   e2e sim [args]     le simulateur console relié par pty à un serveur de test avec la
                      démo : instantanés reçus, décision et acquittement renvoyés (~30 s)
                      [args] : passés à go test, par exemple -run 'TestE2E/refusée'
-  firmware <écran>   compile le firmware d'un écran (crowpanel-p4) avec ESP-IDF, dans
+  firmware <écran>   compile le firmware d'un écran (crowpanel-p4, round-s3) avec ESP-IDF, dans
                      .build/firmware-<écran>
   flash <écran> [-port p]
                      compile et flashe la carte (port trouvé par son VID:PID, sinon -port) ;
@@ -340,7 +340,7 @@ load_idf() {
 # serveur en marche (agent-beacon afficheur liberer) et le lui rend ensuite,
 # même sur échec ou Ctrl-C.
 
-FIRMWARE_SCREENS="crowpanel-p4"
+FIRMWARE_SCREENS="crowpanel-p4 round-s3"
 
 need_firmware() {
   case " $FIRMWARE_SCREENS " in
@@ -387,6 +387,7 @@ firmware_port() {
   local vidpid ports n
   case "$1" in
     crowpanel-p4) vidpid="1A86:7522" ;;  # pont CH340K
+    round-s3) vidpid="303A:1001" ;;      # USB natif de l'ESP32-S3 (Serial/JTAG)
   esac
   if [ -n "${2:-}" ]; then echo "$2"; return 0; fi
   ports="$("$SERVER_BIN" devices | awk -v v="$vidpid" '$2 == v { print $1 }')"

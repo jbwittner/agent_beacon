@@ -102,8 +102,6 @@ NoticeView::NoticeView(lv_obj_t* parent) {
 bool NoticeView::show(Link& link, uint64_t now_ms) {
   if (link.state() != Link::State::Linked) {
     hidden_.clear();
-    seen_.clear();
-    watching_ = false;
     tapped_.clear();
     hide();
     return false;
@@ -123,14 +121,7 @@ bool NoticeView::show(Link& link, uint64_t now_ms) {
       if (s.notification(id)) still.insert(id);
     }
     hidden_ = std::move(still);
-    watch(s, now_ms);
   }
-  if (pulse_until_ && now_ms >= pulse_until_) {
-    pulse_until_ = 0;
-    lv_anim_delete(root_, nullptr);
-    lv_obj_set_style_bg_opa(root_, LV_OPA_COVER, 0);
-  }
-
   size_t count = 0;
   const Notification* n = current(s, count);
   if (!n) {
@@ -204,31 +195,6 @@ void NoticeView::draw(const Snapshot& s, const Notification& n, size_t count) {
   shown_ = n.id;
 }
 
-// watch : une notification jamais vue sur cette liaison fait pulser le
-// fond kNoticePulseMs ; pas au premier instantané (rien de neuf à la
-// connexion).
-void NoticeView::watch(const Snapshot& s, uint64_t now_ms) {
-  std::set<std::string> now_seen;
-  bool fresh = false;
-  for (const auto& n : s.notifications) {
-    now_seen.insert(n.id);
-    if (!seen_.count(n.id) && !hidden_.count(n.id)) fresh = true;
-  }
-  if (fresh && watching_) {
-    pulse_until_ = now_ms + kNoticePulseMs;
-    lv_anim_t a;
-    lv_anim_init(&a);
-    lv_anim_set_var(&a, root_);
-    lv_anim_set_exec_cb(&a, [](void* obj, int32_t v) { lv_obj_set_style_bg_opa(static_cast<lv_obj_t*>(obj), lv_opa_t(v), 0); });
-    lv_anim_set_values(&a, LV_OPA_COVER, LV_OPA_50);
-    lv_anim_set_duration(&a, 500);
-    lv_anim_set_reverse_duration(&a, 500);
-    lv_anim_set_repeat_count(&a, LV_ANIM_REPEAT_INFINITE);
-    lv_anim_start(&a);
-  }
-  seen_ = std::move(now_seen);
-  watching_ = true;
-}
 
 void NoticeView::hide() {
   if (lv_obj_has_flag(root_, LV_OBJ_FLAG_HIDDEN)) return;

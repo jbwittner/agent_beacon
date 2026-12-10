@@ -1,7 +1,7 @@
 // notice_view.h — les notifications du rond en plein écran, par-dessus les
 // pages : la plus urgente de la file (ordre du serveur), tout l'écran dans
 // la couleur de sa sorte (orange permission, bleu question, rouge échec,
-// vert fin) qui pulse à son arrivée, la mascotte de son fournisseur sur une
+// vert fin), affichée telle quelle dès son arrivée, la mascotte de son fournisseur sur une
 // pastille sombre (« ! » pour ce qui attend), le titre, la session, le
 // début de la commande, depuis quand, le compte à rebours de la demande en
 // anneau autour du cadran, « +N » et « toucher : suivante ».
@@ -26,8 +26,6 @@
 
 namespace beacon::round_s3 {
 
-constexpr uint64_t kNoticePulseMs = 6000;  // fond pulsé à l'arrivée d'une notification
-
 class NoticeView {
  public:
   // Construit la vue, cachée, sur parent.
@@ -44,7 +42,6 @@ class NoticeView {
   static void on_click(lv_event_t* e);
   const Notification* current(const Snapshot& s, size_t& visible) const;
   void draw(const Snapshot& s, const Notification& n, size_t visible);
-  void watch(const Snapshot& s, uint64_t now_ms);
   void hide();
 
   lv_obj_t* root_ = nullptr;
@@ -64,10 +61,7 @@ class NoticeView {
   std::string tapped_;  // appui à acquitter au prochain tour
 
   std::set<std::string> hidden_;  // acquittées ici, encore dans l'instantané
-  std::set<std::string> seen_;    // vues sur cette liaison (fond pulsé pour une neuve)
-  bool watching_ = false;         // un instantané reçu depuis la liaison
   uint32_t revision_ = 0;
-  uint64_t pulse_until_ = 0;
 };
 
 }  // namespace beacon::round_s3

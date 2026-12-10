@@ -11,3 +11,5 @@ compile_commands.json
 .build/
 displays/crowpanel-p4/firmware/main/version.h
 displays/crowpanel-p4/firmware/managed_components/
+displays/round-s3/firmware/main/version.h
+displays/round-s3/firmware/managed_components/

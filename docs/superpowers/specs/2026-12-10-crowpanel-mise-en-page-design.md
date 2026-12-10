@@ -109,7 +109,7 @@ Demandé par l'auteur (« voir pour le petit écran au cas où ») ; une refonte
 - **Anneaux colorés par niveau** (`normal` vert, `warning` orange, `critical` rouge) au lieu d'une couleur fixe par fenêtre ; anneau extérieur épais = première fenêtre (5 h, ou le mois pour Copilot), anneau intérieur fin = la suivante (7 jours).
 - Sous la mascotte et le nom : pastilles **● en cours** et **⧗ attend** (orange), comme les onglets du CrowPanel.
 - **Page Agents** en dernier point de page : tous les agents (pastille du fournisseur, titre, état ou compte à rebours), ce qui attend d'abord, « +N au repos ».
-- **Notification** plein écran : fond de la sorte (orange pour une permission) qui **pulse** à son arrivée, mascotte du fournisseur avec sa réaction (« ! »), titre, projet, session, début de la commande, et **compte à rebours en anneau** autour du cadran (depuis `remaining_s`), « +N », « toucher : suivante ».
+- **Notification** plein écran : fond de la sorte (orange pour une permission) qui **pulse** à son arrivée (retiré en S26 à la demande de l'auteur, sur la carte : affichée directement, plus lisible), mascotte du fournisseur avec sa réaction (« ! »), titre, projet, session, début de la commande, et **compte à rebours en anneau** autour du cadran (depuis `remaining_s`), « +N », « toucher : suivante ».
 - **Quota critique** : anneau rouge, mascotte Copilot fâchée.
 - **Économiseur** : heure au centre, quotas en discret, les deux mascottes qui font le tour du cadran.
 

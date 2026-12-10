@@ -5,7 +5,7 @@ Suivi de la refonte décrite dans [la conception](docs/superpowers/specs/2026-12
 Règles pour toutes les étapes :
 
 - **Fonctionnalité terminée = code + tests + doc à jour** dans le même changement.
-- L'ancien système (beacon-host, firmware Arduino du rond) est **supprimé du dépôt au début du socle** : son dernier état est le tag `v1.4.0`, référence pour la parité et pour reprendre le code éprouvé (`git show v1.4.0:host/…`). Plus aucune cohabitation à gérer : depuis S27 le serveur mesure les quotas (et S28 a repris l'état et l'historique de beacon-host), et le rond, resté sur l'ancien firmware, affiche « Déconnecté » jusqu'à son nouveau firmware (S26).
+- L'ancien système (beacon-host, firmware Arduino du rond) est **supprimé du dépôt au début du socle** : son dernier état est le tag `v1.4.0`, référence pour la parité et pour reprendre le code éprouvé (`git show v1.4.0:host/…`). Plus aucune cohabitation à gérer : depuis S27 le serveur mesure les quotas (et S28 a repris l'état et l'historique de beacon-host), et le rond tourne son nouveau firmware depuis S26.
 - Rien n'est écrit sur un port série avant un `hello` reconnu, et les ports exclus dans la config ne sont jamais ouverts (d'autres cartes ESP32 peuvent être branchées).
 - Validation au simulateur avant la carte ; captures d'écran pour la doc.
 - **La page de suivi grandit avec le serveur** : dès S7, chaque session qui ajoute une information (source, notification, quota, afficheur, instantané) la montre aussi sur la page, pour voir l'avancée sur le PC avant les écrans.
@@ -65,7 +65,7 @@ Une session = quelques heures de travail (Claude code, l'auteur relit et teste),
 
 S3–S4 peuvent attendre juste avant l'étape 4 si l'on veut d'abord un serveur utilisable avec l'interface seule (S5–S18).
 
-Depuis la suppression de l'ancien système (S5), le rond n'a plus d'hôte : flasher son nouveau firmware (S26) ne fait rien perdre, il montre des quotas de test jusqu'à S27. Pour retrouver l'ancien comportement en attendant : `git worktree add ../beacon-v1 v1.4.0`, puis son `dev.sh upload` et `dev.sh install`, sans jamais faire tourner les deux serveurs ensemble (ils partagent les dossiers `agent-beacon`).
+Le rond n'avait plus d'hôte depuis la suppression de l'ancien système (S5) ; il tourne le nouveau firmware, relié au service, depuis S26. Pour revoir l'ancien comportement : `git worktree add ../beacon-v1 v1.4.0`, puis son `dev.sh upload` et `dev.sh install`, sans jamais faire tourner les deux serveurs ensemble (ils partagent les dossiers `agent-beacon`).
 
 ## 0 · Essais : lever les risques
 
@@ -145,13 +145,13 @@ Code jetable ; chaque essai laisse une note de constats dans `docs/essais/`.
 
 - [x] Simulateur SDL 480×480 et scénarios de captures. Fait en S24 : simulateur graphique mis en commun avec le CrowPanel (`displays/common/host/lvgl_sim.*`, coins hors du cadran transparents dans les captures), `./dev.sh sim round-s3`, `./dev.sh captures round-s3`, scénarios `rond.txt` et `rond-etats.txt`, captures dans [la doc](docs/afficheurs/round-s3.md) comparées à celles de `v1.4.0`.
 - [x] Quotas du fournisseur choisi, glissement, points de page, badge d'agents (F28, F29). Fait en S24 dans le simulateur ([conception](docs/superpowers/specs/2026-12-10-crowpanel-mise-en-page-design.md#et-lécran-rond)) : une page par fournisseur, anneaux colorés par niveau, mascotte animée et ses réactions, « ● N en cours » / « 🔔 N attend » à la place de la pastille, page Agents en dernier point (titres, comptes à rebours des demandes, « +N au repos »), la page choisie reste, pause en points orange au bord ; le rond annonce aussi `requests` et `sessions`.
-- [x] Notifications plein écran en file, appui = suivante, retour aux quotas, sons (F30, F19). Fait en S25 dans le simulateur : la plus urgente devant les pages, fond de la couleur de sa sorte qui pulse à l'arrivée, mascotte et origine, commande, anneau du compte à rebours de la demande, « +N », un appui = `dismiss` et la suivante aussitôt (acquittées gardées cachées tant qu'elles restent dans l'instantané), un glissement n'y fait rien ; bips de l'ancien rond sans matériel (`displays/common/beeps.*`), joués sur la carte en S26.
+- [x] Notifications plein écran en file, appui = suivante, retour aux quotas, sons (F30, F19). Fait en S25 dans le simulateur : la plus urgente devant les pages, fond de la couleur de sa sorte (pulsation à l'arrivée retirée en S26 : moins lisible), mascotte et origine, commande, anneau du compte à rebours de la demande, « +N », un appui = `dismiss` et la suivante aussitôt (acquittées gardées cachées tant qu'elles restent dans l'instantané), un glissement n'y fait rien ; bips de l'ancien rond sans matériel (`displays/common/beeps.*`), joués sur la carte en S26.
 - [x] Écran de démarrage avec version, « Déconnecté », message plein écran du serveur (F31). Fait en S25 dans le simulateur : démarrage (mascottes, firmware, modèle, identifiant) jusqu'au premier instantané, message devant tout masqué par un appui (revient s'il change), « Déconnecté » et refus avec la mascotte grise du fournisseur choisi ; scénario `rond-notifications.txt` qui rejoue la séquence des captures de l'ancien rond, comparée dans [la doc](docs/afficheurs/round-s3.md#comparaison-avec-v140).
-- [ ] Doc : `docs/afficheurs/round-s3.md` (S24–S25 : simulateur, pages, notifications, pleins écrans, comparaison avec `v1.4.0` ; la carte en S26).
+- [x] Doc : `docs/afficheurs/round-s3.md` (S24–S26 : simulateur, pages, notifications, pleins écrans, comparaison avec `v1.4.0`, la carte : matériel, compilation, flashage, firmware).
 
 Le passage sur la carte (S26) peut se faire dès que le simulateur est validé : le rond n'a plus d'hôte depuis S5.
 
-**Terminé quand** : le rond fait tout ce qu'il fait aujourd'hui, piloté par le nouveau serveur (scénarios), captures comparées aux actuelles.
+**Terminé quand** : le rond fait tout ce qu'il fait aujourd'hui, piloté par le nouveau serveur (scénarios), captures comparées aux actuelles. Atteint en S26 : firmware ESP-IDF (`displays/round-s3/firmware`, pilotes de l'essai S4, USB natif, buzzer) qui compile la mise en page du simulateur ; sur la carte, relié au service en 2 s, vraies notifications acquittées une à une, glissement sans saut d'image, mascottes, bips vérifiés à l'oreille ; la pulsation des notifications retirée à la demande de l'auteur (moins lisible).
 
 ## 7 · Quotas et parité
 

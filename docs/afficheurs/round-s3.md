@@ -2,7 +2,7 @@
 
 Le petit écran d'Agent Beacon : les quotas d'un fournisseur à la fois en anneaux, ses agents, et (S25) les notifications en plein écran. Il ne répond pas aux permissions (`can_reply` faux). Son code vit dans [`displays/round-s3/`](../../displays/round-s3/) ; ce qu'il partage avec le CrowPanel (protocole, liaison, pages, mascottes, simulateur) est dans [`displays/common/`](commun.md).
 
-État : **simulateur** (S24–S25). La refonte montrée sur maquettes et validée ([conception](../superpowers/specs/2026-12-10-crowpanel-mise-en-page-design.md#et-lécran-rond)) est faite : une page par fournisseur avec ses anneaux colorés par niveau, points de page, glissement, page Agents, mascottes, pause (S24) ; notifications plein écran en file, un appui = la suivante, sons, message du serveur, écran de démarrage, « Déconnecté » et refus (S25). Reste la carte (S26).
+État : **sur la carte** (S26), après le simulateur (S24–S25). La refonte montrée sur maquettes et validée ([conception](../superpowers/specs/2026-12-10-crowpanel-mise-en-page-design.md#et-lécran-rond)) est faite : une page par fournisseur avec ses anneaux colorés par niveau, points de page, glissement, page Agents, mascottes, pause (S24) ; notifications plein écran en file, un appui = la suivante, sons, message du serveur, écran de démarrage, « Déconnecté » et refus (S25). Le firmware ESP-IDF (S26) compile la même mise en page et la fait tourner sur la carte.
 
 ## Organisation
 
@@ -12,6 +12,7 @@ Le petit écran d'Agent Beacon : les quotas d'un fournisseur à la fois en annea
 | `ui/` | la mise en page : `screen.*` (pages, points de page, glissement, anneau de pause, ce qui passe devant les pages), `notice_view.*` (notifications plein écran), `cover.*` (plein écran à mascottes : démarrage, message, Déconnecté, refus), `page_quota.*` (page d'un fournisseur), `page_agents.*` (page Agents), `layout.*` (géométrie, pastilles, rangée « en cours / attend »), `hello.h` (le `hello` de la carte et du simulateur) ; LVGL et `displays/common` seulement, ni pilote, ni SDL, ni port |
 | `ui/fonts/` | polices Montserrat Medium 16, 20, 28 avec les accents et les symboles `LV_SYMBOL_*` (`./dev.sh fonts round-s3`, une taille par ligne de `tailles`) ; le grand pourcentage est la Montserrat 48 de LVGL (ASCII : chiffres, espace, %) |
 | `sim/main.cpp` | le simulateur : branche `ui/` (480×480, cadran rond, son `hello`) au simulateur commun `displays/common/host/lvgl_sim.*` |
+| `firmware/` | le firmware de la carte (projet ESP-IDF) : `main/board.*` (extenseur, écran, rétroéclairage, tactile, buzzer, LVGL), `main/serial.*` (USB natif vers le Mac, journal et protocole par lignes entières), `main/main.cpp` (la boucle) ; il compile `ui/` et `displays/common/` tels quels |
 
 Le `hello` ([`ui/hello.h`](../../displays/round-s3/ui/hello.h), vérifié contre [`protocol/examples/hello-round-s3.json`](../../protocol/examples/hello-round-s3.json) par les tests C++) annonce `quotas`, `agents`, `notifications`, `requests` (comptes à rebours des demandes) et `sessions` (page Agents), 16 384 octets, sons, pas de réponse.
 
@@ -76,8 +77,8 @@ Quand une notification est dans la file (rubrique `notifications`), elle passe d
 | <img src="round-s3/rond-notif-echec.png" width="240" alt="Échec"> | **Échec**, rouge ; le titre trop long finit par « … ». |
 
 - **Un appui** n'importe où acquitte la notification affichée et montre la suivante ; un glissement ne fait rien (rien n'est retiré par erreur). L'écran garde cachées celles qu'il a acquittées tant qu'elles restent dans l'instantané ; si l'acquittement n'a pas pu partir (port), elle reste affichée. Acquitter une permission ne la refuse pas : elle reste en attente dans l'outil et sur les autres écrans.
-- **À son arrivée**, une notification neuve fait pulser le fond 6 s (pas au premier instantané d'une liaison : rien de neuf à la connexion).
-- **Son** : le serveur donne dans `sound` la sorte la plus urgente apparue, une fois. Le buzzer de la carte ne fait que marche / arrêt : la sorte se reconnaît aux bips, ceux de l'ancien rond (`displays/common/beeps.*`) : permission deux bips courts (80 ms), question un bip court, échec un bip long (400 ms), fin un bip très court (40 ms). Le simulateur écrit « ♪ son : permission » sur sa sortie ; la carte les jouera en S26.
+- **À son arrivée**, elle s'affiche directement, sans clignoter : un fond qui pulse se lisait moins bien (essayé sur la carte en S26, retiré).
+- **Son** : le serveur donne dans `sound` la sorte la plus urgente apparue, une fois. Le buzzer de la carte ne fait que marche / arrêt : la sorte se reconnaît aux bips, ceux de l'ancien rond (`displays/common/beeps.*`) : permission deux bips courts (80 ms), question un bip court, échec un bip long (400 ms), fin un bip très court (40 ms). Le simulateur écrit « ♪ son : permission » sur sa sortie ; la carte les joue sur son buzzer.
 
 ### Message, démarrage, Déconnecté
 
@@ -89,6 +90,51 @@ Quand une notification est dans la file (rubrique `notifications`), elle passe d
 | <img src="round-s3/rond-refus.png" width="240" alt="Refusé"> | **Refusé** : le texte de l'`error` du serveur (protocole, identifiant déjà relié), jusqu'au prochain instantané. |
 
 Démarrage, Déconnecté et refus absorbent les touchers : rien ne change dessous.
+
+## Sur la carte
+
+### Matériel
+
+Waveshare **ESP32-S3-Touch-LCD-2.1** : ESP32-S3 révision v0.2, flash 16 Mo en QIO, PSRAM octale 8 Mo à 80 MHz. Pilotes de l'[essai S4](../essais/rond-s3.md), portés en C++ dans `firmware/main/board.*`.
+
+| Fonction | Puce | Broches |
+| --- | --- | --- |
+| Écran 480×480 | ST7701, initialisé en SPI 3 fils (9 bits, 40 MHz) puis RGB 16 bits à 16 MHz ; deux tampons plein écran en PSRAM, bounce buffer de 10 lignes ; couleurs justes sans inversion d'octets | SPI : MOSI 1, CLK 2, CS par l'extenseur ; RGB : HSYNC 38, VSYNC 39, DE 40, PCLK 41, données 5 45 48 47 21 14 13 12 11 10 9 46 3 8 18 17 |
+| Rétroéclairage | LEDC 20 kHz, 10 bits, 80 % | GPIO 6 |
+| Tactile | CST820, I2C 400 kHz à 0x15, mise en veille coupée ; coordonnées brutes = écran | SDA 15, SCL 7, reset par l'extenseur |
+| Extenseur | TCA9554 à 0x20 : EXIO1 reset écran, EXIO2 reset tactile, EXIO3 CS écran, EXIO4 CS carte SD, EXIO8 buzzer | même bus I2C |
+| Buzzer | actif, marche / arrêt seulement | EXIO8 |
+| Série vers le Mac | **USB natif** de l'ESP32-S3 (Serial/JTAG) `303A:1001`, sans pont ni pilote | port `/dev/cu.usbmodem…` |
+
+Le serveur, qui tient DTR et RTS bas, ne redémarre pas la carte en ouvrant le port ; esptool la redémarre par l'USB natif.
+
+### Compilation et flashage
+
+```bash
+./dev.sh firmware round-s3
+```
+
+```bash
+./dev.sh flash round-s3
+```
+
+```bash
+./dev.sh monitor round-s3
+```
+
+Comme pour le [CrowPanel](crowpanel-p4.md#compilation-et-flashage) : version du dépôt dans `firmware/main/version.h`, build et `sdkconfig` dans `.build/firmware-round-s3`, composants épinglés par `firmware/dependencies.lock` (`esp_lvgl_port` 2.9.3, `lvgl/lvgl` 9.5.0, ceux de l'essai), LVGL lisant `lv_conf.h` comme le simulateur. `flash` trouve l'unique port `303A:1001` de `./dev.sh devices` (sinon `-port /dev/cu.…`), fait libérer le port au serveur en marche, flashe (850 Ko en moins de 3 s), puis lui rend le port : la carte redémarre et se relie seule en 2 s. `monitor` montre le journal (Ctrl-] pour quitter), port libéré de même.
+
+Les réglages de l'essai sont gardés dans `firmware/sdkconfig.defaults`, avec un avertissement : `CONFIG_SPIRAM_XIP_FROM_PSRAM` et `CONFIG_ESP32S3_DATA_CACHE_LINE_64B` empêchent la carte de démarrer, et elle ne se reflashe alors plus qu'avec le bouton BOOT (maintenir BOOT, rebrancher, flasher, rebrancher sans BOOT).
+
+### Ce que fait le firmware
+
+- **Identité** : `rond-` suivi de 8 chiffres hexadécimaux de l'adresse MAC (stable, une fiche par carte) ; modèle `round-s3` ; version `git describe` ; mêmes rubriques et 16 384 octets que le simulateur (`ui/hello.h`). Première carte : `rond-85878b08`.
+- **Boucle** (`main.cpp`, celle du simulateur fenêtre) : toutes les 10 ms, octets reçus → `Link::feed`, `Link::tick`, `Screen::show`, sous le verrou de LVGL (la tâche d'`esp_lvgl_port` appelle les rappels des touchers, qui marquent l'acquittement à envoyer), puis l'état du buzzer.
+- **LVGL** : sa tâche tourne sur le cœur 0, celui qui crée l'écran et son interruption (sinon l'image saute pendant les redessins : voir l'essai), en `full_refresh` dans les tampons du panneau.
+- **Journal** : lignes du firmware en ASCII préfixées `#` (`# pret (agent-beacon round-s3, firmware <version>, id <id>)`, `# liaison : reliee`, `# son : permission`), celles d'ESP-IDF par leur préfixe. Journal et protocole partagent l'USB : tout sort par lignes entières sous un seul verrou (`displays/common/line_out.*`). Une ligne du protocole attend au plus 50 ms de la place dans le tampon d'émission (16 Kio) et part entière ou pas du tout ; le journal n'attend jamais (sans lecteur, il est perdu). Réception : tampon de 32 Kio, un instantané en fait au plus 16.
+- **Son** : `Screen::on_sound` démarre le motif de `displays/common/beeps.*`, la boucle allume et éteint le buzzer au pas de 10 ms. Vérifié à l'oreille : deux bips courts, un long, un très court. Un raté de l'I2C pour le buzzer est journalisé sans arrêter la carte.
+
+Vérifié sur la carte : relié au service en 2 s après le flash, notifications « Terminé » de vraies sessions affichées et acquittées une à une (`notification … : acquittée` dans le journal du serveur, une permission « la demande reste ouverte »), glissement entre Claude, Copilot et Agents sans saut d'image, mascottes animées, buzzer.
 
 ## Comparaison avec v1.4.0
 
@@ -113,7 +159,7 @@ Captures v1.4.0 tirées du tag (`docs/captures/` de `v1.4.0`). Gardé : géomét
 - La **mascotte** bouge quand un agent travaille (elle bougeait dès que la mesure était à jour), et réagit : « ! » quand un agent attend, Copilot fâché sur un quota critique.
 - Légendes et textes viennent du serveur (« Session 5 h · utilisé » au lieu de « 5 h · utilisé ») ; l'écran ne calcule ni seuil ni durée.
 - **Pause** visible (anneau de points orange) : l'ancien hôte n'en avait pas.
-- **Notification** : la commande en attente et un anneau qui décompte le temps avant que le serveur rende la main à l'outil ; le fond pulse à l'arrivée ; « toucher : suivante » ; l'origine (« Claude · Desktop ») au lieu du nom du fournisseur et de son compteur.
+- **Notification** : la commande en attente et un anneau qui décompte le temps avant que le serveur rende la main à l'outil ; « toucher : suivante » ; l'origine (« Claude · Desktop ») au lieu du nom du fournisseur et de son compteur.
 - **Démarrage** jusqu'au premier instantané, avec l'identifiant de l'écran, au lieu de 4 s fixes ; le simulateur des captures n'a plus besoin de s'en passer.
 - **Message** : titre « Message du serveur » (l'ancien hôte donnait un titre et un texte), « toucher : masquer ».
 - Plus de fournisseur **désactivé** dans le protocole : un fournisseur absent de `quotas` n'a simplement pas de page.

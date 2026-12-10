@@ -1,0 +1,21 @@
+# Réglages du firmware du rond (repris de l'essai, essais/rond-s3 ;
+# docs/essais/rond-s3.md). Ne pas ajouter CONFIG_SPIRAM_XIP_FROM_PSRAM ni
+# CONFIG_ESP32S3_DATA_CACHE_LINE_64B : la carte ne démarre plus, et ne se
+# reflashe plus qu'avec le bouton BOOT.
+CONFIG_IDF_TARGET="esp32s3"
+CONFIG_ESPTOOLPY_FLASHSIZE_16MB=y
+CONFIG_ESPTOOLPY_FLASHMODE_QIO=y
+CONFIG_PARTITION_TABLE_SINGLE_APP_LARGE=y
+CONFIG_ESP_DEFAULT_CPU_FREQ_MHZ_240=y
+CONFIG_SPIRAM=y
+CONFIG_SPIRAM_MODE_OCT=y
+CONFIG_SPIRAM_SPEED_80M=y
+# USB natif (Serial/JTAG) : console, journal et protocole.
+CONFIG_ESP_CONSOLE_USB_SERIAL_JTAG=y
+CONFIG_FREERTOS_HZ=1000
+# Relance le DMA de l'écran à chaque VSYNC : rattrape un décalage de l'image (comme Arduino).
+CONFIG_LCD_RGB_RESTART_IN_VSYNC=y
+# LVGL lit displays/round-s3/lv_conf.h (LV_CONF_PATH, CMakeLists.txt).
+CONFIG_LV_CONF_SKIP=n
+# La boucle de l'écran tourne dans la tâche principale.
+CONFIG_ESP_MAIN_TASK_STACK_SIZE=16384
