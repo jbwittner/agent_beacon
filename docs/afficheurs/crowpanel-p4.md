@@ -51,7 +51,7 @@ flowchart LR
 
 ## Mise en page
 
-**Style terminal** (S31, [conception](../superpowers/specs/2026-12-10-crowpanel-tui-design.md)) : police à chasse fixe JetBrains Mono 14 px (`ui/fonts/beacon_mono_14*.c`, liste `ui/fonts/mono`, `./dev.sh fonts crowpanel-p4` ; absents de la police et remplacés : `⎿` par `└`, `✻` par `*`, `⏸` par `‖`), cadres fins arrondis avec leur nom dans la bordure, palette Sobre : texte gris, couleur seulement pour le fournisseur et ce qui demande l'attention (ambre : attend, permission, quota à 80 % ; rouge : échec, quota à 95 % ; bleu : question). Palette et primitives (`tui::frame`, `tui::line` placée par colonnes) dans `ui/tui.*`, propres au CrowPanel ; textes sans LVGL dans `displays/common/tui_text.*`. En place : onglets, horloge, barre d'état et page Tout ; la page d'outil, le détail et les écrans secondaires gardent l'ancienne allure jusqu'à S32–S33.
+**Style terminal** (S31, [conception](../superpowers/specs/2026-12-10-crowpanel-tui-design.md)) : police à chasse fixe JetBrains Mono 14 px (`ui/fonts/beacon_mono_14*.c`, liste `ui/fonts/mono`, `./dev.sh fonts crowpanel-p4` ; absents de la police et remplacés : `⎿` par `└`, `✻` par `*`, `⏸` par `‖`), cadres fins arrondis avec leur nom dans la bordure, palette Sobre : texte gris, couleur seulement pour le fournisseur et ce qui demande l'attention (ambre : attend, permission, quota à 80 % ; rouge : échec, quota à 95 % ; bleu : question). Palette et primitives (`tui::frame`, `tui::line` placée par colonnes) dans `ui/tui.*`, propres au CrowPanel ; textes sans LVGL dans `displays/common/tui_text.*`. En place : onglets, horloge, barre d'état, page Tout (S31), page d'outil et détail (S32) ; les écrans secondaires (démarrage, Déconnecté, pause, message, économiseur) gardent l'ancienne allure jusqu'à S33.
 
 Trois sortes de pages, choisies par des **onglets** en haut : **Tout** (l'accueil) puis un onglet par outil de la rubrique `tools` du [protocole](../../protocol/README.md) (Claude Code, opencode ; un outil désactivé n'en a pas, un outil futur en aura un sans changer le firmware). Chaque onglet montre ses agents qui travaillent (`●2`, couleur du premier fournisseur de l'outil) et ceux qui attendent (`◆1`, ambre) ; celui de Tout additionne ceux qui attendent. On change de page en touchant un onglet ou en glissant horizontalement ; l'écran revient sur **Tout** après une minute sans être touché (`displays/common/pager.*`). Les onglets ont une place fixe (200 × 40 px, à x = 14 + i × 208, y = 10 ; centres (114, 30), (322, 30), (530, 30)) : les scénarios de captures les touchent par `@touch`. À droite, « ● relié · HH:MM:SS ». En bas, sur toutes les pages, la **barre d'état** : « * 3 en cours · 1 attend · 2 au repos » (« 2+ au repos » quand l'instantané a retiré des sessions faute de place) et l'aide.
 
@@ -59,7 +59,7 @@ Trois sortes de pages, choisies par des **onglets** en haut : **Tout** (l'accuei
 | --- | --- |
 | ![Page Tout](crowpanel-p4/tout.png) | ![Page Claude Code](crowpanel-p4/claude-code.png) |
 
-- **Tout** : cadre **quotas**, une rangée par fournisseur : sa mascotte, puis une ligne par fenêtre — nom du fournisseur, légende, barre de 20 caractères `████▍░░`, pourcentage, reset ou compteur — barre et pourcentage dans la couleur du niveau calculé par le serveur (gris neutre, ambre, rouge ; gris foncé pour une mesure périmée ou absente) ; un quota illisible est une ligne avec le titre du serveur. Cadre **agents en cours** (à gauche) : seulement les sessions qui travaillent ou attendent, dans l'ordre du serveur (qui attend d'abord, fond ambre sombre, ◆, compte à rebours et fine barre), deux lignes par agent (titre et durée ; « origine · projet · modèle · contexte » et « via … »), autant que la place permet puis « +N » ; les sessions au repos ne sont que comptées dans la barre d'état et se voient par leur notification de fin. Cadre **notifications** (à droite) : glyphe et titre dans la couleur de la sorte (◆ permission ambre, ? question bleue, ✗ échec rouge, ✓ terminé gris), depuis quand, session ; « +N ». Une page sans rien à montrer dit « Aucun agent en cours. » et « Rien à signaler. ».
+- **Tout** : cadre **quotas**, une rangée par fournisseur : sa mascotte, puis une ligne par fenêtre — nom du fournisseur, légende, barre de 20 caractères `████▍░░`, pourcentage, reset ou compteur — barre et pourcentage dans la couleur du niveau calculé par le serveur (gris neutre, ambre, rouge ; gris foncé pour une mesure périmée ou absente) ; un quota illisible est une ligne avec le titre du serveur. Cadre **agents en cours** (à gauche) : les sessions qui travaillent ou attendent, puis celles au repos depuis moins de 10 min (`sessions[].recent`, règle du serveur : en gris, l'échec en rouge, état à droite), dans l'ordre du serveur (qui attend d'abord, fond ambre sombre, ◆, compte à rebours et fine barre), deux lignes par agent (titre et durée ; « origine · projet · modèle · contexte » et « via … »), autant que la place permet puis « +N » ; les autres sessions au repos ne sont que comptées dans la barre d'état et se voient par leur notification de fin. Cadre **notifications** (à droite) : glyphe et titre dans la couleur de la sorte (◆ permission ambre, ? question bleue, ✗ échec rouge, ✓ terminé gris), depuis quand, session ; « +N ». Une page sans rien à montrer dit « Aucun agent en cours. » et « Rien à signaler. ».
 
 | Page chargée (scénario de charge) | Rien à montrer, quota illisible | Quota dépassé |
 | --- | --- | --- |
@@ -67,7 +67,7 @@ Trois sortes de pages, choisies par des **onglets** en haut : **Tout** (l'accuei
 
 Scénario `displays/scenarios/crowpanel-charge.txt` : 10 agents dont deux qui attendent, un titre de 90 caractères (coupé par « … »), un emoji (carré : pas d'emoji dans les polices), 9 notifications, puis une page vide, puis Claude à 108 % ; il sert aussi à la [mesure des performances](#performances).
 
-- **Page d'un outil** : en tête la mascotte du premier fournisseur de l'outil en grand et les **barres** de ses fenêtres (légende, pourcentage, compteur, reset) ; un fournisseur sans quota mesuré est nommé (« OpenAI : pas de quota suivi ») ; dessous les **cartes** des sessions de l'outil, trois colonnes, au plus six puis « +N » : état, titre, projet · branche, origine · modèle · contexte · via, durée ; qui attend en orange, les sessions au repos estompées.
+- **Page d'un outil** (S32, style terminal) : cadre « abonnement <nom> » (« abonnements » s'il y en a plusieurs) — grande mascotte, une ligne par fenêtre (légende, barre de 40 caractères, valeur, compteur et reset), l'âge de la mesure (« Maj : 7 min »), l'avertissement du serveur en ambre (jeton expiré) ; un fournisseur sans quota mesuré est nommé (« OpenAI : pas de quota suivi ») ; puis cadre « sessions en cours · N » : trois lignes par session (état, titre et « attend 3:24 » ou l'état ; « projet · branche · origine · modèle », « via … », durée ; contexte en barre et en %, et la demande en attente en ambre « └ Autorisation demandée · go test … »), les sessions actives puis celles au repos depuis moins de 10 min (en gris, l'échec en rouge), « +N ». Plus de courbes : elles restent sur la page web du Mac.
 - **Mascottes** (`displays/common/ui/mascot.*`) : celles de l'ancien rond, au pixel près. Elles bougent quand un agent de leur fournisseur travaille, restent immobiles sinon, passent en gris quand la mesure du quota est périmée ou absente ; Claude s'arrête et fait clignoter un « ! » quand un de ses agents attend (visible ci-dessus), Copilot plisse les yeux en rouge quand une fenêtre est critique. Un fournisseur sans mascotte est une pastille grise.
 - **Plein écran** : l'**écran de démarrage** tant que la liaison n'a jamais reçu d'instantané (modèle, version du firmware, identifiant, « En attente du serveur… » : de quoi reconnaître la carte dans l'onglet Afficheurs) ; « Déconnecté » ensuite, après 30 s sans message du serveur ; le refus du serveur ; par-dessus tout, il absorbe les touchers (la page cachée dessous ne change pas).
 
@@ -85,20 +85,21 @@ Captures : `./dev.sh captures crowpanel-p4 -o docs/afficheurs/crowpanel-p4 displ
 
 ### Détail d'une session
 
-Toucher une ligne d'agent ou une notification (page Tout), ou une carte (page d'un outil), ouvre le **détail** de la session par-dessus la page : état et origine, titre, projet · branche, modèle · contexte · via, durée. Un glissement qui finit sur une ligne n'ouvre rien ; un glissement parti d'Autoriser, Refuser ou Acquitter n'envoie rien non plus (seul un appui relâché sur le bouton compte : capture `detail-glissement`, `@drag`). On le ferme par ✕ ou en touchant hors du panneau ; il se ferme seul quand la session et la notification ont disparu de l'instantané. Tant qu'il montre une demande en cours, l'écran ne revient pas sur Tout.
+Toucher une ligne d'agent ou une notification (page Tout), ou une session (page d'un outil), ouvre le **détail**, plein écran par-dessus la page, façon boîte de permission de Claude Code (S32) : en tête la demande et son origine (« Autorisation demandée · Claude · Desktop · depuis 1 min » ; le protocole ne porte pas le nom de l'outil), la commande en grand (deux lignes au plus) et sa description, la session (titre ; projet · branche · modèle · contexte · depuis), « esc » pour fermer (ou un toucher hors du cadre).
 
-- **Permission** : sa description, la commande exacte (quatre lignes au plus, puis « … »), « Rendue à l'outil sans décision dans 3:25 » et une barre qui se vide (`remaining_s` décompté par l'écran), puis **Autoriser** (vert, à gauche) et **Refuser** (rouge, à droite), séparés de plus de 400 px. Un bouton n'apparaît que si la demande le propose (`answers`). Après un appui, les deux boutons se grisent et « Envoyé… » attend le `result` du serveur : « Autorisé », « Refusé », ou le refus du serveur tel qu'il l'écrit ; sans réponse en 10 s, « Pas de réponse du serveur. ». Une décision acceptée garde les boutons grisés jusqu'à l'instantané suivant, qui retire la demande. Rien ne part pour une demande absente du dernier instantané, ni pour une autre demande arrivée à sa place dans la même session (« Demande déjà traitée. ») ; le texte de retour ne vaut que pour la demande dont il parle.
+- **Permission** : « Autoriser ?  rendue à l'outil sans décision dans 3:25 » et une barre de caractères qui se vide (`remaining_s` décompté par l'écran), puis **❯ 1. Autoriser** à gauche et **2. Refuser** à droite, à plus de 400 px l'un de l'autre, aux mêmes places qu'avant (centres (196, 500) et (828, 500) : les scénarios les touchent).
+- **Un appui qui part ferme le détail aussitôt** et ramène à la page ; la barre d'état montre « └ envoi… · titre », puis 3 s « └ ✓ Autorisée · titre » (ou « ✗ Refusée », « ✓ Acquittée »), en rouge si le serveur refuse (pause, déjà décidée) ou sans réponse en 10 s (`DetailState::status`, `displays/common/detail_state.*`). Un appui qui ne part pas (lien coupé, demande déjà traitée) laisse le détail ouvert avec sa raison en rouge entre les boutons. Un seul geste à la fois : pendant l'attente du résultat, un autre détail a ses boutons grisés et « Décision précédente en cours. ».
 - **Question** : son texte et « Réponse dans l'outil. » : le CrowPanel ne répond pas aux questions.
 - **Fin** (terminé, échec) ouverte depuis sa notification : **Acquitter** (`dismiss`). Les permissions et questions ne s'acquittent pas ici : elles partent quand la demande est traitée.
-- **Pause** : Autoriser et Refuser sont grisés mais restent actifs ; un appui montre le refus du serveur.
+- **Pause** : Autoriser et Refuser sont grisés mais restent actifs ; un appui part, le détail se ferme, la barre d'état montre le refus du serveur en rouge.
 
-| Permission | Envoyé, puis autorisé | Question |
+| Permission | Appui parti : envoi… | Puis autorisé |
 | --- | --- | --- |
-| ![Détail d'une permission](crowpanel-p4/detail-permission.png) | ![Autorisé](crowpanel-p4/detail-autorise.png) | ![Question](crowpanel-p4/detail-question.png) |
+| ![Détail d'une permission](crowpanel-p4/detail-permission.png) | ![Envoi](crowpanel-p4/detail-envoye.png) | ![Autorisé](crowpanel-p4/detail-autorise.png) |
 
-| Fin, Acquitter | En pause, refus du serveur |
-| --- | --- |
-| ![Fin](crowpanel-p4/detail-fin.png) | ![Pause](crowpanel-p4/detail-pause-refus.png) |
+| Question | Fin, Acquitter | En pause, refus du serveur |
+| --- | --- | --- |
+| ![Question](crowpanel-p4/detail-question.png) | ![Fin](crowpanel-p4/detail-fin.png) | ![Pause](crowpanel-p4/detail-pause-refus.png) |
 
 Captures : `./dev.sh captures crowpanel-p4 -o docs/afficheurs/crowpanel-p4 displays/scenarios/crowpanel-detail.txt` ; les lignes envoyées par l'écran (`> {"type":"decision",…}`) s'affichent sur la sortie.
 
@@ -125,18 +126,19 @@ Captures : `./dev.sh captures crowpanel-p4 -o docs/afficheurs/crowpanel-p4 displ
 
 Captures : `./dev.sh captures crowpanel-p4 -o docs/afficheurs/crowpanel-p4 displays/scenarios/crowpanel-alertes.txt` (les instantanés du scénario gardent le même `remaining_s` : le compte à rebours y repart à chaque instantané, pas avec le vrai serveur).
 
-### Courbes et économiseur
+### Économiseur
 
-- **Courbes des 24 h** (rubrique `quota_history`) : sous chaque barre d'une page d'outil, la courbe de la fenêtre sur les 24 dernières heures, 20 points de 72 min calculés par le serveur, dans la couleur du niveau ; une case sans mesure laisse un trou, un point isolé reste visible. Rien sans mesure.
+Plus de courbes des 24 h sur le CrowPanel depuis S32 : son hello n'annonce plus `quota_history`, les courbes restent sur la page web du Mac (onglet Quotas).
+
 - **Économiseur** : après 5 min sans agent qui travaille ou attend et sans toucher (`displays/common/saver.*`), l'écran s'assombrit : l'heure en grand, les quotas en discret, les mascottes de Claude et de Copilot qui traversent l'écran lentement. Un toucher le réveille sans rien ouvrir dessous ; un agent qui se remet au travail ou une nouvelle demande aussi. Sur la carte, le rétroéclairage baissera en plus (S23).
 
-| Courbes | Économiseur |
+| Économiseur | Réveil |
 | --- | --- |
-| ![Courbes des 24 h](crowpanel-p4/courbes.png) | ![Économiseur](crowpanel-p4/economiseur.png) |
+| ![Économiseur](crowpanel-p4/economiseur.png) | ![Réveil](crowpanel-p4/reveil.png) |
 
-Captures : `./dev.sh captures crowpanel-p4 -o docs/afficheurs/crowpanel-p4 displays/scenarios/crowpanel-repos.txt` (les courbes y sont remplies à la main ; l'exemple du protocole n'a que trois mesures par fenêtre).
+Captures : `./dev.sh captures crowpanel-p4 -o docs/afficheurs/crowpanel-p4 displays/scenarios/crowpanel-repos.txt`.
 
-**Fiche de l'écran.** Les rubriques `tools` et `quota_history` sont cochées d'office à la création d'une fiche ; une fiche créée avant (simulateur lancé avant cette version : jusqu'à S22 le simulateur fenêtre n'annonçait pas `tools`) ne les reçoit pas tant qu'on ne coche pas « Outils (onglets) » et « Courbes 24 h » dans l'onglet Afficheurs de la page de suivi : l'écran n'a alors que l'onglet Tout et pas de courbes.
+**Fiche de l'écran.** Les rubriques `tools` et `quota_history` (cette dernière n'est plus annoncée par le CrowPanel depuis S32) sont cochées d'office à la création d'une fiche ; une fiche créée avant (simulateur lancé avant cette version : jusqu'à S22 le simulateur fenêtre n'annonçait pas `tools`) ne les reçoit pas tant qu'on ne coche pas « Outils (onglets) » et « Courbes 24 h » dans l'onglet Afficheurs de la page de suivi : l'écran n'a alors que l'onglet Tout et pas de courbes.
 
 ## Sur la carte
 
