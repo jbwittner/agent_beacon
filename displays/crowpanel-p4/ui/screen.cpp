@@ -126,12 +126,13 @@ Screen::Screen() {
 
   // Message du serveur : bandeau en bas du contenu.
   message_ = box(scr);
-  lv_obj_set_pos(message_, kTabLeft, kHeight - 16 - 56);
-  lv_obj_set_size(message_, kWidth - 2 * kTabLeft, 56);
+  // Juste au-dessus de la barre d'état, qu'il ne doit pas cacher.
+  lv_obj_set_pos(message_, tui::kPad, kStatusTop - 4 - 56);
+  lv_obj_set_size(message_, kWidth - 2 * tui::kPad, 56);
   lv_obj_set_style_radius(message_, 10, 0);
   lv_obj_set_style_bg_color(message_, palette::kBlue, 0);
   lv_obj_set_style_bg_opa(message_, LV_OPA_90, 0);
-  message_text_ = label(message_, &beacon_font_20, palette::kBackground, "", kWidth - 2 * kTabLeft - 32);
+  message_text_ = label(message_, &beacon_font_20, palette::kBackground, "", kWidth - 2 * tui::kPad - 32);
   lv_obj_center(message_text_);
   lv_obj_add_flag(message_, LV_OBJ_FLAG_HIDDEN);
 
