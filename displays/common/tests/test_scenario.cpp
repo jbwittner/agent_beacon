@@ -43,6 +43,15 @@ TEST(scenario_etapes) {
   CHECK_EQ(steps[4].line, 7);
 }
 
+TEST(scenario_silence) {
+  std::vector<Step> steps;
+  std::string error;
+  CHECK(parse_scenario("{\"type\":\"snapshot\",\"seq\":1}\n@silence\n", steps, error));
+  CHECK_EQ(steps.size(), size_t(2));
+  CHECK(steps[1].kind == Step::Kind::Silence);
+  CHECK_EQ(steps[1].line, 2);
+}
+
 TEST(scenario_refus) {
   CHECK_EQ(error_of("{\"type\":\"snapshot\""), std::string("ligne 1 : JSON invalide"));
   CHECK_EQ(error_of("\n{\"seq\":1}"), std::string("ligne 2 : message sans type"));
@@ -50,7 +59,7 @@ TEST(scenario_refus) {
   CHECK_EQ(error_of("@wait -5"), std::string("ligne 1 : @wait attend des millisecondes : \"-5\""));
   CHECK_EQ(error_of("@wait"), std::string("ligne 1 : @wait attend des millisecondes : \"\""));
   CHECK_EQ(error_of("@shot"), std::string("ligne 1 : @shot attend un nom"));
-  CHECK_EQ(error_of("@toucher 10 10"), std::string("ligne 1 : commande inconnue @toucher (@wait, @shot, @touch, @drag, @quit)"));
+  CHECK_EQ(error_of("@toucher 10 10"), std::string("ligne 1 : commande inconnue @toucher (@wait, @shot, @touch, @drag, @silence, @quit)"));
   CHECK_EQ(error_of("bonjour"), std::string("ligne 1 : ni message JSON, ni commande @, ni commentaire //"));
 }
 

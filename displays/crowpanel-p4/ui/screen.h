@@ -61,6 +61,10 @@ class Screen {
   std::function<void(const std::string& kind)> on_sound;
   std::function<void(const Result& r)> on_result;
 
+  // saver_on : l'économiseur est montré (le firmware baisse alors le
+  // rétroéclairage).
+  bool saver_on() const { return saver_shown_; }
+
  private:
   static void on_tab(lv_event_t* e);
   static void on_gesture(lv_event_t* e);
@@ -71,6 +75,7 @@ class Screen {
   void watch_requests(const Link& link, uint64_t now_ms);
   void draw_banners(const Snapshot& s);
   void draw_clock(const Link& link, uint64_t now_ms);
+  void boot_screen(const Hello& h);
   void full_screen(const char* title, const std::string& text);
 
   Pager pager_{kHomeAfterMs};
@@ -80,6 +85,8 @@ class Screen {
   std::string digest_;  // contenu dessiné : on ne redessine que s'il change
   std::string page_;    // page dessinée
   bool dirty_ = false;  // page changée par un geste
+  bool ever_linked_ = false;  // relié au moins une fois : sinon l'écran de démarrage
+  bool saver_shown_ = false;
 
   lv_obj_t* tabs_ = nullptr;
   lv_obj_t* content_ = nullptr;

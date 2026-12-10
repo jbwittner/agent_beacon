@@ -92,8 +92,10 @@ bool parse_scenario(std::string_view text, std::vector<Step>& out, std::string& 
         step.kind = Step::Kind::Drag;
       } else if (cmd == "@quit") {
         step.kind = Step::Kind::Quit;
+      } else if (cmd == "@silence") {
+        step.kind = Step::Kind::Silence;
       } else {
-        return fail(error, n, "commande inconnue " + std::string(cmd) + " (@wait, @shot, @touch, @drag, @quit)");
+        return fail(error, n, "commande inconnue " + std::string(cmd) + " (@wait, @shot, @touch, @drag, @silence, @quit)");
       }
     } else {
       return fail(error, n, "ni message JSON, ni commande @, ni commentaire //");

@@ -9,7 +9,7 @@ L'écran de bureau d'Agent Beacon : plusieurs sessions à la fois, les demandes 
 | Chemin | Rôle |
 | --- | --- |
 | `lv_conf.h` | réglages de LVGL 9.5, communs à la carte et au simulateur (RGB565 comme la dalle) ; ceux du poste (mémoire, SDL, PNG) sous `BEACON_SIM` |
-| `ui/` | la mise en page : `screen.*` (onglets, pages, glissement, retour à l'accueil, plein écran), `page_all.*` (page Tout), `page_tool.*` (page d'un outil), `detail.*` (panneau de détail d'une session, Autoriser / Refuser / Acquitter ; sa logique est dans `displays/common/detail_state.*`), `saver_view.*` (économiseur ; quand l'allumer : `displays/common/saver.*`), `widgets.*` (conteneurs, étiquettes sur une ligne, recherches dans l'instantané) ; LVGL et la liaison de `displays/common` seulement, ni pilote, ni SDL, ni port — le même code sur la carte et dans le simulateur |
+| `ui/` | la mise en page : `screen.*` (onglets, pages, glissement, retour à l'accueil, plein écran : démarrage, Déconnecté, refus), `hello.h` (le `hello` de la carte et du simulateur : rubriques, 32 768 octets, réponses, sons), `page_all.*` (page Tout), `page_tool.*` (page d'un outil), `detail.*` (panneau de détail d'une session, Autoriser / Refuser / Acquitter ; sa logique est dans `displays/common/detail_state.*`), `saver_view.*` (économiseur ; quand l'allumer : `displays/common/saver.*`), `widgets.*` (conteneurs, étiquettes sur une ligne, recherches dans l'instantané) ; LVGL et la liaison de `displays/common` seulement, ni pilote, ni SDL, ni port — le même code sur la carte et dans le simulateur |
 | `ui/fonts/` | polices Montserrat Medium avec les accents (ASCII, Latin-1, Œ œ Ÿ, ‘ ’ “ ” – — … • € →) et les symboles `LV_SYMBOL_*` de LVGL, générées : une taille par ligne de `tailles` |
 | `sim/main.cpp` | le simulateur : fenêtre SDL2 ou captures sans fenêtre |
 
@@ -59,13 +59,19 @@ Trois sortes de pages, choisies par des **onglets** en haut : **Tout** (l'accuei
 - **Tout** : en haut les quotas de chaque fournisseur, sa mascotte puis chaque fenêtre « légende pourcentage », le pourcentage dans la couleur de son niveau (vert, orange à partir de 80 %, rouge à partir de 95 %, calculés par le serveur) ; à gauche **tous les agents** dans l'ordre du serveur (qui attend d'abord, cadre orange), pastille de la couleur du fournisseur (Claude orange, Copilot magenta, un autre gris), titre, « origine · projet · modèle · via … », état ou durée à droite, au plus six puis « +N » ; à droite les **notifications**, bord coloré selon la sorte (permission orange, question bleue, terminé vert, échec rouge), au plus quatre puis « +N ».
 - **Page d'un outil** : en tête la mascotte du premier fournisseur de l'outil en grand et les **barres** de ses fenêtres (légende, pourcentage, compteur, reset) ; un fournisseur sans quota mesuré est nommé (« OpenAI : pas de quota suivi ») ; dessous les **cartes** des sessions de l'outil, trois colonnes, au plus six puis « +N » : état, titre, projet · branche, origine · modèle · contexte · via, durée ; qui attend en orange, les sessions au repos estompées.
 - **Mascottes** (`displays/common/ui/mascot.*`) : celles de l'ancien rond, au pixel près. Elles bougent quand un agent de leur fournisseur travaille, restent immobiles sinon, passent en gris quand la mesure du quota est périmée ou absente ; Claude s'arrête et fait clignoter un « ! » quand un de ses agents attend (visible ci-dessus), Copilot plisse les yeux en rouge quand une fenêtre est critique. Un fournisseur sans mascotte est une pastille grise.
-- **Plein écran** : « Déconnecté » (30 s sans message du serveur) et le refus du serveur, par-dessus tout ; il absorbe les touchers (la page cachée dessous ne change pas).
+- **Plein écran** : l'**écran de démarrage** tant que la liaison n'a jamais reçu d'instantané (modèle, version du firmware, identifiant, « En attente du serveur… » : de quoi reconnaître la carte dans l'onglet Afficheurs) ; « Déconnecté » ensuite, après 30 s sans message du serveur ; le refus du serveur ; par-dessus tout, il absorbe les touchers (la page cachée dessous ne change pas).
 
-| Pages pleines | Outil avec un autre fournisseur | Déconnecté |
-| --- | --- | --- |
-| ![Claude Code, 8 sessions](crowpanel-p4/claude-code-plein.png) | ![opencode par OpenAI](crowpanel-p4/opencode-openai.png) | ![Déconnecté](crowpanel-p4/deconnecte.png) |
+| Pages pleines | Outil avec un autre fournisseur |
+| --- | --- |
+| ![Claude Code, 8 sessions](crowpanel-p4/claude-code-plein.png) | ![opencode par OpenAI](crowpanel-p4/opencode-openai.png) |
 
 Ces captures sont produites par `./dev.sh captures crowpanel-p4 -o docs/afficheurs/crowpanel-p4 displays/scenarios/crowpanel.txt` (exemple du protocole, pages pleines, six notifications, refus du serveur touché, retour à Tout après une minute). Les textes trop longs sont coupés par « … » sur une ligne ; les emoji des titres (« 🍔 ») s'affichent en carré, faute de glyphe.
+
+| Démarrage | Déconnecté |
+| --- | --- |
+| ![Démarrage](crowpanel-p4/demarrage.png) | ![Déconnecté](crowpanel-p4/deconnecte.png) |
+
+Captures : `./dev.sh captures crowpanel-p4 -o docs/afficheurs/crowpanel-p4 displays/scenarios/crowpanel-demarrage.txt` (démarrage, relié, puis le serveur se tait par `@silence` : « Déconnecté » 30 s plus tard). En mode captures, le simulateur annonce le firmware « 2.0.0 » pour que l'image ne change pas à chaque commit.
 
 ### Détail d'une session
 

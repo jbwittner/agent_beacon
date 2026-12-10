@@ -328,7 +328,7 @@ func TestParseTouch(t *testing.T) {
 		t.Errorf("erreur : %v", err)
 	}
 	_, err = Parse(strings.NewReader("@toucher 1 2\n"))
-	if err == nil || err.Error() != "ligne 1 : commande inconnue @toucher (@wait, @shot, @touch, @drag, @quit)" {
+	if err == nil || err.Error() != "ligne 1 : commande inconnue @toucher (@wait, @shot, @touch, @drag, @silence, @quit)" {
 		t.Errorf("erreur : %v", err)
 	}
 }
@@ -345,5 +345,31 @@ func TestParseDrag(t *testing.T) {
 		if _, err := Parse(strings.NewReader(bad)); err == nil || !strings.Contains(err.Error(), "@drag attend quatre coordonnées") {
 			t.Errorf("%q : %v", bad, err)
 		}
+	}
+}
+
+// @silence : le serveur se tait (ni battement, ni instantané au hello
+// suivant) jusqu'au prochain message du scénario : l'écran finit Déconnecté.
+func TestPlayerSilence(t *testing.T) {
+	steps := mustParse(t, `{"type":"snapshot","seq":1}
+@silence
+@wait 300
+@quit`)
+	if steps[1].Kind != Silence || steps[1].Line != 2 {
+		t.Fatalf("@silence : %+v", steps[1])
+	}
+	d, _, done, _, _ := rig(t, steps, 50*time.Millisecond)
+	d.send(helloLine)
+	if m := d.next(); m["type"] != "snapshot" {
+		t.Fatalf("%v", m)
+	}
+	d.send(helloLine)
+	if err := <-done; err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case l := <-d.lines:
+		t.Fatalf("envoyé après @silence : %s", l)
+	case <-time.After(50 * time.Millisecond):
 	}
 }

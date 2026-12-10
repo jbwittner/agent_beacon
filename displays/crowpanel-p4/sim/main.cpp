@@ -45,6 +45,7 @@
 #include "host/pty_port.h"
 #include "host/scenario.h"
 #include "link.h"
+#include "ui/hello.h"
 #include "ui/screen.h"
 #include "version.h"
 
@@ -78,8 +79,7 @@ std::vector<std::string> split(const std::string& s, char sep) {
 }
 
 struct Options {
-  beacon::Hello hello{"sim-crowpanel-p4", "crowpanel-p4", BEACON_VERSION, true, true,
-                      {"quotas", "quota_history", "agents", "tools", "notifications", "requests", "sessions"}, 32768};
+  beacon::Hello hello = beacon::crowpanel::hello("sim-crowpanel-p4", BEACON_VERSION);
   std::string dir = beacon::host::default_sim_dir();
   bool verbose = false;
   std::string captures;  // dossier des captures : mode sans fenêtre
@@ -295,7 +295,10 @@ int run_captures(const Options& opt) {
   lv_indev_set_type(finger, LV_INDEV_TYPE_POINTER);
   lv_indev_set_read_cb(finger, finger_cb);
 
-  Link link(opt.hello, [](std::string_view line) {
+  // Version fixe : les captures de la doc ne changent pas à chaque commit.
+  beacon::Hello hello = opt.hello;
+  hello.firmware = "2.0.0";
+  Link link(hello, [](std::string_view line) {
     std::printf("> %.*s", int(line.size()), line.data());
     return true;
   });
@@ -306,7 +309,7 @@ int run_captures(const Options& opt) {
   uint64_t now = 0;
   std::string last_snapshot;  // pour le battement
   uint64_t last_sent = 0;
-  bool silent = false;  // après un error, plus rien jusqu'au snapshot suivant
+  bool silent = false;  // après un error ou @silence, plus rien jusqu'au snapshot suivant
 
   auto settle = [&] {
     link.tick(now);
@@ -376,6 +379,9 @@ int run_captures(const Options& opt) {
         }
         g_finger.down = false;
         advance(kStepMs);
+        break;
+      case beacon::host::Step::Kind::Silence:
+        silent = true;  // plus de battement : Déconnecté après 30 s
         break;
       case beacon::host::Step::Kind::Quit:
         return 0;

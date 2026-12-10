@@ -160,6 +160,7 @@ void Screen::show(Link& link, uint64_t now_ms) {
   }
   detail_.tick(now_ms);
   bool linked = link.state() == Link::State::Linked;
+  if (linked) ever_linked_ = true;
   // Un appui récent (moins de 250 ms) remet à zéro le retour à l'accueil ;
   // un détail ouvert sur une demande en cours le suspend.
   if (lv_display_get_inactive_time(nullptr) < 250) {
@@ -178,7 +179,8 @@ void Screen::show(Link& link, uint64_t now_ms) {
   }
   draw_clock(link, now_ms);
   saver_.update(linked && any_active(link.snapshot()), now_ms);
-  if (linked && saver_.on()) {
+  saver_shown_ = linked && saver_.on();
+  if (saver_shown_) {
     saver_view_->show(link.snapshot(), link.count_up(link.snapshot().clock_s, now_ms));
   } else {
     saver_view_->hide();
@@ -198,6 +200,10 @@ void Screen::show(Link& link, uint64_t now_ms) {
 void Screen::draw(const Link& link) {
   switch (link.state()) {
     case Link::State::Disconnected:
+      if (!ever_linked_) {
+        boot_screen(link.hello());
+        return;
+      }
       full_screen("Déconnecté", "En attente du serveur Agent Beacon sur le port USB.");
       return;
     case Link::State::Refused:
@@ -220,6 +226,13 @@ void Screen::draw(const Link& link) {
   draw_tabs(s);
   draw_page(s);
   draw_banners(s);
+}
+
+// boot_screen : écran de démarrage, jusqu'au premier instantané : de quoi
+// reconnaître la carte et sa version dans l'onglet Afficheurs du serveur.
+void Screen::boot_screen(const Hello& h) {
+  full_screen("Agent Beacon", h.model + " · firmware " + h.firmware + "\n" + h.id +
+                                  "\n\nEn attente du serveur…\nLe serveur agent-beacon ouvre ce port tout seul.");
 }
 
 // full_screen : plein écran par-dessus tout ; les textes ne sont réécrits que

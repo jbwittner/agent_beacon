@@ -112,7 +112,7 @@ Options : `-id` (défaut `sim-console`, clé de la fiche), `-modele` (`console`)
 
 ## Scénarios
 
-Un scénario joue le serveur devant un écran (simulateur ou carte), pour voir chaque état sans attendre que de vraies sessions le produisent, et préparer les captures de la doc. Les fichiers sont dans [`displays/scenarios/`](../../displays/scenarios/) : `visite.txt` (tous les états : rien de mesuré, vue du rond, tout, pause, message, son), `refus.txt` (poignée de main refusée), `crowpanel.txt` (onglets et pages du CrowPanel, avec `@touch`), `crowpanel-detail.txt` (détail, gestes, glissement sur un bouton par `@drag`), `crowpanel-alertes.txt` (comptes à rebours, alerte, pause, message, heure), `crowpanel-repos.txt` (courbes, économiseur).
+Un scénario joue le serveur devant un écran (simulateur ou carte), pour voir chaque état sans attendre que de vraies sessions le produisent, et préparer les captures de la doc. Les fichiers sont dans [`displays/scenarios/`](../../displays/scenarios/) : `visite.txt` (tous les états : rien de mesuré, vue du rond, tout, pause, message, son), `refus.txt` (poignée de main refusée), `crowpanel.txt` (onglets et pages du CrowPanel, avec `@touch`), `crowpanel-detail.txt` (détail, gestes, glissement sur un bouton par `@drag`), `crowpanel-alertes.txt` (comptes à rebours, alerte, pause, message, heure), `crowpanel-repos.txt` (courbes, économiseur), `crowpanel-demarrage.txt` (écran de démarrage, puis « Déconnecté » par `@silence`).
 
 ```bash
 ./dev.sh sim                                         # dans un terminal
@@ -131,6 +131,7 @@ Une commande par ligne :
 | `@shot <nom>` | moment d'une capture ; ici une pause (`-pause`, 3 s par défaut) pour regarder l'écran ; les simulateurs graphiques rejouent eux-mêmes le scénario pour écrire le PNG (`./dev.sh captures crowpanel-p4`, [crowpanel-p4.md](crowpanel-p4.md#simulateur)) |
 | `@touch <x> <y>` | appui bref à cette position (pixels de l'écran) ; ici une pause (`-pause`) : le toucher se fait à la main ; les simulateurs graphiques le rejouent eux-mêmes en mode captures |
 | `@drag <x> <y> <x2> <y2>` | glissement du doigt de (x, y) à (x2, y2), en six pas de 100 ms ; ici aussi une pause, le geste se fait à la main ; rejoué par les simulateurs graphiques en mode captures |
+| `@silence` | le serveur se tait : ni battement, ni instantané au `hello` suivant, jusqu'au prochain message du scénario ; l'écran se dit « Déconnecté » au bout de 30 s (capture de cet état) |
 | `@quit` | fin ; sans lui, le joueur continue le battement jusqu'à Ctrl-C |
 
 Comme le serveur, le joueur n'écrit rien avant un `hello` valide (45 s au plus), renvoie le dernier instantané toutes les 10 s (battement), repart à `seq` 1 si l'écran se présente de nouveau, et se tait après un `error`. Il affiche ce que l'écran envoie (décisions, acquittements, journal de démarrage d'une carte) sans rien décider. Il prend le port en exclusivité : si le serveur le tient, « Libérer » l'écran dans l'onglet Afficheurs, ou arrêter le serveur. Un test vérifie que chaque scénario du dépôt se lit et que chaque instantané ne porte que des champs du protocole.

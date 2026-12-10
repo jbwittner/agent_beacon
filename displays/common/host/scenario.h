@@ -9,6 +9,8 @@
 //   @shot <nom>   capture
 //   @touch <x> <y> appui bref à cette position
 //   @drag <x> <y> <x2> <y2>  glissement du doigt de (x, y) à (x2, y2)
+//   @silence      le serveur se tait (ni battement ni instantané) jusqu'au
+//                 prochain message : l'écran finit Déconnecté
 //   @quit         fin
 //
 // Jamais compilé pour une carte.
@@ -22,7 +24,7 @@
 namespace beacon::host {
 
 struct Step {
-  enum class Kind { Send, Wait, Shot, Touch, Drag, Quit };
+  enum class Kind { Send, Wait, Shot, Touch, Drag, Silence, Quit };
   Kind kind = Kind::Send;
   int line = 0;         // numéro de ligne dans le fichier
   std::string message;  // Send : la ligne JSON telle quelle, sans saut de ligne

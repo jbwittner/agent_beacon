@@ -26,6 +26,9 @@
 //	@drag <x> <y> <x2> <y2> glissement du doigt de (x, y) à (x2, y2) ; ici aussi
 //	              une pause : le geste se fait à la main
 //	              (les simulateurs graphiques le rejouent : -captures)
+//	@silence      le serveur se tait : ni battement, ni instantané au hello
+//	              suivant, jusqu'au prochain message du scénario (l'écran se
+//	              dit Déconnecté après 30 s)
 //	@quit         fin du scénario (sinon le joueur continue le battement
 //	              jusqu'à Ctrl-C)
 package scenario
@@ -55,6 +58,7 @@ const (
 	Touch             // toucher l'écran en X, Y
 	Drag              // glisser le doigt de X, Y à X2, Y2
 	Quit              // fin
+	Silence           // le serveur se tait jusqu'au prochain message
 )
 
 // Step : une commande du scénario.
@@ -126,8 +130,10 @@ func Parse(r io.Reader) ([]Step, error) {
 				steps = append(steps, Step{Line: n, Kind: Drag, X: c[0], Y: c[1], X2: c[2], Y2: c[3]})
 			case "@quit":
 				steps = append(steps, Step{Line: n, Kind: Quit})
+			case "@silence":
+				steps = append(steps, Step{Line: n, Kind: Silence})
 			default:
-				return nil, fmt.Errorf("ligne %d : commande inconnue %s (@wait, @shot, @touch, @drag, @quit)", n, cmd)
+				return nil, fmt.Errorf("ligne %d : commande inconnue %s (@wait, @shot, @touch, @drag, @silence, @quit)", n, cmd)
 			}
 		default:
 			return nil, fmt.Errorf("ligne %d : ni message JSON, ni commande @, ni commentaire //", n)
@@ -215,6 +221,11 @@ func (p *Player) Run(ctx context.Context, steps []Step) error {
 			if done, err := p.idle(ctx, p.Pause); done || err != nil {
 				return err
 			}
+		case Silence:
+			// Comme après un error : plus de battement ni d'instantané au
+			// prochain hello, jusqu'au prochain message du scénario.
+			p.last = nil
+			p.printf("# silence du serveur (ligne %d) : l'écran se dira Déconnecté après 30 s\n", s.Line)
 		case Quit:
 			p.printf("# fin du scénario (@quit, ligne %d)\n", s.Line)
 			return nil
