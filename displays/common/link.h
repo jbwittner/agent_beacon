@@ -86,7 +86,8 @@ class Link {
   Gesture decide(std::string_view request_id, std::string_view answer);
   Gesture dismiss(std::string_view notification_id);
   // focus : ouvre le détail d'une session (id de l'instantané), ou le ferme
-  // (vide). Sans liaison : NotLinked (fermer oublie quand même le focus).
+  // (vide). Sans liaison : NotLinked, et rien n'est gardé (le détail
+  // redemandera la session ouverte au retour, jamais une ancienne).
   // Gardé et renvoyé au premier instantané qui suit chaque reprise des hello
   // (le serveur oublie le focus à chaque hello).
   Gesture focus(std::string_view session_id);

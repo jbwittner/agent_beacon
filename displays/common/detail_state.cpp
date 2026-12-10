@@ -202,3 +202,18 @@ std::string gesture_text(Link::Gesture g) {
 }
 
 }  // namespace beacon
+
+namespace beacon {
+
+std::string DetailState::focus_target(const Snapshot& s) {
+  View v;
+  if (!resolve(s, v) || v.request || !v.session) return "";
+  return session_id_;
+}
+
+void FocusSync::sync(Link& link, const std::string& target) {
+  if (target == sent_) return;
+  if (link.focus(target) == Link::Gesture::Sent) sent_ = target;
+}
+
+}  // namespace beacon

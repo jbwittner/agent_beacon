@@ -247,3 +247,38 @@ TEST(detail_rouvert_boutons_remis) {
   DetailState::View v = b.view();
   CHECK(v.request && !b.d.decided(*v.request));
 }
+
+TEST(detail_cible_focus) {
+  Bench b;
+  CHECK_EQ(b.d.focus_target(b.link.snapshot()), std::string());  // fermé
+  b.d.open_session("claude-code/sess-4");  // travaille, sans demande
+  CHECK_EQ(b.d.focus_target(b.link.snapshot()), std::string("claude-code/sess-4"));
+  b.d.open_session("claude-code/sess-1");  // attend une permission : la boîte, pas de transcript
+  CHECK_EQ(b.d.focus_target(b.link.snapshot()), std::string());
+  b.d.open_notice("claude-code/sess-3#1796810400");  // fin ouverte par sa notification
+  CHECK_EQ(b.d.focus_target(b.link.snapshot()), std::string("claude-code/sess-3"));
+  b.d.close();
+  CHECK_EQ(b.d.focus_target(b.link.snapshot()), std::string());
+}
+
+TEST(detail_focus_sync) {
+  Bench b;
+  FocusSync sync;
+  sync.sync(b.link, "");  // rien d'ouvert : rien à dire
+  CHECK_EQ(b.sent.size(), size_t(0));
+  sync.sync(b.link, "claude-code/sess-4");
+  CHECK_EQ(b.sent.size(), size_t(1));
+  CHECK_EQ(b.sent.back(), encode_focus("claude-code/sess-4") + "\n");
+  sync.sync(b.link, "claude-code/sess-4");  // inchangé : rien de plus
+  CHECK_EQ(b.sent.size(), size_t(1));
+  sync.sync(b.link, "");
+  CHECK_EQ(b.sent.back(), encode_focus("") + "\n");
+  // Liaison perdue : rien ne part, réessayé au retour.
+  b.now += 31000;
+  b.link.tick(b.now);
+  sync.sync(b.link, "claude-code/sess-3");
+  for (const auto& s : b.sent) CHECK(s.find("sess-3") == std::string::npos);
+  b.receive(example("snapshot-crowpanel-p4.json"));
+  sync.sync(b.link, "claude-code/sess-3");
+  CHECK_EQ(b.sent.back(), encode_focus("claude-code/sess-3") + "\n");
+}

@@ -44,6 +44,10 @@ class DetailState {
   // resolve : remplit v pour l'instantané s ; faux (et le détail se ferme)
   // quand ni la session ni la notification n'y sont plus.
   bool resolve(const Snapshot& s, View& v);
+  // focus_target : la session dont le détail demande le transcript (message
+  // focus) : ouverte, sans demande montrée ; vide sinon (fermé, boîte de
+  // permission ou question).
+  std::string focus_target(const Snapshot& s);
   // holds_request : ouvert sur une demande en cours (le retour à l'accueil
   // attend).
   bool holds_request(const Snapshot& s);
@@ -96,6 +100,17 @@ class DetailState {
   std::string status_;            // barre d'état
   Tone tone_ = Tone::Neutral;
   uint64_t status_until_ = 0;      // sans effet pendant l'attente (busy_)
+};
+
+// FocusSync : envoie le focus quand la cible change (Link::focus), et seulement
+// alors ; un envoi qui n'est pas parti (hors liaison, écriture refusée) est
+// refait au tour suivant.
+class FocusSync {
+ public:
+  void sync(Link& link, const std::string& target);
+
+ private:
+  std::string sent_;  // dernière cible envoyée avec succès ; vide : aucune
 };
 
 // gesture_text : pourquoi un geste n'est pas parti, en français ; vide pour

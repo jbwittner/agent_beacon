@@ -141,8 +141,10 @@ Link::Gesture Link::dismiss(std::string_view notification_id) {
 }
 
 Link::Gesture Link::focus(std::string_view session_id) {
-  if (session_id.empty()) focus_.clear();
-  if (state_ != State::Linked) return Gesture::NotLinked;
+  if (state_ != State::Linked) {
+    focus_.clear();  // rien de gardé : le détail redemandera la session ouverte
+    return Gesture::NotLinked;
+  }
   focus_ = std::string(session_id);
   return send(encode_focus(session_id)) ? Gesture::Sent : Gesture::NotSent;
 }

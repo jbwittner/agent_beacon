@@ -288,3 +288,17 @@ TEST(liaison_focus_renvoye_apres_hello) {
   b.receive(kSnapshot);
   CHECK_EQ(b.count("focus"), before);
 }
+
+// focus(B) hors liaison oublie A : au retour, la liaison ne renvoie rien
+// d'elle-même (le détail redemandera la bonne session).
+TEST(liaison_focus_oublie_hors_liaison) {
+  Bench b;
+  b.link.tick(b.now);
+  b.receive(kSnapshot);
+  CHECK(b.link.focus("A") == Link::Gesture::Sent);
+  b.advance(31000);  // perdue
+  CHECK(b.link.focus("B") == Link::Gesture::NotLinked);
+  size_t before = b.count("focus");
+  b.receive(kSnapshot);
+  CHECK_EQ(b.count("focus"), before);
+}
