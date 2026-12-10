@@ -6,6 +6,8 @@
 
 #include "clock.h"
 #include "fonts/fonts.h"
+#include "tui.h"
+#include "tui_text.h"
 #include "ui/palette.h"
 #include "ui/widgets.h"
 
@@ -14,7 +16,7 @@ namespace beacon::crowpanel {
 namespace {
 
 const char* const kHome = "tout";
-const lv_color_t kTabIdle = lv_color_hex(0x161C27);
+const lv_color_t kTabOn = lv_color_hex(0x1C1410);  // fond de l'onglet choisi
 
 // digest : ce que la page montre, sans ce qui change à chaque instantané
 // sans rien montrer de neuf (seq) : on ne reconstruit la page que s'il change.
@@ -71,7 +73,7 @@ std::string digest(const Snapshot& s) {
 
 Screen::Screen() {
   lv_obj_t* scr = lv_screen_active();
-  lv_obj_set_style_bg_color(scr, palette::kBackground, 0);
+  lv_obj_set_style_bg_color(scr, tui::kBg, 0);
   lv_obj_set_style_bg_opa(scr, LV_OPA_COVER, 0);
   lv_obj_remove_flag(scr, LV_OBJ_FLAG_SCROLLABLE);
   lv_obj_add_event_cb(scr, on_gesture, LV_EVENT_GESTURE, this);
@@ -79,24 +81,31 @@ Screen::Screen() {
   tabs_ = box(scr);
   lv_obj_set_size(tabs_, kWidth, kTabTop + kTabHeight);
 
+  // Zone des pages : nue pour la page Tout (ses cadres), panneau arrondi pour
+  // les pages d'outil (ancienne allure jusqu'à leur refonte), voir draw_page.
   content_ = box(scr);
-  lv_obj_set_pos(content_, kTabLeft, kTabTop + kTabHeight);
-  lv_obj_set_size(content_, kWidth - 2 * kTabLeft, kHeight - kTabTop - kTabHeight - 16);
-  lv_obj_set_style_bg_opa(content_, LV_OPA_COVER, 0);
+  lv_obj_set_pos(content_, tui::kPad, kContentTop);
+  lv_obj_set_size(content_, kWidth - 2 * tui::kPad, kContentHeight);
   lv_obj_set_style_bg_color(content_, palette::kPanel, 0);
   lv_obj_set_style_radius(content_, 10, 0);
-  lv_obj_set_style_pad_all(content_, 16, 0);
   lv_obj_add_flag(content_, LV_OBJ_FLAG_GESTURE_BUBBLE);
 
-  // Heure, à droite des onglets.
-  clock_ = label(scr, &beacon_font_24, palette::kMuted, "");
-  lv_obj_align(clock_, LV_ALIGN_TOP_RIGHT, -kTabLeft - 8, kTabTop + 12);
+  // « ● relié · HH:MM:SS », à droite des onglets ; seule l'heure change.
+  lv_obj_t* linked = tui::line(scr, {{"● ", tui::kNeutral}, {"relié · ", tui::kDim}}, LV_SIZE_CONTENT);
+  clock_ = label(linked, &beacon_mono_14, tui::kText, "");
+  lv_obj_align(linked, LV_ALIGN_TOP_RIGHT, -tui::kPad - 8, kTabTop + (kTabHeight - tui::kLine) / 2);
+
+  // Barre d'état, en bas : compteurs à gauche, aide à droite.
+  status_ = box(scr);
+  lv_obj_set_pos(status_, tui::kPad, kStatusTop);
+  lv_obj_set_size(status_, kWidth - 2 * tui::kPad, tui::kLine);
+  lv_obj_add_flag(status_, LV_OBJ_FLAG_HIDDEN);
 
   // Pause : voile sur le contenu et bandeau en travers, non cliquables (les
   // touchers passent : on ouvre encore le détail, le serveur dira non).
   veil_ = box(scr);
-  lv_obj_set_pos(veil_, kTabLeft, kTabTop + kTabHeight);
-  lv_obj_set_size(veil_, kWidth - 2 * kTabLeft, kHeight - kTabTop - kTabHeight - 16);
+  lv_obj_set_pos(veil_, tui::kPad, kContentTop);
+  lv_obj_set_size(veil_, kWidth - 2 * tui::kPad, kContentHeight);
   lv_obj_set_style_radius(veil_, 10, 0);
   lv_obj_set_style_bg_color(veil_, lv_color_black(), 0);
   lv_obj_set_style_bg_opa(veil_, LV_OPA_50, 0);
@@ -246,6 +255,7 @@ void Screen::draw(const Link& link) {
   dirty_ = false;
   draw_tabs(s);
   draw_page(s);
+  draw_status(s);
   draw_banners(s);
 }
 
@@ -276,26 +286,45 @@ void Screen::draw_tabs(const Snapshot& s) {
     lv_obj_set_user_data(tab, reinterpret_cast<void*>(i));
     lv_obj_set_pos(tab, kTabLeft + int(i) * (kTabWidth + kTabGap), kTabTop);
     lv_obj_set_size(tab, kTabWidth, kTabHeight);
-    lv_obj_set_style_radius(tab, 10, 0);
-    lv_obj_set_style_bg_opa(tab, LV_OPA_COVER, 0);
+    lv_obj_set_style_radius(tab, 8, 0);
+    lv_obj_set_style_border_width(tab, 1, 0);
     bool on = i == pager_.index();
-    lv_obj_set_style_bg_color(tab, on ? palette::kPanel : kTabIdle, 0);
+    lv_obj_set_style_border_color(tab, on ? palette::kClaude : tui::kFrame, 0);
+    if (on) {
+      lv_obj_set_style_bg_opa(tab, LV_OPA_COVER, 0);
+      lv_obj_set_style_bg_color(tab, kTabOn, 0);
+    }
     lv_obj_set_flex_flow(tab, LV_FLEX_FLOW_ROW);
     lv_obj_set_flex_align(tab, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
-    lv_obj_set_style_pad_column(tab, 10, 0);
+    lv_obj_set_style_pad_column(tab, 8, 0);
 
+    // Nom de l'outil, ●N qui travaillent (couleur du premier fournisseur de
+    // sa page), ◆N qui attendent ; « Tout » : seulement ce qui attend.
     std::string name = "Tout";
     int64_t running = 0, wait = waiting;
+    lv_color_t provider = tui::kNeutral;
     if (i > 0) {
       const Tool& t = s.tools[i - 1];
       name = t.name;
       running = t.running;
       wait = t.waiting;
+      if (!t.providers.empty()) provider = palette::provider_color(t.providers.front());
     }
-    label(tab, &beacon_font_20, on ? palette::kText : palette::kMuted, name);
-    if (running > 0) label(tab, &beacon_font_16, palette::kGreen, "• " + std::to_string(running));
-    if (wait > 0) label(tab, &beacon_font_16, palette::kAmber, LV_SYMBOL_BELL " " + std::to_string(wait));
+    label(tab, &beacon_mono_14, on ? tui::kText : tui::kDim, name);
+    if (running > 0) label(tab, &beacon_mono_14, provider, "●" + std::to_string(running));
+    if (wait > 0) label(tab, &beacon_mono_14_bold, tui::kAmber, "◆" + std::to_string(wait));
   }
+}
+
+// draw_status : barre d'état, sur toutes les pages : compteurs de sessions à
+// gauche (états du serveur), aide à droite. « * » : la police n'a pas ✻.
+void Screen::draw_status(const Snapshot& s) {
+  lv_obj_clean(status_);
+  lv_obj_t* counts = tui::line(status_, {{"* ", palette::kClaude}, {status_text(status_counts(s)), tui::kDim}}, LV_SIZE_CONTENT);
+  lv_obj_align(counts, LV_ALIGN_LEFT_MID, 0, 0);
+  lv_obj_t* help = label(status_, &beacon_mono_14, tui::kDim, "toucher : détail · glisser : pages");
+  lv_obj_align(help, LV_ALIGN_RIGHT_MID, 0, 0);
+  lv_obj_remove_flag(status_, LV_OBJ_FLAG_HIDDEN);
 }
 
 void Screen::draw_page(const Snapshot& s) {
@@ -303,7 +332,10 @@ void Screen::draw_page(const Snapshot& s) {
   tool_.clear();
   lv_obj_clean(content_);
   page_ = pager_.current();
-  if (pager_.index() == 0) {
+  bool home = pager_.index() == 0;
+  lv_obj_set_style_bg_opa(content_, home ? LV_OPA_TRANSP : LV_OPA_COVER, 0);
+  lv_obj_set_style_pad_all(content_, home ? 0 : 16, 0);
+  if (home) {
     all_.build(content_, s, [this](const std::string& sid, const std::string& nid) { open(sid, nid); });
     return;
   }

@@ -34,11 +34,15 @@ constexpr int kHeight = 600;
 
 // Onglets : position fixe (les scénarios de captures les touchent) ;
 // onglet i à x = kTabLeft + i × (kTabWidth + kTabGap), y = kTabTop.
-constexpr int kTabLeft = 18;
-constexpr int kTabTop = 12;
-constexpr int kTabWidth = 220;
-constexpr int kTabHeight = 52;
-constexpr int kTabGap = 10;
+constexpr int kTabLeft = 14;
+constexpr int kTabTop = 10;
+constexpr int kTabWidth = 200;
+constexpr int kTabHeight = 40;
+constexpr int kTabGap = 8;
+// Zone des pages (sous les onglets) et barre d'état d'une ligne en bas.
+constexpr int kContentTop = 62;
+constexpr int kContentHeight = 500;
+constexpr int kStatusTop = 572;
 
 constexpr uint64_t kHomeAfterMs = 60000;  // retour à « Tout » sans toucher
 constexpr uint64_t kPulseMs = 6000;        // bord orange pulsé à l'arrivée d'une demande
@@ -76,6 +80,7 @@ class Screen {
   void watch_requests(const Link& link, uint64_t now_ms);
   void draw_banners(const Snapshot& s);
   void draw_clock(const Link& link, uint64_t now_ms);
+  void draw_status(const Snapshot& s);
   void boot_screen(const Hello& h);
   void full_screen(const char* title, const std::string& text);
 
@@ -103,7 +108,8 @@ class Screen {
   lv_obj_t* pause_ = nullptr;        // pause : bandeau en travers
   lv_obj_t* message_ = nullptr;      // message du serveur : bandeau en bas
   lv_obj_t* message_text_ = nullptr;
-  lv_obj_t* clock_ = nullptr;        // heure, à droite des onglets
+  lv_obj_t* clock_ = nullptr;        // heure (HH:MM:SS), à droite des onglets
+  lv_obj_t* status_ = nullptr;       // barre d'état d'une ligne, en bas
   lv_obj_t* heartbeat_ = nullptr;    // témoin de vie qui pulse (lv_layer_top, tout en haut)
   PageAll all_;
   PageTool tool_;
