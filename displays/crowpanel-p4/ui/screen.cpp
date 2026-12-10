@@ -95,8 +95,9 @@ Screen::Screen() {
   clock_ = label(scr, &beacon_mono_14, tui::kText, "00:00:00");
   lv_obj_align(clock_, LV_ALIGN_TOP_RIGHT, -tui::kPad - 8, kTabTop + (kTabHeight - tui::kLine) / 2);
   lv_obj_update_layout(clock_);
-  lv_obj_t* linked = tui::line(scr, {{"● ", tui::kNeutral}, {"relié · ", tui::kDim}}, LV_SIZE_CONTENT);
-  lv_obj_align_to(linked, clock_, LV_ALIGN_OUT_LEFT_MID, 0, 0);
+  linked_ = tui::line(scr, {{"● ", tui::kNeutral}, {"relié · ", tui::kDim}}, LV_SIZE_CONTENT);
+  lv_obj_align_to(linked_, clock_, LV_ALIGN_OUT_LEFT_MID, 0, 0);
+  lv_obj_add_flag(linked_, LV_OBJ_FLAG_HIDDEN);  // montré seulement relié (draw_clock)
   lv_label_set_text(clock_, "");
 
   // Barre d'état, en bas : compteurs à gauche, aide à droite.
@@ -105,33 +106,31 @@ Screen::Screen() {
   lv_obj_set_size(status_, kWidth - 2 * tui::kPad, tui::kLine);
   lv_obj_add_flag(status_, LV_OBJ_FLAG_HIDDEN);
 
-  // Pause : voile sur le contenu et bandeau en travers, non cliquables (les
-  // touchers passent : on ouvre encore le détail, le serveur dira non).
-  veil_ = box(scr);
-  lv_obj_set_pos(veil_, tui::kPad, kContentTop);
-  lv_obj_set_size(veil_, kWidth - 2 * tui::kPad, kContentHeight);
-  lv_obj_set_style_radius(veil_, 10, 0);
-  lv_obj_set_style_bg_color(veil_, lv_color_black(), 0);
-  lv_obj_set_style_bg_opa(veil_, LV_OPA_50, 0);
-  lv_obj_add_flag(veil_, LV_OBJ_FLAG_HIDDEN);
+  // Pause : « ‖ EN PAUSE » dans la rangée des onglets, après le dernier
+  // (placé par draw_banners), non cliquable : on ouvre encore le détail, le
+  // serveur dira non.
   pause_ = box(scr);
-  lv_obj_set_size(pause_, kWidth, 72);
-  lv_obj_align(pause_, LV_ALIGN_CENTER, 0, 30);
-  lv_obj_set_style_bg_color(pause_, palette::kAmber, 0);
-  lv_obj_set_style_bg_opa(pause_, LV_OPA_90, 0);
-  lv_obj_center(label(pause_, &beacon_font_28, palette::kBackground, "EN PAUSE — aucune décision acceptée"));
+  lv_obj_set_size(pause_, 150, kTabHeight);
+  lv_obj_set_style_radius(pause_, 8, 0);
+  lv_obj_set_style_border_width(pause_, 1, 0);
+  lv_obj_set_style_border_color(pause_, tui::kAmber, 0);
+  lv_obj_center(label(pause_, &beacon_mono_14_bold, tui::kAmber, "‖ EN PAUSE"));
   lv_obj_add_flag(pause_, LV_OBJ_FLAG_HIDDEN);
 
-  // Message du serveur : bandeau en bas du contenu.
+  // Message du serveur : bande au-dessus de la barre d'état (qu'elle ne cache
+  // pas), deux lignes au plus coupées par « … ».
   message_ = box(scr);
-  // Juste au-dessus de la barre d'état, qu'il ne doit pas cacher.
-  lv_obj_set_pos(message_, tui::kPad, kStatusTop - 4 - 56);
-  lv_obj_set_size(message_, kWidth - 2 * tui::kPad, 56);
-  lv_obj_set_style_radius(message_, 10, 0);
-  lv_obj_set_style_bg_color(message_, palette::kBlue, 0);
-  lv_obj_set_style_bg_opa(message_, LV_OPA_90, 0);
-  message_text_ = label(message_, &beacon_font_20, palette::kBackground, "", kWidth - 2 * tui::kPad - 32);
-  lv_obj_center(message_text_);
+  lv_obj_set_pos(message_, tui::kPad, kStatusTop - 4 - 52);
+  lv_obj_set_size(message_, kWidth - 2 * tui::kPad, 52);
+  lv_obj_set_style_radius(message_, 8, 0);
+  lv_obj_set_style_border_width(message_, 1, 0);
+  lv_obj_set_style_border_color(message_, tui::kAmber, 0);
+  lv_obj_set_style_bg_opa(message_, LV_OPA_COVER, 0);
+  lv_obj_set_style_bg_color(message_, tui::kBg, 0);
+  message_text_ = label(message_, &beacon_mono_14, tui::kAmber, "");
+  lv_obj_set_pos(message_text_, 14, 4);
+  lv_obj_set_size(message_text_, kWidth - 2 * tui::kPad - 30, 2 * tui::kLine);
+  lv_label_set_long_mode(message_text_, LV_LABEL_LONG_DOT);
   lv_obj_add_flag(message_, LV_OBJ_FLAG_HIDDEN);
 
   // Détail d'une session, par-dessus la page, sous le plein écran.
@@ -156,20 +155,15 @@ Screen::Screen() {
   }
   lv_obj_add_flag(pulse_, LV_OBJ_FLAG_HIDDEN);
 
-  // Plein écran par-dessus tout : « Déconnecté », refus du serveur.
+  // Plein écran par-dessus tout (démarrage, « Déconnecté », refus) : un cadre
+  // centré, refait par full_screen ; le fond absorbe les touchers (rien ne
+  // change dessous), opaque au démarrage, transparent ensuite (pas de voile
+  // semi-transparent : la page reste visible, intouchable).
   overlay_ = box(lv_layer_top());
-  lv_obj_add_flag(overlay_, LV_OBJ_FLAG_CLICKABLE);  // absorbe les touchers : rien ne change dessous
+  lv_obj_add_flag(overlay_, LV_OBJ_FLAG_CLICKABLE);
   lv_obj_set_size(overlay_, kWidth, kHeight);
-  lv_obj_set_style_bg_color(overlay_, palette::kBackground, 0);
-  lv_obj_set_style_bg_opa(overlay_, LV_OPA_COVER, 0);
-  lv_obj_set_flex_flow(overlay_, LV_FLEX_FLOW_COLUMN);
-  lv_obj_set_flex_align(overlay_, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
-  lv_obj_set_style_pad_row(overlay_, 16, 0);
-  overlay_title_ = label(overlay_, &beacon_font_28, palette::kText, "");
-  overlay_text_ = label(overlay_, &beacon_font_20, palette::kMuted, "");
-  lv_obj_set_width(overlay_text_, kWidth - 160);
-  lv_label_set_long_mode(overlay_text_, LV_LABEL_LONG_WRAP);
-  lv_obj_set_style_text_align(overlay_text_, LV_TEXT_ALIGN_CENTER, 0);
+  lv_obj_set_style_bg_color(overlay_, tui::kBg, 0);
+  lv_obj_add_flag(overlay_, LV_OBJ_FLAG_HIDDEN);
 
   // Témoin de vie, par-dessus tout (plein écran compris) : un point qui pulse
   // chaque seconde, animé par LVGL. Avec les secondes de l'heure (avancées
@@ -249,13 +243,18 @@ void Screen::draw(const Link& link) {
         boot_screen(link.hello());
         return;
       }
-      full_screen("Déconnecté", "En attente du serveur Agent Beacon sur le port USB.");
+      full_screen(Cover::Disconnected, "✗ Déconnecté", "en attente du serveur Agent Beacon sur le port USB");
       return;
     case Link::State::Refused:
-      full_screen("Refusé par le serveur", link.refusal());
+      full_screen(Cover::Refused, "✗ Refusé par le serveur", link.refusal());
       return;
     case Link::State::Linked:
-      lv_obj_add_flag(overlay_, LV_OBJ_FLAG_HIDDEN);
+      if (!lv_obj_has_flag(overlay_, LV_OBJ_FLAG_HIDDEN)) {
+        overlay_mascots_.clear();
+        lv_obj_clean(overlay_);
+        overlay_key_.clear();
+        lv_obj_add_flag(overlay_, LV_OBJ_FLAG_HIDDEN);
+      }
       break;
   }
 
@@ -290,17 +289,56 @@ void Screen::draw(const Link& link) {
 // boot_screen : écran de démarrage, jusqu'au premier instantané : de quoi
 // reconnaître la carte et sa version dans l'onglet Afficheurs du serveur.
 void Screen::boot_screen(const Hello& h) {
-  full_screen("Agent Beacon", h.model + " · firmware " + h.firmware + "\n" + h.id +
-                                  "\n\nEn attente du serveur…\nLe serveur agent-beacon ouvre ce port tout seul.");
+  full_screen(Cover::Boot, "agent-beacon", h.model + " · firmware " + h.firmware, h.id);
 }
 
-// full_screen : plein écran par-dessus tout ; les textes ne sont réécrits que
-// s'ils changent (sinon LVGL redessinerait à chaque tour de boucle).
-void Screen::full_screen(const char* title, const std::string& text) {
+// full_screen : un cadre centré par-dessus tout (720 × 200) ; refait
+// seulement quand ce qu'il montre change (sinon LVGL redessinerait à chaque
+// tour de boucle). Démarrage : les deux mascottes, le modèle et la version,
+// l'identifiant, « * en attente du serveur… », sur fond opaque (pas encore de
+// page). Déconnecté, refus : cadre rouge, la raison ; la page reste visible
+// derrière, intouchable.
+void Screen::full_screen(Cover kind, const std::string& title, const std::string& text, const std::string& detail) {
   dirty_ = false;
-  if (std::string(lv_label_get_text(overlay_title_)) != title) lv_label_set_text(overlay_title_, title);
-  if (text != lv_label_get_text(overlay_text_)) lv_label_set_text(overlay_text_, text.c_str());
+  std::string key = std::to_string(int(kind)) + '\x1f' + title + '\x1f' + text + '\x1f' + detail;
+  if (key == overlay_key_ && !lv_obj_has_flag(overlay_, LV_OBJ_FLAG_HIDDEN)) return;
+  overlay_key_ = key;
+  overlay_mascots_.clear();
+  lv_obj_clean(overlay_);
+  bool boot = kind == Cover::Boot;
+  lv_obj_set_style_bg_opa(overlay_, boot ? LV_OPA_COVER : LV_OPA_TRANSP, 0);
   lv_obj_remove_flag(overlay_, LV_OBJ_FLAG_HIDDEN);
+
+  constexpr int kW = 720, kH = 200;
+  const int x = (kWidth - kW) / 2, y = (kHeight - kH) / 2;
+  lv_obj_t* f = tui::frame(overlay_, boot ? "agent-beacon" : "liaison", x, y);
+  lv_obj_set_size(f, kW, kH);
+  lv_obj_set_style_bg_opa(f, LV_OPA_COVER, 0);  // opaque : la page ne transparaît pas sous le texte
+  lv_obj_set_style_bg_color(f, tui::kBg, 0);
+  lv_obj_set_style_border_color(f, boot ? tui::kBlue : tui::kRed, 0);
+  const int inner = kW - 30;
+  int ty = 20;
+  if (boot) {
+    // Les deux mascottes, côte à côte, qui bougent : l'écran est vivant.
+    for (MascotKind m : {MascotKind::Claude, MascotKind::Copilot}) {
+      auto mascot = std::make_unique<Mascot>(f, m, m == MascotKind::Copilot ? 2 : 3, 6);
+      mascot->set_mood(Mood::Moving);
+      lv_obj_set_pos(mascot->obj(), m == MascotKind::Claude ? 0 : 80, 0);
+      overlay_mascots_.push_back(std::move(mascot));
+    }
+    ty = 52;
+    lv_obj_set_y(tui::line(f, {{title, tui::kText, true}}, inner), ty);
+    lv_obj_set_y(tui::line(f, {{text, tui::kDim, false, true}}, inner), ty + tui::kLine);
+    lv_obj_set_y(tui::line(f, {{detail, tui::kDim, false, true}}, inner), ty + 2 * tui::kLine);
+    lv_obj_set_y(tui::line(f, {{"* ", palette::kClaude}, {"en attente du serveur… (le serveur agent-beacon ouvre ce port tout seul)", tui::kDim, false, true}}, inner),
+                 ty + 4 * tui::kLine);
+    return;
+  }
+  lv_obj_set_y(tui::line(f, {{title, tui::kRed, true}}, inner), ty);
+  lv_obj_t* body = label(f, &beacon_mono_14, tui::kDim, text);
+  lv_obj_set_pos(body, 0, ty + 2 * tui::kLine);
+  lv_obj_set_size(body, inner, 5 * tui::kLine);
+  lv_label_set_long_mode(body, LV_LABEL_LONG_DOT);  // retour à la ligne, coupé par « … » au-delà
 }
 
 void Screen::draw_tabs(const Snapshot& s) {
@@ -352,7 +390,9 @@ void Screen::draw_status(const Snapshot& s) {
   status_left_ = nullptr;
   status_shown_.clear();
   status_counts_ = status_text(status_counts(s));
-  lv_obj_t* help = label(status_, &beacon_mono_14, tui::kDim, "toucher : détail · glisser : pages");
+  // En pause, l'aide cède la place à ce que la pause veut dire.
+  lv_obj_t* help = s.paused ? label(status_, &beacon_mono_14, tui::kAmber, "pause : aucune décision acceptée")
+                            : label(status_, &beacon_mono_14, tui::kDim, "toucher : détail · glisser : pages");
   lv_obj_align(help, LV_ALIGN_RIGHT_MID, 0, 0);
   lv_obj_remove_flag(status_, LV_OBJ_FLAG_HIDDEN);
   refresh_status(now_);
@@ -434,7 +474,7 @@ void Screen::watch_requests(const Link& link, uint64_t now_ms) {
   }
 }
 
-// draw_banners : pause (voile et bandeau) et message du serveur.
+// draw_banners : pause (dans la rangée des onglets) et message du serveur.
 void Screen::draw_banners(const Snapshot& s) {
   auto show = [](lv_obj_t* o, bool on) {
     if (on == lv_obj_has_flag(o, LV_OBJ_FLAG_HIDDEN)) {
@@ -442,7 +482,8 @@ void Screen::draw_banners(const Snapshot& s) {
       else lv_obj_add_flag(o, LV_OBJ_FLAG_HIDDEN);
     }
   };
-  show(veil_, s.paused);
+  // « ‖ EN PAUSE » juste après le dernier onglet.
+  lv_obj_set_pos(pause_, kTabLeft + int(pager_.pages().size()) * (kTabWidth + kTabGap), kTabTop);
   show(pause_, s.paused);
   show(message_, !s.message.empty());
   if (s.message != lv_label_get_text(message_text_)) lv_label_set_text(message_text_, s.message.c_str());
@@ -455,6 +496,11 @@ void Screen::draw_clock(const Link& link, uint64_t now_ms) {
   int64_t s = link.state() == Link::State::Linked ? link.count_up(link.snapshot().clock_s, now_ms) : -1;
   std::string text = clock_hms(s);
   if (text != lv_label_get_text(clock_)) lv_label_set_text(clock_, text.c_str());
+  bool linked = link.state() == Link::State::Linked;
+  if (linked == lv_obj_has_flag(linked_, LV_OBJ_FLAG_HIDDEN)) {
+    if (linked) lv_obj_remove_flag(linked_, LV_OBJ_FLAG_HIDDEN);
+    else lv_obj_add_flag(linked_, LV_OBJ_FLAG_HIDDEN);
+  }
 }
 
 void Screen::open(const std::string& session_id, const std::string& notice_id) {

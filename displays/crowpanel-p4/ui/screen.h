@@ -17,6 +17,7 @@
 #include <memory>
 #include <string>
 #include <set>
+#include <vector>
 
 #include "detail.h"
 #include "detail_state.h"
@@ -82,8 +83,11 @@ class Screen {
   void draw_clock(const Link& link, uint64_t now_ms);
   void draw_status(const Snapshot& s);
   void refresh_status(uint64_t now_ms);
+  // Plein écran par-dessus tout : un cadre centré (démarrage, « Déconnecté »,
+  // refus du serveur).
+  enum class Cover { Boot, Disconnected, Refused };
   void boot_screen(const Hello& h);
-  void full_screen(const char* title, const std::string& text);
+  void full_screen(Cover kind, const std::string& title, const std::string& text, const std::string& detail = "");
 
   Pager pager_{kHomeAfterMs};
   uint64_t now_ = 0;
@@ -98,18 +102,18 @@ class Screen {
   lv_obj_t* tabs_ = nullptr;
   lv_obj_t* content_ = nullptr;
   lv_obj_t* overlay_ = nullptr;
-  lv_obj_t* overlay_title_ = nullptr;
-  lv_obj_t* overlay_text_ = nullptr;
+  std::string overlay_key_;  // ce que montre le plein écran : refait seulement s'il change
+  std::vector<std::unique_ptr<Mascot>> overlay_mascots_;
   lv_obj_t* pulse_ = nullptr;         // bord orange (lv_layer_top), non cliquable
   uint64_t pulse_until_ = 0;
   std::set<std::string> seen_;       // demandes déjà vues sur cette liaison
   bool watching_ = false;            // un instantané reçu depuis la liaison
   uint32_t watched_revision_ = 0;
-  lv_obj_t* veil_ = nullptr;         // pause : voile sur le contenu, non cliquable
-  lv_obj_t* pause_ = nullptr;        // pause : bandeau en travers
-  lv_obj_t* message_ = nullptr;      // message du serveur : bandeau en bas
+  lv_obj_t* pause_ = nullptr;        // pause : « ‖ EN PAUSE » dans la rangée des onglets
+  lv_obj_t* message_ = nullptr;      // message du serveur : bande au-dessus de la barre d'état
   lv_obj_t* message_text_ = nullptr;
   lv_obj_t* clock_ = nullptr;        // heure (HH:MM:SS), à droite des onglets
+  lv_obj_t* linked_ = nullptr;       // « ● relié · », devant l'heure, seulement relié
   lv_obj_t* status_ = nullptr;       // barre d'état d'une ligne, en bas
   lv_obj_t* status_left_ = nullptr;  // sa partie gauche : compteurs ou geste du détail
   std::string status_counts_;        // « 3 en cours · 1 attend » du dernier instantané dessiné
