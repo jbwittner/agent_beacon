@@ -1,6 +1,8 @@
-// page_all.h — page « Tout » du CrowPanel (l'accueil) : quotas de chaque
-// fournisseur en pourcentage derrière sa mascotte, liste de tous les agents
-// (qui attend d'abord, ordre du serveur), colonne des notifications.
+// page_all.h — page « Tout » du CrowPanel (l'accueil), en style terminal :
+// cadre des quotas (mascotte, une barre en caractères par fenêtre), cadre des
+// agents en cours (qui attend d'abord, ordre du serveur ; les sessions au
+// repos sont seulement comptées dans la barre d'état), cadre des
+// notifications.
 #pragma once
 
 #include <lvgl.h>

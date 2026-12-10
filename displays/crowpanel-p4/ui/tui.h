@@ -35,9 +35,11 @@ lv_color_t level_color(std::string_view level);
 // notice_color : couleur d'une sorte de notification.
 lv_color_t notice_color(std::string_view kind);
 
-// frame : cadre (bordure 1 px, rayon 8, fond kBg) avec legend posée sur la
-// bordure haute ; on y met les lignes (disposition au choix de l'appelant).
-lv_obj_t* frame(lv_obj_t* parent, const std::string& legend);
+// frame : cadre (bordure 1 px, rayon 8, fond kBg) en (x, y) de parent, avec
+// legend posée sur sa bordure haute (une étiquette sœur dessinée par-dessus :
+// enfant du cadre, LVGL la rognerait) ; on y met les lignes (disposition au
+// choix de l'appelant). Prévoir kLine / 2 px au-dessus de y pour la légende.
+lv_obj_t* frame(lv_obj_t* parent, const std::string& legend, int x, int y);
 
 // Run : un morceau de ligne. fill : prend la place restante, coupé par
 // « … » (au plus un par ligne) ; les autres gardent leur largeur.

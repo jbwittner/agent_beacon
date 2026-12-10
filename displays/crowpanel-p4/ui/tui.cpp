@@ -20,8 +20,9 @@ lv_color_t notice_color(std::string_view kind) {
   return kDim;
 }
 
-lv_obj_t* frame(lv_obj_t* parent, const std::string& legend) {
+lv_obj_t* frame(lv_obj_t* parent, const std::string& legend, int x, int y) {
   lv_obj_t* f = box(parent);
+  lv_obj_set_pos(f, x, y);
   lv_obj_set_style_bg_opa(f, LV_OPA_COVER, 0);
   lv_obj_set_style_bg_color(f, kBg, 0);
   lv_obj_set_style_border_width(f, 1, 0);
@@ -31,16 +32,14 @@ lv_obj_t* frame(lv_obj_t* parent, const std::string& legend) {
   lv_obj_set_style_pad_bottom(f, 10, 0);
   lv_obj_set_style_pad_left(f, 14, 0);
   lv_obj_set_style_pad_right(f, 14, 0);
-  lv_obj_add_flag(f, LV_OBJ_FLAG_OVERFLOW_VISIBLE);  // la légende déborde sur la bordure
   if (!legend.empty()) {
-    lv_obj_t* l = label(f, &beacon_mono_14, kDim, legend);
-    lv_obj_add_flag(l, LV_OBJ_FLAG_IGNORE_LAYOUT);
+    // Sœur du cadre, créée après lui : dessinée par-dessus sa bordure, à
+    // 10 px de son bord gauche, centrée sur la bordure haute.
+    lv_obj_t* l = label(parent, &beacon_mono_14, kDim, legend);
     lv_obj_set_style_bg_opa(l, LV_OPA_COVER, 0);
     lv_obj_set_style_bg_color(l, kBg, 0);
     lv_obj_set_style_pad_hor(l, 6, 0);
-    // Position relative à la zone de contenu (après les marges) : 10 px du
-    // bord gauche, centrée sur la bordure haute.
-    lv_obj_set_pos(l, 10 - 14 - 1, -12 - 1 - kLine / 2);
+    lv_obj_set_pos(l, x + 10, y - kLine / 2);
   }
   return f;
 }
