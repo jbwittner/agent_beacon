@@ -25,7 +25,7 @@ La barre des onglets annonce ce qui attend dans l'autre : à côté de « En cou
 
 | Onglet | Partie | Contenu |
 | --- | --- | --- |
-| tous | En-tête | version du serveur, état de la liaison avec le serveur (« en direct », ou « serveur injoignable » : la page se reconnecte seule) |
+| tous | En-tête | le hibou d'Agent Beacon (D83, aussi en favicon : `GET /favicon.svg`, SVG généré par le paquet `owl`, mis en cache un jour), version du serveur, état de la liaison avec le serveur (« en direct », ou « serveur injoignable » : la page se reconnecte seule) |
 | En cours | Notifications | la file montrée aux afficheurs, la plus urgente d'abord : titre (« Autorisation demandée », « Question posée », « Échec », « Terminé »), session, outil, « à l'instant » / « depuis 3 min » / « il y a 5 min », heure, identifiant, bouton **Acquitter** ; « +N » ; les acquittées sur une ligne à part (leur demande reste en attente) |
 | En cours | Demandes en attente | titre et identifiant (`claude-code/r1`, à donner à `./dev.sh decide`), session avec outil et origine, texte exact et description, boutons **Autoriser une fois** et **Refuser** (bien séparés) avec un champ « message joint au refus », ou « montrée seulement » (question, outil qui ne sait pas répondre), décision en cours, « depuis », secondes avant le délai (décomptées dans la page) |
 | En cours | Quotas | une carte par abonnement **selon l'usage** : celui d'une session suivie ou d'une mesure (Claude et Copilot sans mesure encore : « En attente de données » ; un fournisseur désactivé, ou sans identifiants et jamais mesuré — Copilot est actif par défaut et facultatif —, n'a de carte que si une session l'utilise ; un autre fournisseur, sans mesure de quota prévue, n'a pas de carte ; aucun usage : une phrase le dit) : chaque fenêtre (« Session 5 h », « 7 jours », « Crédits du mois ») avec sa valeur, une jauge colorée selon le niveau (vert, orange dès 80 %, rouge dès 95 %, gris pour une mesure ancienne), « reset dans 2 h 14 », le compteur de crédits, la prochaine mesure ; « données de test » tant que ce ne sont pas de vraies mesures. Textes et niveaux des règles d'affichage, les mêmes que sur les écrans. Le titre « Quotas » mène à l'onglet Quotas. Mesures du serveur ([docs/sources.md](sources.md)) ; `-demo` publie des données de test qui passent par tous les niveaux |
@@ -216,7 +216,7 @@ Le retour dit ce qui a été enregistré, ce qui attend le redémarrage, et ce q
 
 ## Icône de barre des menus
 
-Un gyrophare (un dôme sur un socle, trois rayons au-dessus) dans la barre des menus de macOS, teintée par le système en clair comme en sombre. À côté d'elle, le **nombre de demandes en attente** (rien quand il n'y en a pas). Quand un quota passe le seuil d'alerte, le gyrophare **s'allume** : orange dès 80 %, rouge dès 95 % (niveau donné par le serveur, `quota_alert` de `/api/etat` : l'icône ne recalcule aucun seuil), puis redevient un gabarit sans alerte. Son menu :
+Le hibou d'Agent Beacon (D83) dans la barre des menus de macOS, en gabarit teinté par le système en clair comme en sombre : silhouette pleine, yeux en anneau (une seule teinte, net, 3 px par pixel du dessin). À côté de lui, le **nombre de demandes en attente** (rien quand il n'y en a pas). Quand un quota passe le seuil d'alerte, le hibou **s'allume** : orange dès 80 %, rouge dès 95 % (niveau donné par le serveur, `quota_alert` de `/api/etat` : l'icône ne recalcule aucun seuil), puis redevient un gabarit sans alerte. Son menu :
 
 | Ligne | Contenu |
 | --- | --- |

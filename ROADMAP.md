@@ -204,6 +204,10 @@ Cliquer une session (page) ou la toucher (CrowPanel) montre où elle en est : de
 
 **Terminé quand** : sur la carte, toucher une session montre son transcript qui avance.
 
+## Hors série · Mascotte
+
+- [x] **Le hibou**, mascotte d'Agent Beacon (D83, [design](docs/superpowers/specs/2026-12-10-hibou-mascotte-design.md), [plan](docs/superpowers/plans/2026-12-10-hibou-mascotte.md)) : dessin de référence `displays/common/hibou.txt` et ses trois copies vérifiées ; démarrage, « Déconnecté » (endormi gris, immobile), refus et message du serveur des deux écrans, économiseurs ; favicon et logo de la page ; icône de la barre des menus à la place du gyrophare ; README. Vérifié dans les simulateurs (captures) ; reste à flasher les deux cartes.
+
 ## Plus tard
 
 - [ ] Autre outil d'agent par une nouvelle source (F9)

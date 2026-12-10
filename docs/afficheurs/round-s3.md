@@ -85,10 +85,10 @@ Quand une notification est dans la file (rubrique `notifications`), elle passe d
 
 | | |
 | --- | --- |
-| <img src="round-s3/rond-message.png" width="240" alt="Message du serveur"> | **Message du serveur** (`message`) : devant tout, notifications comprises, avec les deux mascottes. Un appui le masque ; il revient si le serveur en envoie un autre. |
-| <img src="round-s3/rond-demarrage.png" width="240" alt="Démarrage"> | **Démarrage** : les deux mascottes, la version du firmware, le modèle et l'identifiant (celui de la fiche dans l'onglet Afficheurs du serveur), jusqu'au premier instantané. |
-| <img src="round-s3/rond-deconnecte.png" width="240" alt="Déconnecté"> | **Déconnecté** : 30 s sans message du serveur ; tout ce qui avait été reçu est oublié. Fonds des anneaux, mascotte grise du fournisseur choisi. |
-| <img src="round-s3/rond-refus.png" width="240" alt="Refusé"> | **Refusé** : le texte de l'`error` du serveur (protocole, identifiant déjà relié), jusqu'au prochain instantané. |
+| <img src="round-s3/rond-message.png" width="240" alt="Message du serveur"> | **Message du serveur** (`message`) : devant tout, notifications comprises, avec le hibou qui veille. Un appui le masque ; il revient si le serveur en envoie un autre. |
+| <img src="round-s3/rond-demarrage.png" width="240" alt="Démarrage"> | **Démarrage** : le hibou qui veille (D83), la version du firmware, le modèle et l'identifiant (celui de la fiche dans l'onglet Afficheurs du serveur), jusqu'au premier instantané. |
+| <img src="round-s3/rond-deconnecte.png" width="240" alt="Déconnecté"> | **Déconnecté** : 30 s sans message du serveur ; tout ce qui avait été reçu est oublié. Fonds des anneaux, le hibou endormi gris, immobile : l'écran perdu n'a pas l'air vivant. |
+| <img src="round-s3/rond-refus.png" width="240" alt="Refusé"> | **Refusé** : le hibou qui veille et le texte de l'`error` du serveur (protocole, identifiant déjà relié), jusqu'au prochain instantané. |
 
 Démarrage, Déconnecté et refus absorbent les touchers : rien ne change dessous.
 
@@ -96,7 +96,7 @@ Démarrage, Déconnecté et refus absorbent les touchers : rien ne change dessou
 
 | | |
 | --- | --- |
-| <img src="round-s3/rond-economiseur.png" width="240" alt="Économiseur"> | **Au repos** : après 5 min sans agent qui travaille ou attend et sans toucher (`displays/common/saver.*`, le même délai que le CrowPanel), cadran sombre, heure du serveur au centre (`clock_s`, avancée par l'écran entre deux instantanés), première fenêtre de chaque fournisseur en discret, et les deux mascottes qui font le tour du cadran en une minute, l'une en face de l'autre. Sur la carte, rétroéclairage à 15 %. |
+| <img src="round-s3/rond-economiseur.png" width="240" alt="Économiseur"> | **Au repos** : après 5 min sans agent qui travaille ou attend et sans toucher (`displays/common/saver.*`, le même délai que le CrowPanel), cadran sombre, heure du serveur au centre (`clock_s`, avancée par l'écran entre deux instantanés), première fenêtre de chaque fournisseur en discret, les deux mascottes qui font le tour du cadran en une minute, l'une en face de l'autre, et le hibou qui dort sous les quotas (son « z » grandit, d'une taille toutes les 5 images). Sur la carte, rétroéclairage à 15 %. |
 | <img src="round-s3/rond-reveil.png" width="240" alt="Réveil au toucher"> | **Un toucher** le réveille : la page d'avant revient, et ce toucher ne fait rien d'autre (il n'acquitte ni ne change de page). Un agent qui se remet au travail le réveille aussi. |
 | <img src="round-s3/rond-reveil-notification.png" width="240" alt="Réveil par une notification"> | **Une notification** passe devant lui et le tient éveillé tant qu'elle est affichée ; après le dernier appui, la page revient et le délai repart. |
 
@@ -163,11 +163,12 @@ Vérifié sur la carte : relié au service en 2 s après le flash, notifications
 | <img src="round-s3/v1.4.0/29-message.png" width="200" alt="v1.4.0 message"> | <img src="round-s3/rond-message.png" width="200" alt="Message du serveur"> |
 | <img src="round-s3/v1.4.0/01-deconnecte.png" width="200" alt="v1.4.0 Déconnecté"> | <img src="round-s3/rond-deconnecte.png" width="200" alt="Déconnecté"> |
 
-Captures v1.4.0 tirées du tag (`docs/captures/` de `v1.4.0`). Gardé : géométrie des anneaux (464 et 412 px), points de page, mascottes au pixel près, une page par fournisseur, glissement, la page reste choisie, grand pourcentage, reset, minuteur, bandeau de test, message à la place des valeurs illisibles ; notifications plein écran dans la couleur de leur sorte, la plus urgente d'abord, « +N », un appui = la suivante puis retour aux quotas, un glissement n'y fait rien, un son par arrivée (mêmes bips), message plein écran devant tout et masqué par un appui, « Déconnecté » avec la mascotte grise du fournisseur choisi. Le scénario `rond-notifications.txt` rejoue la séquence des captures 22 à 29 et 01 de l'ancien rond. Changé, comme validé sur maquettes :
+Captures v1.4.0 tirées du tag (`docs/captures/` de `v1.4.0`). Gardé : géométrie des anneaux (464 et 412 px), points de page, mascottes au pixel près, une page par fournisseur, glissement, la page reste choisie, grand pourcentage, reset, minuteur, bandeau de test, message à la place des valeurs illisibles ; notifications plein écran dans la couleur de leur sorte, la plus urgente d'abord, « +N », un appui = la suivante puis retour aux quotas, un glissement n'y fait rien, un son par arrivée (mêmes bips), message plein écran devant tout et masqué par un appui. Le scénario `rond-notifications.txt` rejoue la séquence des captures 22 à 29 et 01 de l'ancien rond. Changé, comme validé sur maquettes :
 
 - **Couleur des anneaux = niveau** (vert, orange, rouge, gris) au lieu d'une couleur par fenêtre qui ne passait au jaune puis au rouge qu'aux seuils ; les légendes prennent la couleur de leur anneau.
 - La **pastille du nombre d'agents** devient « ● N en cours » et « 🔔 N attend » sous le nom.
 - **Page Agents** en plus, dernier point de page.
+- Le **hibou** d'Agent Beacon (D83) remplace les mascottes sur le démarrage, le message du serveur, le refus et « Déconnecté » (endormi gris, au lieu de la mascotte grise du fournisseur choisi), et dort sur l'économiseur.
 - La **mascotte** bouge quand un agent travaille (elle bougeait dès que la mesure était à jour), et réagit : « ! » quand un agent attend, Copilot fâché sur un quota critique.
 - Légendes et textes viennent du serveur (« Session 5 h · utilisé » au lieu de « 5 h · utilisé ») ; l'écran ne calcule ni seuil ni durée.
 - **Pause** visible (anneau de points orange) : l'ancien hôte n'en avait pas.

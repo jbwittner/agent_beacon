@@ -36,7 +36,7 @@ Pas à pas complet et pièges connus : [poste-de-dev.md](poste-de-dev.md).
 Compile le serveur, le hook de Claude Code et l'icône, vérifie la configuration, puis installe le LaunchAgent `tech.wittner.agent-beacon` : lancé à l'ouverture de session, relancé après un arrêt anormal ([service](serveur.md#service-macos)). Ensuite :
 
 - la page de suivi : <http://127.0.0.1:7342/> (onglets En cours, Quotas, Statut, Afficheurs, Journal, Réglages : [interface](interface.md)) ;
-- l'icône (un gyrophare) dans la barre des menus : demandes en attente, alerte de quota, pause ;
+- l'icône (le hibou d'Agent Beacon) dans la barre des menus : demandes en attente, alerte de quota, pause ;
 - `./dev.sh status` (état, fin du journal), `./dev.sh logs` (suit le journal).
 
 | Quoi | Où |

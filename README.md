@@ -2,6 +2,8 @@
 | [docs/afficheurs/round-s3.md](docs/afficheurs/round-s3.md) | L'écran rond : mise en page, simulateur, firmware, comparaison avec `v1.4.0` |
 # Agent Beacon
 
+<img src="docs/hibou.svg" width="104" alt="Le hibou d'Agent Beacon">
+
 Un **serveur** local qui suit les agents de code (Claude Code et opencode, en CLI comme en Desktop) et les quotas (Claude, Copilot), et des **afficheurs** qui s'y branchent pour montrer d'un coup d'œil ce qui se passe et répondre aux demandes de permission sans revenir au terminal :
 
 - un **écran rond** Waveshare ESP32-S3-Touch-LCD-2.1 (480×480) : quotas, compteur d'agents, notifications plein écran ;
