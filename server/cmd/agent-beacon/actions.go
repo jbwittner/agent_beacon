@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/jbwittner/agent_beacon/server/internal/access"
+	"github.com/jbwittner/agent_beacon/server/internal/displays"
 	"github.com/jbwittner/agent_beacon/server/internal/paths"
 	"github.com/jbwittner/agent_beacon/server/internal/sources/claude"
 	"github.com/jbwittner/agent_beacon/server/internal/web"
@@ -313,10 +314,22 @@ func hooksAction(timeout func() time.Duration) func(install bool) (string, error
 
 // afficheur : « agent-beacon afficheur liberer|reprendre <port> », libère un
 // port d'afficheur du serveur en marche (esptool peut l'ouvrir pour flasher)
-// ou le lui rend.
+// ou le lui rend ; « agent-beacon afficheur attendu <modèle> <version> » note
+// le firmware que ./dev.sh vient de compiler pour ce modèle (F45 : le serveur
+// signale un écran qui en tourne un autre), sans serveur en marche.
 func afficheur(args []string) error {
+	if len(args) == 3 && args[0] == "attendu" {
+		cache, err := paths.CacheDir()
+		if err != nil {
+			return err
+		}
+		if err := displays.RecordExpected(filepath.Join(cache, displays.ExpectedFile), args[1], args[2]); err != nil {
+			return fmt.Errorf("afficheur attendu : %w", err)
+		}
+		return nil
+	}
 	if len(args) != 2 || (args[0] != "liberer" && args[0] != "reprendre") {
-		return errors.New("usage : agent-beacon afficheur liberer|reprendre <port>")
+		return errors.New("usage : agent-beacon afficheur liberer|reprendre <port> | attendu <modèle> <version>")
 	}
 	op, port := args[0], args[1]
 	if err := postAction(web.DisplayPath, map[string]string{"op": op, "port": port}); err != nil {

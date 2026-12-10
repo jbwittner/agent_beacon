@@ -83,6 +83,7 @@ var sectionLabels = map[protocol.Section]string{
 // cardView : la carte d'un écran.
 type cardView struct {
 	ID, Name, Model, Firmware string
+	Expected                  string // firmware compilé sur ce poste pour ce modèle, quand l'écran en tourne un autre (F45)
 	FieldID                   string // « fiche-rond-1 » : id HTML de la carte
 	State, StateClass         string // « relié » / ok, « non relié » / stopped…
 	New                       bool   // créée par un hello depuis le démarrage, pas encore enregistrée
@@ -219,6 +220,9 @@ func (s *Server) cardView(id string, c displays.Card, hasCard bool, st link.Stat
 		if cv.Model == "" {
 			cv.Model, cv.Firmware = st.Model, st.Firmware
 		}
+	}
+	if helloed {
+		cv.Expected = st.Expected
 	}
 	switch {
 	case hasStatus && st.State == link.StateLinked:

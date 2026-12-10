@@ -58,6 +58,10 @@ type Status struct {
 	// Hello : le dernier hello de l'écran relié (rubriques proposées, réponses,
 	// sons, taille), gardé une fois libéré ; zéro avant le premier.
 	Hello protocol.Hello
+	// Expected : le firmware compilé sur ce poste pour ce modèle, quand
+	// l'écran en annonce un autre (F45) ; vide sinon, et toujours pour un
+	// simulateur. Calculé à chaque Status (Manager.Expected).
+	Expected string
 }
 
 // set : change l'état (Since seulement s'il change vraiment).
@@ -85,6 +89,9 @@ type Manager struct {
 	// change : la page et l'icône se rafraîchissent sans attendre leur
 	// prochain rendu. nil : rien.
 	OnChange func()
+	// Expected donne le firmware compilé sur ce poste pour un modèle d'écran
+	// (displays.ReadExpected) ; vide ou nil : pas de comparaison.
+	Expected func(model string) string
 
 	writeDelay time.Duration // tests ; zéro : serial.WriteTimeoutFor
 
@@ -391,13 +398,32 @@ func (m *Manager) Settings(id string) {
 // sont montrées par la page depuis le Store.
 func (m *Manager) Status() []Status {
 	m.mu.Lock()
-	defer m.mu.Unlock()
 	out := make([]Status, 0, len(m.seen))
+	sim := map[string]bool{}
 	for _, ps := range m.seen {
 		out = append(out, ps.st)
+		sim[ps.st.Port] = ps.usb.Sim != ""
+	}
+	m.mu.Unlock()
+	for i := range out { // hors verrou : lit un fichier
+		if !sim[out[i].Port] {
+			out[i].Expected = m.mismatch(out[i].Model, out[i].Firmware)
+		}
 	}
 	slices.SortFunc(out, func(a, b Status) int { return strings.Compare(a.Port, b.Port) })
 	return out
+}
+
+// mismatch : le firmware attendu pour model quand firmware en diffère ; vide
+// s'ils s'accordent, sans firmware annoncé ou sans attendu.
+func (m *Manager) mismatch(model, firmware string) string {
+	if m.Expected == nil || model == "" || firmware == "" {
+		return ""
+	}
+	if exp := m.Expected(model); exp != "" && exp != firmware {
+		return exp
+	}
+	return ""
 }
 
 // refusal : pourquoi ce port ne doit pas être ouvert (état et raison) ;

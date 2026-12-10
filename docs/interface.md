@@ -1,4 +1,4 @@
-# L'interface
+| Identité | modèle, identifiant (`rond-3c84a1f0`), firmware annoncés dans le dernier `hello` ; en orange, quand l'écran tourne un autre firmware que celui compilé sur ce poste pour son modèle : « Firmware … : celui compilé sur ce poste est …. Reflasher : `./dev.sh flash <modèle>` » ([firmware attendu](serveur.md#firmware-attendu)) |# L'interface
 
 Deux vues sur le serveur : une **page de suivi** dans le navigateur, qui sait aussi agir (autoriser, refuser, acquitter, pause, hooks, réglages), et une **[icône dans la barre des menus](#icône-de-barre-des-menus)** (demandes, alerte de quota, Pause).
 

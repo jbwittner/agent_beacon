@@ -345,6 +345,7 @@
   <article class="fiche" id="{{.FieldID}}">
     <h3>{{.Name}} <span class="badge {{.StateClass}}">{{.State}}</span>{{if .New}} <span class="badge question" title="fiche créée à son premier hello, pas encore enregistrée depuis la page">Nouvel écran</span>{{end}}</h3>
     <p class="desc">{{if .Model}}{{.Model}} · {{end}}<code>{{.ID}}</code>{{if .Firmware}} · firmware {{.Firmware}}{{end}}</p>
+    {{- if .Expected}}<p class="attention">Firmware {{.Firmware}} : celui compilé sur ce poste est {{.Expected}}. Reflasher : <code>./dev.sh flash {{.Model}}</code></p>{{end}}
     <p>{{if .Linked}}relié par <code>{{.Port}}</code> depuis {{template "date" .Since}}{{else if .Released}}libéré depuis {{template "date" .Since}} : <code>{{.Port}}</code> n'est pas rouvert avant « Reprendre » ou un rebranchement{{else}}{{if .PortState}}{{.PortState}} sur <code>{{.Port}}</code>{{if .Seen.Text}} · {{end}}{{end}}{{if .Seen.Text}}vu {{template "date" .Seen}}{{else if not .PortState}}jamais vu{{end}}{{end}}</p>
     {{- if .Size}}<p class="desc">{{.Size}}</p>{{end}}
     {{- if .NoCard}}

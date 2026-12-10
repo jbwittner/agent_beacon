@@ -7,6 +7,8 @@
 //	agent-beacon decide [-m msg] <id> <allow|deny>  décide une demande (serveur en marche, jeton local)
 //	agent-beacon dismiss <id>               acquitte une notification (une permission acquittée reste en attente)
 //	agent-beacon pause on|off                met en pause (aucune décision acceptée) ou reprend
+//	agent-beacon afficheur liberer|reprendre <port>  libère le port d'un afficheur (flashage) ou le rend au serveur
+//	agent-beacon afficheur attendu <modèle> <version>  note le firmware compilé pour ce modèle (./dev.sh firmware)
 //	agent-beacon hooks [-hook chemin]       affiche le bloc « hooks » de settings.json pour Claude Code (essai)
 //	agent-beacon hooks install|uninstall|status  pose, retire ou vérifie ces hooks dans ~/.claude/settings.json
 //	agent-beacon scenario [-port p | -sim nom] fichier  rejoue un scénario vers un afficheur, à la place du serveur
@@ -298,6 +300,10 @@ func serve(args []string) error {
 		return err
 	}
 	links := &link.Manager{Core: c, Store: displays.Open(filepath.Join(cfgDir, displays.FileName)), Version: version, Log: logger}
+	// Firmware compilé sur ce poste pour chaque modèle (./dev.sh firmware),
+	// relu à chaque comparaison : un écran qui en tourne un autre est signalé.
+	expectedPath := filepath.Join(cache, displays.ExpectedFile)
+	links.Expected = func(model string) string { return displays.ReadExpected(expectedPath)[model] }
 	if !cfg.Displays.Enabled {
 		links.SetEnabled(false)
 	}

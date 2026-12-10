@@ -609,3 +609,53 @@ func TestManagerResumePortWhileClosing(t *testing.T) {
 	d.send(hello("rond-1", true))
 	r.waitState(pathA, StateLinked)
 }
+
+// Firmware attendu (F45) : un écran qui annonce un autre firmware que celui
+// compilé sur ce poste pour son modèle est signalé (état, journal), relu à
+// chaque Status ; jamais pour un simulateur, jamais sans attendu.
+func TestManagerExpectedFirmware(t *testing.T) {
+	var mu sync.Mutex
+	expected := map[string]string{"round-s3": "2.0.0"}
+	r := newRig(t, "", func(m *Manager) {
+		m.Expected = func(model string) string {
+			mu.Lock()
+			defer mu.Unlock()
+			return expected[model]
+		}
+	})
+	r.linked(pathA, "rond-1") // hello : firmware 1.0.0
+	if s := r.status(pathA); s.Expected != "2.0.0" {
+		t.Errorf("écart non signalé : %+v", s)
+	}
+	if !strings.Contains(r.log.String(), "tourne le firmware 1.0.0, celui compilé sur ce poste est 2.0.0 (./dev.sh flash round-s3)") {
+		t.Errorf("journal : %s", r.log)
+	}
+	mu.Lock()
+	expected["round-s3"] = "1.0.0" // carte reflashée ailleurs : d'accord
+	mu.Unlock()
+	if s := r.status(pathA); s.Expected != "" {
+		t.Errorf("accord signalé comme écart : %+v", s)
+	}
+	mu.Lock()
+	expected["round-s3"] = "2.0.0"
+	mu.Unlock()
+
+	const sim = "/dev/ttys042"
+	r.m.Ports([]usb.Port{round(pathA), {Path: sim, Sim: "sim-round-s3", SimFile: "/tmp/sim-round-s3.pty"}})
+	d := r.op.next(sim)
+	d.send(hello("sim-round-s3", true))
+	d.snapshot()
+	r.waitState(sim, StateLinked)
+	if s := r.status(sim); s.Expected != "" {
+		t.Errorf("simulateur comparé : %+v", s)
+	}
+	if strings.Count(r.log.String(), "attention :") != 1 {
+		t.Errorf("attention en trop (simulateur ?) : %s", r.log)
+	}
+
+	r2 := newRig(t, "") // sans Expected : aucune comparaison
+	r2.linked(pathA, "rond-2")
+	if s := r2.status(pathA); s.Expected != "" || strings.Contains(r2.log.String(), "attention") {
+		t.Errorf("comparaison sans attendu : %+v", s)
+	}
+}

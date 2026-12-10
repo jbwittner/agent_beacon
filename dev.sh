@@ -361,12 +361,16 @@ idf() {
 }
 
 # build_firmware <écran> : version du dépôt dans main/version.h (réécrit
-# seulement s'il change), puis idf.py build.
+# seulement s'il change), puis idf.py build ; une fois compilé, la version est
+# notée comme firmware attendu de ce modèle (agent-beacon afficheur attendu,
+# dans le cache du serveur) : le serveur signale un écran qui en tourne une
+# autre.
 build_firmware() {
-  local screen=$1 version header
+  local screen=$1 version header v
   need_firmware "$screen"
   header="displays/$screen/firmware/main/version.h"
-  version="#define BEACON_VERSION \"$(repo_version)\""
+  v="$(repo_version)"
+  version="#define BEACON_VERSION \"$v\""
   [ "$(cat "$header" 2>/dev/null)" = "$version" ] || echo "$version" >"$header"
   mkdir -p "$BUILD/firmware-$screen"
   # main/CMakeLists.txt relève les sources par file(GLOB), figé au premier
@@ -379,6 +383,8 @@ build_firmware() {
     printf '%s\n' "$now" >"$list"
   fi
   idf "$screen" build
+  build_server
+  "$SERVER_BIN" afficheur attendu "$screen" "$v"
 }
 
 # firmware_port <écran> [port] : le port donné, sinon l'unique port USB de la

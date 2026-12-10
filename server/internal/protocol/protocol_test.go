@@ -144,8 +144,8 @@ var now = time.Date(2026, 12, 8, 10, 0, 0, 0, time.UTC)
 func fixture() Input {
 	ago := func(d time.Duration) time.Time { return now.Add(-d) }
 	return Input{
-		Server: "2.0.0",
-		Now:    now,
+		Server:         "2.0.0",
+		Now:            now,
 		ContextWindows: map[string]int{"claude-": 200000},
 		Samples: func(provider string, from time.Time) []display.Sample {
 			if provider != "claude" {

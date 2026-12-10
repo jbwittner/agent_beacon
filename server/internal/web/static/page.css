@@ -344,3 +344,5 @@ td.boutons { white-space: nowrap; }
 /* Bandeau « mise à jour suspendue » (page.js), sans display : hidden le cache. */
 .suspendu { margin: 12px 24px 0; padding: 8px 12px; border: 1px solid var(--orange); border-radius: 6px; background: var(--carte); color: var(--orange); font-size: 13px; }
 form.reglages .champ textarea { font-family: var(--mono, ui-monospace, monospace); font-size: 0.9em; min-width: 260px; }
+/* F45 : l'écran tourne un autre firmware que celui compilé sur ce poste. */
+.fiche p.attention { margin: 6px 0 0; padding: 6px 10px; border: 1px solid var(--orange); border-radius: 6px; color: var(--orange); font-size: 13px; }

@@ -11,6 +11,8 @@ import (
 	"testing"
 
 	"github.com/jbwittner/agent_beacon/server/internal/access"
+	"github.com/jbwittner/agent_beacon/server/internal/displays"
+	"github.com/jbwittner/agent_beacon/server/internal/paths"
 	"github.com/jbwittner/agent_beacon/server/internal/web"
 )
 
@@ -93,5 +95,22 @@ func TestAfficheurServeur(t *testing.T) {
 	err := afficheur([]string{"liberer", "/dev/cu.inconnu"})
 	if err == nil || exitCode(err) != 1 || errors.Is(err, errUnreachable) {
 		t.Errorf("refus : %v (code %d)", err, exitCode(err))
+	}
+}
+
+// afficheur attendu : écrit le firmware compilé dans le cache, sans serveur.
+func TestAfficheurAttendu(t *testing.T) {
+	homeEssai(t)
+	if err := afficheur([]string{"attendu", "round-s3", "v1.4.0-106-gd82adcb"}); err != nil {
+		t.Fatal(err)
+	}
+	cache, _ := paths.CacheDir()
+	if got := displays.ReadExpected(filepath.Join(cache, displays.ExpectedFile)); got["round-s3"] != "v1.4.0-106-gd82adcb" {
+		t.Errorf("fichier : %v", got)
+	}
+	for _, args := range [][]string{{"attendu", "round-s3"}, {"attendu", "rond s3", "1.0"}, {"attendu", "round-s3", ""}} {
+		if err := afficheur(args); err == nil || exitCode(err) != 1 {
+			t.Errorf("%v : %v", args, err)
+		}
 	}
 }

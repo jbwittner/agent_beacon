@@ -241,6 +241,17 @@ func TestDisplayCardReleased(t *testing.T) {
 	wantNotIn(t, "fiche libérée", rond, `"op":"liberer"`)
 }
 
+// F45 : un écran qui tourne un autre firmware que celui compilé sur ce poste
+// a un avertissement sur sa carte, avec la commande pour reflasher.
+func TestDisplayCardExpectedFirmware(t *testing.T) {
+	s, _, links, _ := displaySetup(t)
+	rond := card(t, displaysPage(t, s), "rond-1")
+	wantNotIn(t, "firmware à jour", rond, "celui compilé sur ce poste")
+	links.status[0].Expected = "2.1.0"
+	rond = card(t, displaysPage(t, s), "rond-1")
+	wantIn(t, "firmware ancien", rond, `class="attention"`, "Firmware 2.0.0 : celui compilé sur ce poste est 2.1.0", "<code>./dev.sh flash round-s3</code>")
+}
+
 // Sans jeton de page : fiches en lecture seule.
 func TestDisplayCardsReadOnly(t *testing.T) {
 	s, _, _, _ := displaySetup(t)

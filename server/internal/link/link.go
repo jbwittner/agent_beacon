@@ -320,6 +320,11 @@ func (l *link) onHello(h protocol.Hello) *end {
 		what = "relié, nouvel écran"
 	}
 	l.m.logf("afficheur %s : %s : %s (%s, %s, firmware %s)", l.path, what, l.name, h.ID, h.Model, h.Firmware)
+	if l.simFile == "" {
+		if exp := l.m.mismatch(h.Model, h.Firmware); exp != "" {
+			l.m.logf("afficheur %s : attention : %s tourne le firmware %s, celui compilé sur ce poste est %s (./dev.sh flash %s)", l.path, l.name, h.Firmware, exp, h.Model)
+		}
+	}
 	return l.send()
 }
 
