@@ -103,6 +103,27 @@ Toucher une ligne d'agent ou une notification (page Tout), ou une session (page 
 
 Captures : `./dev.sh captures crowpanel-p4 -o docs/afficheurs/crowpanel-p4 displays/scenarios/crowpanel-detail.txt` ; les lignes envoyées par l'écran (`> {"type":"decision",…}`) s'affichent sur la sortie.
 
+#### Transcript de la session (S36)
+
+Sans demande en attente, le détail montre **où en est la session** : l'écran envoie `focus` avec l'id de la session ouverte (`DetailState::focus_target` : session ouverte, aucune permission ni question montrée ; `FocusSync` ne l'envoie que quand cette cible change, et le retire à la fermeture), et dessine le champ `focus` des instantanés suivants ([protocole](../../protocol/README.md)). La boîte de permission, elle, ne change pas : une demande qui apparaît reprend la place et le focus est retiré.
+
+- **En-tête** : état · **mode** (« mode plan », « mode auto », « mode sans permission » en ambre) · origine.
+- **❯ dernier prompt** (deux lignes, « … »), **● dernière phrase** de l'agent.
+- **actions** (5 dernières : ✓ réussie, ✗ en échec, ● en cours, ? inachevée ; la durée d'une action en cours et celle d'un sous-agent avancent sur place à partir de `since_s`), **tâches · 3/7** (✓ ● ○, « +N »), **sous-agents · N** (2), **fichiers · N** (3, « +12 -3 » : le « − » du serveur, absent de la police à chasse fixe, s'affiche « - »). Un cadre vide n'est pas dessiné.
+- « * chargement… » tant que le focus de cette session n'est pas arrivé ; « * détail indisponible », « * session fermée »… quand le serveur le dit (`available: false`). Sans champ `focus` du tout (serveur ancien, rubrique `session_focus` non cochée), « Rien en attente pour cette session. » comme avant.
+- **Fin** ouverte depuis sa notification : le transcript et **Acquitter**.
+- Le firmware annonce `session_focus` ; sur une fiche déjà connue, cocher la case une fois dans l'onglet Afficheurs ([installation](../installation.md)).
+
+| Transcript | Plein (textes longs, emoji) | Fin, Acquitter |
+| --- | --- | --- |
+| ![Transcript d'une session au travail](crowpanel-p4/transcript.png) | ![Transcript plein](crowpanel-p4/transcript-plein.png) | ![Fin avec transcript](crowpanel-p4/transcript-termine.png) |
+
+| Chargement | Listes vides | Indisponible |
+| --- | --- | --- |
+| ![Chargement](crowpanel-p4/transcript-chargement.png) | ![Vide](crowpanel-p4/transcript-vide.png) | ![Indisponible](crowpanel-p4/transcript-indisponible.png) |
+
+Captures : `./dev.sh captures crowpanel-p4 -o docs/afficheurs/crowpanel-p4 displays/scenarios/crowpanel-transcript.txt` (instantanés des exemples avec un champ `focus`). Les emoji restent des carrés (police sans emoji).
+
 ### Alertes, pause, heure
 
 - **Comptes à rebours** : une ligne d'agent ou une session qui attend une permission montre « ◆ … 3:25 » (« attend 3:25 » sur la page d'outil), le temps avant que le serveur rende la main à l'outil sans décision, et une fine barre qui se vide. Ils avancent sur place chaque seconde (l'écran décompte `remaining_s` du dernier instantané) sans redessiner la page.
