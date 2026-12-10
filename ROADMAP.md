@@ -189,7 +189,7 @@ L'allure du CrowPanel refaite dans le style de Claude Code dans le terminal, plu
 - [x] Champ `recent`, page d'outil, détail façon boîte de permission qui se ferme dès l'appui. Fait en S32 ([plan](docs/superpowers/plans/2026-12-10-s32-crowpanel-tui.md)) : `display.Recent` (10 min) et `sessions[].recent` ; sessions récentes en gris sur Tout et les pages d'outil ; page d'outil en style terminal (abonnements, sessions sur trois lignes, plus de courbes : le hello ne demande plus `quota_history`) ; détail plein écran façon boîte de permission (planche C), fermé dès qu'un geste part, résultat dans la barre d'état (`DetailState::status`), un seul geste à la fois, tout oublié à la perte du lien ; décisions D77 à D79.
 - [x] Écrans secondaires. Fait en S33 ([plan](docs/superpowers/plans/2026-12-10-s33-crowpanel-tui.md)) : démarrage, Déconnecté et refus en cadre centré (pas de voile), pause dans la rangée des onglets et la barre d'état, message du serveur en bande ambre au-dessus de la barre d'état, économiseur à chasse fixe (heure en 48 px chiffres seulement) ; Montserrat réduite à 20 px (firmware plus petit d'environ 180 Kio) ; « ● relié · » seulement relié.
 
-**Terminé quand** : sur la carte, toutes les pages en style terminal, on autorise une vraie commande et le détail se ferme aussitôt.
+**Terminé quand** : sur la carte, toutes les pages en style terminal, on autorise une vraie commande et le détail se ferme aussitôt. Atteint en S33 : deux vraies commandes de Claude Code (Desktop) autorisées depuis le CrowPanel (« allow_once par afficheur crowpanel-p4 c285 » dans le journal du serveur), le détail s'est fermé à l'appui et la barre d'état a montré « └ envoi… » puis « └ ✓ Autorisée ». Le style terminal du CrowPanel est terminé.
 
 ## Plus tard
 
