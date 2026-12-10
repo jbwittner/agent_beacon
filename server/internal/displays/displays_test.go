@@ -249,6 +249,19 @@ func TestSettings(t *testing.T) {
 	if st := s.Settings("a", h); st.CanReply || st.Sounds || st.MaxBytes != h.Limit() {
 		t.Errorf("%+v", st)
 	}
+	// Son coupé sur la fiche : plus de sons même si l'écran sonne ; rien
+	// d'autre ne change.
+	h.Sounds = true
+	_, v = s.Snapshot()
+	if err := s.Update(v, "a", func(c *Card) { c.Muted = true }); err != nil {
+		t.Fatal(err)
+	}
+	if st := s.Settings("a", h); st.Sounds || !st.Sections[protocol.SectionQuotas] {
+		t.Errorf("muet : %+v", st)
+	}
+	if st := s.Settings("zzz", h); !st.Sounds {
+		t.Error("fiche inconnue : sons attendus")
+	}
 }
 
 func TestModeAndSymlinkKept(t *testing.T) {
@@ -424,5 +437,32 @@ func TestHelloNameAlwaysValid(t *testing.T) {
 	write(t, ok, []byte(`{"ecrans":{"a":{"nom":"`+strings.Repeat("é", MaxName)+`"}}}`))
 	if err := Open(ok).Broken(); err != nil {
 		t.Errorf("nom de %d caractères refusé : %v", MaxName, err)
+	}
+}
+
+// Son coupé : « muet » n'est écrit que vrai, et une édition à la main est
+// adoptée comme une coupure depuis la page.
+func TestMutedFile(t *testing.T) {
+	s, p := newStore(t)
+	h := hello("a")
+	h.Sounds = true
+	mustHello(t, s, h)
+	if got, _ := os.ReadFile(p); strings.Contains(string(got), "muet") {
+		t.Errorf("muet écrit sans coupure : %s", got)
+	}
+	_, v := s.Snapshot()
+	if err := s.Update(v, "a", func(c *Card) { c.Muted = true }); err != nil {
+		t.Fatal(err)
+	}
+	if got, _ := os.ReadFile(p); !strings.Contains(string(got), `"muet": true`) {
+		t.Errorf("muet absent : %s", got)
+	}
+	write(t, p, []byte(`{"ecrans":{"a":{"nom":"Rond","rubriques":{"quotas":true}}}}`))
+	if !s.Reload() || s.Settings("a", h).Sounds != true {
+		t.Error("son non rendu par l'édition à la main")
+	}
+	write(t, p, []byte(`{"ecrans":{"a":{"nom":"Rond","rubriques":{"quotas":true},"muet":true}}}`))
+	if !s.Reload() || s.Settings("a", h).Sounds {
+		t.Error("muet à la main non adopté")
 	}
 }

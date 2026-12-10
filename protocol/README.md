@@ -126,7 +126,7 @@ Tout ce que l'afficheur doit montrer. Il remplace entièrement le précédent : 
 | `paused` | pause : aucune décision acceptée (les boutons peuvent se griser) |
 | `message` | texte plein écran du serveur (firmware à mettre à jour…) ; vide : aucun |
 | `clock_s` | heure locale du serveur au moment de l'instantané, en secondes depuis minuit (22:41:07 → 81667) ; l'afficheur la fait avancer seul entre deux instantanés (horloge des onglets et de l'économiseur du CrowPanel) ; -1 : inconnue |
-| `sound` | sorte de la notification la plus urgente apparue depuis l'instantané précédent, à faire sonner **une fois** ; vide : rien. Toujours vide sans `sounds` ou sans la rubrique `notifications`, et au premier instantané d'une liaison |
+| `sound` | sorte de la notification la plus urgente apparue depuis l'instantané précédent, à faire sonner **une fois** ; vide : rien. Toujours vide sans `sounds`, sans la rubrique `notifications`, quand le son de l'écran est coupé sur sa fiche côté serveur, et au premier instantané d'une liaison |
 | `quotas` | quotas par fournisseur : `claude`, `copilot`, puis les autres |
 | `agents` | agents actifs par fournisseur (pastille du rond, mascottes), même ordre |
 | `tools` | outils suivis (onglets du CrowPanel) : `claude-code`, `opencode`, puis les autres par nom |

@@ -192,6 +192,7 @@ func TestDisplayCards(t *testing.T) {
 		`value="Rond du bureau"`, "relié par <code>/dev/cu.usbmodemA</code> depuis", "round-s3", "<code>rond-1</code>", "firmware 2.0.0",
 		"Dernier instantané : 3 412 octets sur 8 192 au plus", "2 éléments retirés",
 		`name="rubrique" value="quotas" checked`, `name="rubrique" value="sessions">`, `name="proposee" value="sessions"`,
+		`name="son" value="1" checked>`, `name="son_propose" value="1"`,
 		`"op":"liberer","ecran":"rond-1"`, `"op":"oublier","ecran":"rond-1"`,
 		"Aperçu de l'instantané", "8 192 octets au plus", `"type": "snapshot"`)
 	wantNotIn(t, "fiche reliée", rond, "Nouvel écran", `"op":"reprendre"`)
@@ -322,6 +323,28 @@ func TestDisplayActions(t *testing.T) {
 	wantIn(t, "retour fiche", body, `class="retour ok"`, "Rond de l&#39;entrée", `id="afficheurs-version" value="`+v+`" hx-swap-oob="true"`)
 	if !slices.Contains(links.Calls(), "fiche rond-1") {
 		t.Errorf("liaison non prévenue : %v", links.Calls())
+	}
+	// Son : coupé quand la case modifiable est décochée, rendu quand elle est
+	// cochée ; sans « son_propose » (case grisée), la fiche garde son réglage.
+	sonForm := func(extra url.Values) url.Values {
+		form := url.Values{"op": {"fiche"}, "version": {ver()}, "ecran": {"rond-1"}, "nom": {"Rond de l'entrée"}, "proposee": {"quotas"}, "rubrique": {"quotas"}}
+		for k, v := range extra {
+			form[k] = v
+		}
+		return form
+	}
+	muted := func() bool { f, _ := store.Snapshot(); return f.Cards["rond-1"].Muted }
+	if code, body := do(sonForm(url.Values{"son_propose": {"1"}})); code != http.StatusOK || !muted() || !strings.Contains(body, "son coupé") {
+		t.Fatalf("couper : %d %s", code, body)
+	}
+	if code, body := do(sonForm(nil)); code != http.StatusOK || !muted() {
+		t.Fatalf("case grisée : son rendu %d %s", code, body)
+	}
+	if page := card(t, displaysPage(t, s), "rond-1"); !strings.Contains(page, `name="son" value="1">`) {
+		t.Errorf("case Son cochée malgré la coupure :\n%s", page)
+	}
+	if code, body := do(sonForm(url.Values{"son_propose": {"1"}, "son": {"1"}})); code != http.StatusOK || muted() || strings.Contains(body, "son coupé") {
+		t.Fatalf("rendre : %d %s", code, body)
 	}
 	// Le nouvel écran enregistré n'est plus « nouveau ».
 	if code, body := do(url.Values{"op": {"fiche"}, "version": {ver()}, "ecran": {"proto-9abc"}, "nom": {"Maquette"}, "proposee": {"quotas"}}); code != http.StatusOK {

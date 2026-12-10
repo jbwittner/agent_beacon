@@ -47,7 +47,10 @@ type Card struct {
 	Model    string                    `json:"modele"`
 	Firmware string                    `json:"firmware"`
 	Sections map[protocol.Section]bool `json:"rubriques"`
-	Seen     time.Time                 `json:"vu"`
+	// Muted : son coupé depuis la page ; l'écran ne reçoit plus de `sound`
+	// (absent = faux : un écran qui sonne sonne tant qu'on ne le coupe pas).
+	Muted bool      `json:"muet,omitempty"`
+	Seen  time.Time `json:"vu"`
 }
 
 // File : le contenu d'afficheurs.json.
@@ -425,19 +428,21 @@ func (s *Store) AddExtraUSB(version, id string) error {
 
 // Settings : ce que la liaison de l'écran h envoie : rubriques de sa fiche
 // (ou les défauts d'une nouvelle) annoncées par lui, taille maximale, réponses
-// et sons d'après son hello.
+// d'après son hello, sons d'après son hello sauf son coupé sur la fiche.
 func (s *Store) Settings(id string, h protocol.Hello) protocol.Settings {
 	s.mu.Lock()
 	card, ok := s.file.Cards[id]
 	var ticked map[protocol.Section]bool
+	muted := false
 	if ok {
 		ticked = cloneSections(card.Sections)
+		muted = card.Muted
 	}
 	s.mu.Unlock()
 	if !ok {
 		ticked = defaults(h)
 	}
-	out := protocol.Settings{Sections: map[protocol.Section]bool{}, MaxBytes: h.Limit(), CanReply: h.CanReply, Sounds: h.Sounds}
+	out := protocol.Settings{Sections: map[protocol.Section]bool{}, MaxBytes: h.Limit(), CanReply: h.CanReply, Sounds: h.Sounds && !muted}
 	for _, sec := range protocol.Offered(h) {
 		if ticked[sec] {
 			out.Sections[sec] = true

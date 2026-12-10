@@ -361,10 +361,14 @@
         {{- if .Offered}}<input type="hidden" name="proposee" value="{{.Name}}">{{end}}
       {{- end}}
       </fieldset>
+      <fieldset class="rubriques"><legend>Son</legend>
+        <label{{if not .SoundOffered}} class="grisee" title="l'écran annonce qu'il ne sonne pas"{{end}}><input type="checkbox" name="son" value="1"{{if .Sound}} checked{{end}}{{if not .SoundOffered}} disabled{{end}}> Sonner aux notifications</label>
+        {{- if .SoundOffered}}<input type="hidden" name="son_propose" value="1">{{end}}
+      </fieldset>
       <button type="submit" class="petit autoriser">Enregistrer</button>
     </form>
     {{- else}}
-    <p class="desc">Rubriques : {{range .Sections}}<span class="rubrique{{if not .Offered}} grisee{{end}}">{{if .Checked}}☑{{else}}☐{{end}} {{.Label}}</span> {{end}}</p>
+    <p class="desc">Rubriques : {{range .Sections}}<span class="rubrique{{if not .Offered}} grisee{{end}}">{{if .Checked}}☑{{else}}☐{{end}} {{.Label}}</span> {{end}} · Son : <span class="rubrique{{if not .SoundOffered}} grisee{{end}}">{{if .Sound}}☑ sonne{{else}}☐ coupé{{end}}</span></p>
     {{- end}}
     {{- if $.LinkEdit}}{{if or .Linked .Released (and $.CardsEdit (not .NoCard))}}
     <p class="boutons">

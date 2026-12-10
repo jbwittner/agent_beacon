@@ -94,6 +94,7 @@ type cardView struct {
 	Seen                      when   // dernier hello enregistré dans la fiche
 	Size                      string // dernier instantané : taille, maximum, retraits
 	Sections                  []sectionBox
+	Sound, SoundOffered       bool // case « Son » cochée (pas de son coupé sur la fiche) ; grisée si l'écran annonce qu'il ne sonne pas
 	Preview                   displayView
 }
 
@@ -259,6 +260,9 @@ func (s *Server) cardView(id string, c displays.Card, hasCard bool, st link.Stat
 	for _, sec := range protocol.Catalog {
 		cv.Sections = append(cv.Sections, sectionBox{Name: sec, Label: sectionLabels[sec], Checked: c.Sections[sec], Offered: slices.Contains(offered, sec)})
 	}
+	// Son : modifiable tant que le hello de l'écran ne dit pas qu'il ne sonne
+	// pas (sans hello depuis le démarrage, on ne sait pas : modifiable).
+	cv.Sound, cv.SoundOffered = !c.Muted, !helloed || st.Hello.Sounds
 	settings, title := s.screenSettings(id, c, st, helloed)
 	cv.Preview = previewView(title, in, settings)
 	return cv
@@ -272,6 +276,7 @@ func (s *Server) screenSettings(id string, c displays.Card, st link.Status, hell
 		return s.Displays.Settings(id, st.Hello), "Instantané que reçoit cet écran"
 	}
 	out := protocol.AllSettings()
+	out.Sounds = !c.Muted
 	for _, sec := range protocol.Catalog {
 		out.Sections[sec] = c.Sections[sec]
 	}
@@ -465,6 +470,7 @@ func (s *Server) displayAction(op string, r *http.Request) (string, error) {
 		}
 		ticked := r.PostForm["rubrique"]
 		var secs []string
+		var muted bool
 		err := s.Displays.Update(version, id, func(c *displays.Card) {
 			c.Name = name
 			for _, p := range r.PostForm["proposee"] {
@@ -474,6 +480,11 @@ func (s *Server) displayAction(op string, r *http.Request) (string, error) {
 				}
 				c.Sections[sec] = slices.Contains(ticked, p)
 			}
+			// « son_propose » : la case Son était modifiable ; décochée = son coupé.
+			if r.PostFormValue("son_propose") != "" {
+				c.Muted = r.PostFormValue("son") == ""
+			}
+			muted = c.Muted
 			for _, sec := range protocol.Catalog {
 				if c.Sections[sec] {
 					secs = append(secs, sectionLabels[sec])
@@ -487,6 +498,9 @@ func (s *Server) displayAction(op string, r *http.Request) (string, error) {
 		what := "aucune rubrique"
 		if len(secs) > 0 {
 			what = "rubriques " + strings.Join(secs, ", ")
+		}
+		if muted {
+			what += ", son coupé"
 		}
 		return fmt.Sprintf("Fiche « %s » enregistrée : %s ; appliquée au prochain instantané.", name, what), nil
 	case "oublier":
