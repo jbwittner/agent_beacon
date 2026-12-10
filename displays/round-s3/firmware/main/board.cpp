@@ -277,7 +277,7 @@ void start() {
   rgb();
   touch();
   lvgl();
-  backlight(80);
+  backlight(80);  // kBacklightOn de main.cpp
 }
 
 void backlight(uint8_t percent) {

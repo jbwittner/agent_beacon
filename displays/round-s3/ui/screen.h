@@ -12,7 +12,9 @@
 // Par-dessus les pages : les notifications en plein écran (NoticeView, un
 // appui = la suivante), le message du serveur (un appui le masque), et hors
 // liaison l'écran de démarrage (version, identifiant) jusqu'au premier
-// instantané, « Déconnecté » ou le refus du serveur (Cover).
+// instantané, « Déconnecté » ou le refus du serveur (Cover). Économiseur
+// (SaverView, sous les notifications) après 5 min sans agent actif ni
+// toucher ; un toucher, un agent actif ou une notification le réveille.
 #pragma once
 
 #include <lvgl.h>
@@ -28,6 +30,8 @@
 #include "page_agents.h"
 #include "page_quota.h"
 #include "pager.h"
+#include "saver.h"
+#include "saver_view.h"
 
 namespace beacon::round_s3 {
 
@@ -47,6 +51,10 @@ class Screen {
   std::function<void(const std::string& kind)> on_sound;
   std::function<void(const Result& r)> on_result;
 
+  // saver_on : l'économiseur est montré (le firmware baisse alors le
+  // rétroéclairage).
+  bool saver_on() const { return saver_shown_; }
+
  private:
   static void on_gesture(lv_event_t* e);
   void draw(const Link& link);
@@ -64,12 +72,15 @@ class Screen {
   lv_obj_t* content_ = nullptr;  // la page
   lv_obj_t* dots_ = nullptr;     // points de page
   lv_obj_t* pause_ = nullptr;    // anneau de points orange, en pause
-  std::unique_ptr<NoticeView> notices_;  // sur lv_layer_top, dans cet ordre
+  std::unique_ptr<SaverView> saver_view_;  // sur lv_layer_top, dans cet ordre
+  std::unique_ptr<NoticeView> notices_;
   std::unique_ptr<Cover> message_;
   std::unique_ptr<Cover> full_;
   bool message_tapped_ = false;
   std::string message_hidden_;      // message masqué par un appui (revient s'il change)
   std::string provider_ = "claude";  // fournisseur de la dernière page montrée
+  Saver saver_;
+  bool saver_shown_ = false;
   PageQuota quota_;
   PageAgents agents_;
 };

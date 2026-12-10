@@ -110,8 +110,9 @@ Screen::Screen() {
   }
   lv_obj_add_flag(pause_, LV_OBJ_FLAG_HIDDEN);
 
-  // Par-dessus les pages, dans cet ordre (lv_layer_top) : notifications,
-  // message du serveur, plein écran hors liaison.
+  // Par-dessus les pages, dans cet ordre (lv_layer_top) : économiseur,
+  // notifications, message du serveur, plein écran hors liaison.
+  saver_view_ = std::make_unique<SaverView>(lv_layer_top());
   notices_ = std::make_unique<NoticeView>(lv_layer_top());
   message_ = std::make_unique<Cover>(lv_layer_top());
   message_->on_tap = [this] { message_tapped_ = true; };
@@ -132,7 +133,17 @@ void Screen::show(Link& link, uint64_t now_ms) {
     draw(link);
   }
   if (linked && pager_.current() == kAgents) agents_.tick(link, now_ms);
-  notices_->show(link, now_ms);
+  // Économiseur : un appui récent (moins de 250 ms) ou une notification à
+  // l'écran le réveillent et relancent son délai.
+  if (lv_display_get_inactive_time(nullptr) < 250) saver_.touch(now_ms);
+  if (notices_->show(link, now_ms)) saver_.touch(now_ms);
+  saver_.update(linked && any_active(link.snapshot()), now_ms);
+  saver_shown_ = linked && saver_.on();
+  if (saver_shown_) {
+    saver_view_->show(link.snapshot(), link.count_up(link.snapshot().clock_s, now_ms));
+  } else {
+    saver_view_->hide();
+  }
   show_covers(link);
 }
 

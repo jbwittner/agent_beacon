@@ -23,6 +23,8 @@
 namespace {
 
 constexpr TickType_t kLoopPeriod = pdMS_TO_TICKS(10);  // Link::tick au moins toutes les 100 ms ; bips au pas de 10 ms
+constexpr uint8_t kBacklightOn = 80;
+constexpr uint8_t kBacklightSaver = 15;  // économiseur, comme le CrowPanel
 
 uint64_t now_ms() { return uint64_t(esp_timer_get_time() / 1000); }
 
@@ -52,6 +54,7 @@ extern "C" void app_main() {
   };
 
   beacon::Link::State shown = beacon::Link::State::Disconnected;
+  bool saver = false;  // économiseur montré : rétroéclairage baissé
   char buf[2048];
   for (;;) {
     uint64_t now = now_ms();
@@ -61,8 +64,14 @@ extern "C" void app_main() {
     link.tick(now);
     screen->show(link, now);
     beacon::Link::State state = link.state();
+    bool saver_now = screen->saver_on();
     lvgl_port_unlock();
     board::buzzer(beeps.on(now_ms()));
+    if (saver_now != saver) {
+      saver = saver_now;
+      board::backlight(saver ? kBacklightSaver : kBacklightOn);
+      serial::log("economiseur : %s", saver ? "allume" : "eteint");
+    }
     if (state != shown) {
       shown = state;
       serial::log("liaison : %s", state == beacon::Link::State::Linked       ? "reliee"

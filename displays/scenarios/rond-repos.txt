@@ -1,0 +1,21 @@
+// Captures du rond au repos : économiseur après 5 min sans agent actif ni
+// toucher (heure, quotas en discret, mascottes qui font le tour du cadran),
+// réveil au toucher, puis réveil par une notification.
+//   ./dev.sh captures round-s3 -o docs/afficheurs/round-s3 displays/scenarios/rond-repos.txt
+// Format : en-tête de server/internal/scenario/scenario.go. Instantanés tirés
+// de protocol/examples/snapshot-round-s3.json : plus rien ne travaille ni
+// n'attend (heure du serveur : 10:00).
+
+{"type":"snapshot","seq":1,"server":"2.0.0","paused":false,"message":"","clock_s":36000,"sound":"","quotas":[{"provider":"claude","name":"Claude","title":"","detail":"","windows":[{"name":"five_hour","caption":"Session 5 h","level":"normal","percent":62,"arc":62,"value":"62 %","reset":"reset dans 1 h 30","reset_in_s":5400,"count":"","history":[]},{"name":"seven_day","caption":"7 jours","level":"warning","percent":83,"arc":83,"value":"83 %","reset":"reset dans 3 j 4 h","reset_in_s":273600,"count":"","history":[]}],"refresh":"Maj : 7 min","age_s":180,"next_in_s":420,"stale":false,"test":true},{"provider":"copilot","name":"Copilot","title":"","detail":"","windows":[{"name":"month","caption":"Crédits du mois","level":"normal","percent":40,"arc":40,"value":"40 %","reset":"reset dans 23 j","reset_in_s":1987200,"count":"2 371 / 6 000","history":[]}],"refresh":"Maj : 1 min","age_s":60,"next_in_s":60,"stale":false,"test":true}],"agents":[{"provider":"claude","name":"Claude","count":0,"badge":"","running":0,"waiting":0,"activity":"idle"},{"provider":"copilot","name":"Copilot","count":0,"badge":"","running":0,"waiting":0,"activity":"idle"}],"tools":[],"sessions":[{"id":"claude-code/sess-3","tool":"claude-code","label":"Claude · Terminal","provider":"claude","project":"notes","title":"Ranger les brouillons","name":"notes · Ranger les brouillons","model":"claude-sonnet-5-5","branch":"","state":"done","state_label":"Au repos","autonomous":false,"context":"","context_percent":-1,"duration":"3 h 00","duration_s":10800,"via":""}],"sessions_more":0,"requests":[],"requests_more":0,"notifications":[],"notifications_more":0,"more":""}
+@wait 301000
+@shot rond-economiseur
+@touch 240 240
+@wait 500
+@shot rond-reveil
+
+// --- De nouveau au repos, puis une session finit : la notification le réveille ---
+@wait 301000
+{"type":"snapshot","seq":1,"server":"2.0.0","paused":false,"message":"","clock_s":36000,"sound":"done","quotas":[{"provider":"claude","name":"Claude","title":"","detail":"","windows":[{"name":"five_hour","caption":"Session 5 h","level":"normal","percent":62,"arc":62,"value":"62 %","reset":"reset dans 1 h 30","reset_in_s":5400,"count":"","history":[]},{"name":"seven_day","caption":"7 jours","level":"warning","percent":83,"arc":83,"value":"83 %","reset":"reset dans 3 j 4 h","reset_in_s":273600,"count":"","history":[]}],"refresh":"Maj : 7 min","age_s":180,"next_in_s":420,"stale":false,"test":true},{"provider":"copilot","name":"Copilot","title":"","detail":"","windows":[{"name":"month","caption":"Crédits du mois","level":"normal","percent":40,"arc":40,"value":"40 %","reset":"reset dans 23 j","reset_in_s":1987200,"count":"2 371 / 6 000","history":[]}],"refresh":"Maj : 1 min","age_s":60,"next_in_s":60,"stale":false,"test":true}],"agents":[{"provider":"claude","name":"Claude","count":0,"badge":"","running":0,"waiting":0,"activity":"idle"},{"provider":"copilot","name":"Copilot","count":0,"badge":"","running":0,"waiting":0,"activity":"idle"}],"tools":[],"sessions":[{"id":"claude-code/sess-3","tool":"claude-code","label":"Claude · Terminal","provider":"claude","project":"notes","title":"Ranger les brouillons","name":"notes · Ranger les brouillons","model":"claude-sonnet-5-5","branch":"","state":"done","state_label":"Au repos","autonomous":false,"context":"","context_percent":-1,"duration":"3 h 00","duration_s":10800,"via":""}],"sessions_more":0,"requests":[],"requests_more":0,"notifications":[{"id":"claude-code/sess-3#1796810400","seq":1796810400,"kind":"done","title":"Terminé","session":"notes · Ranger les brouillons","project":"notes","label":"Claude · Terminal","tool":"claude-code","provider":"claude","session_id":"claude-code/sess-3","request_id":"","since_text":"il y a 25 min","since_s":1500,"new":true}],"notifications_more":0,"more":""}
+@wait 500
+@shot rond-reveil-notification
+@quit
