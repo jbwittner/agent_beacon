@@ -21,7 +21,7 @@ Ce document est mis à jour à chaque outil ajouté au projet.
 | Node (`npx`) | version de Homebrew | génération des polices (`./dev.sh fonts`, `lv_font_conv` 1.5.3) |
 | Pilote WCH CH34x | 2.1 | port série du CrowPanel |
 
-Les composants des firmwares (LVGL 9.5.0, `esp_lvgl_port`, pilotes d'écran) sont épinglés par chaque firmware (`dependencies.lock`) et téléchargés par `idf.py` à la première compilation. Les simulateurs graphiques prennent la même version de LVGL, téléchargée une fois par `dev.sh` dans `.cache/lvgl/` (archive GitHub du tag, empreinte vérifiée : [afficheurs/crowpanel-p4.md](afficheurs/crowpanel-p4.md#compilation-sur-le-poste)).
+Les composants des firmwares (LVGL 9.5.0, `esp_lvgl_port`, pilotes d'écran) sont épinglés par chaque firmware (`dependencies.lock`) et téléchargés par `idf.py` à la première compilation. Les simulateurs graphiques prennent la même version de LVGL, téléchargée une fois par `dev.sh` dans `.cache/lvgl/` (archive GitHub du tag, empreinte vérifiée : [afficheurs/crowpanel-p4.md](afficheurs/crowpanel-p4.md#compilation-sur-le-poste)). La police à chasse fixe du CrowPanel (JetBrains Mono 2.304, licence OFL) est téléchargée de la même façon par `./dev.sh fonts crowpanel-p4` dans `.cache/fonts/` (archive de la version publiée, empreinte vérifiée, seules les deux TTF et la licence gardées) ; compiler n'en a pas besoin, les polices générées sont commitées.
 
 ## Pas à pas
 

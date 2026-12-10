@@ -189,6 +189,12 @@ LVGL_SHA256=34a955cdf3a2d005507b704e87357af669a114523b6d3f77b5344fdc68717bc6
 LVGL_CACHE=.cache/lvgl
 LVGL_DIR="$LVGL_CACHE/lvgl-$LVGL_VERSION"
 LV_FONT_CONV="lv_font_conv@1.5.3"   # version figée : polices reproductibles
+# Police à chasse fixe des pages en style terminal (CrowPanel) : JetBrains
+# Mono (licence OFL), archive de la version publiée, empreinte vérifiée,
+# seules les deux TTF et la licence gardées dans .cache/.
+MONO_VERSION=2.304
+MONO_SHA256=6f6376c6ed2960ea8a963cd7387ec9d76e3f629125bc33d1fdcd7eb7012f7bbf
+MONO_DIR=".cache/fonts/jetbrains-mono-$MONO_VERSION"
 SCREENS=(crowpanel-p4 round-s3)     # écrans qui ont un simulateur graphique
 
 need_sdl2() {
@@ -277,9 +283,70 @@ captures() {
   "$SIM_BIN" -captures "$dir" "$scenario"
 }
 
+# mono_sources : JetBrains Mono Regular et Bold dans $MONO_DIR, téléchargées
+# et vérifiées au premier besoin.
+mono_sources() {
+  [ -f "$MONO_DIR/.verifie" ] && return 0
+  local archive=".cache/fonts/jetbrains-mono-$MONO_VERSION.zip" sum
+  mkdir -p ".cache/fonts"
+  echo "Téléchargement de JetBrains Mono $MONO_VERSION (~5 Mo, une seule fois)..." >&2
+  curl -fL# --proto '=https' --retry 2 -o "$archive.part" \
+    "https://github.com/JetBrains/JetBrainsMono/releases/download/v$MONO_VERSION/JetBrainsMono-$MONO_VERSION.zip"
+  sum="$(shasum -a 256 "$archive.part" | cut -d' ' -f1)"
+  if [ "$sum" != "$MONO_SHA256" ]; then
+    rm -f "$archive.part"
+    echo "empreinte de l'archive JetBrains Mono inattendue : $sum (attendue $MONO_SHA256) ; rien gardé" >&2
+    exit 1
+  fi
+  rm -rf "$MONO_DIR"
+  mkdir -p "$MONO_DIR"
+  unzip -q -j "$archive.part" fonts/ttf/JetBrainsMono-Regular.ttf fonts/ttf/JetBrainsMono-Bold.ttf OFL.txt -d "$MONO_DIR"
+  rm -f "$archive.part"
+  echo "$MONO_SHA256" >"$MONO_DIR/.verifie"
+}
+
+# Symboles des pages en style terminal, en plus du texte : blocs pleins et
+# huitièmes (barres), ombre légère, ● ○ ◆, ✓ ✗, et ❯ ⎿ ✻ ⏸ avec leurs
+# remplaçants └ ‖. Les requis manquants font échouer la génération ; un
+# facultatif manquant est seulement signalé (l'écran prend son remplaçant).
+MONO_SYMS="0x2588-0x258F,0x2591,0x25CF,0x25CB,0x25C6,0x2713,0x2717,0x276F,0x23BF,0x273B,0x23F8,0x2514,0x2016"
+MONO_REQUIRED="2588 2589 258A 258B 258C 258D 258E 258F 2591 25CF 25CB 25C6 2713 2717"
+MONO_OPTIONAL="276F 23BF 273B 23F8 2514 2016"
+
+# mono_font <ttf> <taille> <nom> <sortie> <plage texte> : lv_font_conv refuse
+# une plage sans aucun glyphe ; un symbole facultatif absent de la police est
+# retiré de la liste et la génération relancée, un requis absent arrête tout.
+mono_font() {
+  local syms="$MONO_SYMS" err cp
+  while :; do
+    if err="$(npx --yes "$LV_FONT_CONV" --no-compress --no-prefilter --bpp 4 --size "$2" \
+      --font "$1" --range "$5,$syms" \
+      --format lvgl --lv-include lvgl.h --lv-font-name "$3" --force-fast-kern-format -o "$4" 2>&1 >/dev/null)"; then
+      return 0
+    fi
+    cp="$(printf '%s' "$err" | sed -n 's/.*in range 0x\([0-9a-fA-F]*\)-0x.*/\1/p' | head -1 | tr 'a-f' 'A-F')"
+    case " $MONO_OPTIONAL " in
+      *" $cp "*) syms="$(printf '%s' ",$syms," | sed "s/,0x$cp,/,/; s/^,//; s/,$//")" ;;
+      *) echo "$err" >&2; return 1 ;;
+    esac
+  done
+}
+
+# mono_check <fichier.c> : chaque code point requis a son glyphe (lv_font_conv
+# écrit /* U+XXXX "…" */ devant chacun).
+mono_check() {
+  local c missing="" absent=""
+  for c in $MONO_REQUIRED; do grep -q "U+$c " "$1" || missing="$missing U+$c"; done
+  for c in $MONO_OPTIONAL; do grep -q "U+$c " "$1" || absent="$absent U+$c"; done
+  [ -z "$absent" ] || echo "$1 : glyphes facultatifs absents (remplaçants utilisés) :$absent" >&2
+  [ -z "$missing" ] || { echo "$1 : glyphes requis absents :$missing" >&2; return 1; }
+}
+
 # fonts <écran> : régénère les polices de displays/<écran>/ui/fonts (Montserrat
 # Medium de LVGL, ASCII + Latin-1 + ponctuation française, et les symboles
-# intégrés de LVGL) par lv_font_conv (npx, Node.js). Les .c générés sont
+# intégrés de LVGL) par lv_font_conv (npx, Node.js), puis, si le fichier
+# « mono » existe, les polices à chasse fixe qu'il liste (« 14 Regular »,
+# « 14 Bold ») : beacon_mono_14, beacon_mono_14_bold. Les .c générés sont
 # commités : compiler n'a pas besoin de Node.
 fonts() {
   [ $# -eq 1 ] || { echo "Usage : ./dev.sh fonts <écran>" >&2; exit 2; }
@@ -306,6 +373,23 @@ fonts() {
     rm -f "$out/$name.c.bak"
     echo "$out/$name.c"
   done
+  [ -f "$out/mono" ] || return 0
+  mono_sources
+  local weight file
+  while read -r size weight; do
+    [ -n "$size" ] || continue
+    case "$weight" in
+      Regular) name="beacon_mono_$size" ;;
+      Bold) name="beacon_mono_${size}_bold" ;;
+      *) echo "$out/mono : graisse inconnue « $weight » (Regular ou Bold)" >&2; exit 1 ;;
+    esac
+    file="$MONO_DIR/JetBrainsMono-$weight.ttf"
+    mono_font "$file" "$size" "$name" "$out/$name.c" "$text"
+    sed -i.bak -e "s|--font [^ ]*/JetBrainsMono-|--font JetBrainsMono-|" -e "s| -o [^ ]*$||" "$out/$name.c"
+    rm -f "$out/$name.c.bak"
+    mono_check "$out/$name.c" || exit 1
+    echo "$out/$name.c"
+  done <"$out/mono"
 }
 
 # --- ESP-IDF -----------------------------------------------------------------
