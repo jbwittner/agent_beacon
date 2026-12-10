@@ -1,4 +1,4 @@
-, détail d'une session à la demande (`SessionDetail`, capacité `Detailer`, `Detail`). |# Le serveur
+# Le serveur
 
 `agent-beacon` est le programme du poste (Go, sans cgo, sous [`server/`](../server/)). À terme, il reçoit les événements de Claude Code et d'opencode, tient les sessions et les demandes de permission, calcule ce que chaque afficheur doit montrer et le pousse aux écrans par USB série et à l'interface web. Pour l'instant, c'est son **socle** et son **cœur** : il démarre, lit sa configuration, prend son verrou, ouvre son journal, vérifie les outils suivis, lance le cœur et ses sources, [Claude Code](sources.md#claude-code) (hooks relayés par `beacon-hook`) et [opencode](sources.md#opencode) (service local), les [quotas](sources.md#quotas-claude-et-copilot) de Claude et de Copilot, la [page de suivi](interface.md), qui sait agir, et l'[icône de barre des menus](interface.md#icône-de-barre-des-menus), puis attend l'arrêt.
 
@@ -73,7 +73,7 @@ L'ancien beacon-host (tag `v1.4.0`) utilisait les mêmes dossiers. Ce qu'il a la
 | `internal/serial` | Port série brut d'un écran, sans dépendance ni cgo : `/dev/cu.*` seulement (`OpenPTY` : le pty d'un simulateur), ouvert en exclusivité, DTR et RTS baissés, `HUPCL` retiré, écriture bornée à 2 s plus le temps de passer les octets, fermeture à 2 s (voir [Port série](#port-série)). |
 | `internal/link` | Liaisons USB avec les afficheurs : une par port (poignée de main, instantanés, gestes contrôlés, battement, délais, carte figée) et le gestionnaire des ports (candidats, exclusions, libérer / reprendre / réessayer, plusieurs écrans, identifiant en double refusé) — voir [Liaison USB](#liaison-usb). `Status` garde le dernier `hello` de chaque écran (rubriques proposées, aperçu de la page). |
 | `internal/pty` | Terminal virtuel en Go pur (`/dev/ptmx`, macOS et Linux), pour piloter Claude Code dans les tests de bout en bout ; `Pair` donne une paire sans programme (faux port série des tests). |
-| `internal/core` | Cœur : modèle commun (session, demande, décision, notification, quota), interface des sources, cycle des demandes, file de notifications. |
+| `internal/core` | Cœur : modèle commun (session, demande, décision, notification, quota), interface des sources, cycle des demandes, file de notifications, détail d'une session à la demande (`SessionDetail`, capacité `Detailer`, `Detail`). |
 | `internal/display` | Règles d'affichage : textes français, durées, niveaux de quota, compteur d'agents, libellés ; paquet pur testé en tableaux. |
 | `internal/protocol` | Protocole serveur ↔ afficheurs : messages, limites, lecture tolérante, catalogue des rubriques, instantané limité aux rubriques d'une fiche et à la taille maximale d'un écran ([protocol/README.md](../protocol/README.md), voir [Protocole](#protocole)). |
 | `internal/sources/fake` | Source factice, pilotée par les tests du cœur. |

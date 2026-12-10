@@ -260,7 +260,7 @@
     <div>
       <h3>Actions</h3>
       {{- if .Actions}}
-      <ul class="lignes">{{range .Actions}}<li class="action-{{.Status}}"><span class="marque">{{if eq .Status "ok"}}✓{{else if eq .Status "error"}}✗{{else}}…{{end}}</span> <code>{{.Tool}}{{if .Arg}}({{.Arg}}){{end}}</code> <span class="desc">{{.Duration}}</span></li>{{end}}</ul>
+      <ul class="lignes">{{range .Actions}}<li class="action-{{.Status}}"><span class="marque">{{if eq .Status "ok"}}✓{{else if eq .Status "error"}}✗{{else if eq .Status "unknown"}}?{{else}}…{{end}}</span> <code>{{.Tool}}{{if .Arg}}({{.Arg}}){{end}}</code> {{if .StartMS}}<span class="desc" data-debut="{{.StartMS}}"></span>{{else if eq .Status "unknown"}}<span class="desc" title="jamais terminée : la session est au repos">inachevée</span>{{else}}<span class="desc">{{.Duration}}</span>{{end}}</li>{{end}}</ul>
       {{- else}}
       <p class="vide">Aucune action.</p>
       {{- end}}
@@ -274,7 +274,7 @@
     {{- if .Agents}}
     <div>
       <h3>Sous-agents · {{len .Agents}}</h3>
-      <ul class="lignes">{{range .Agents}}<li>{{.Description}}{{if .Kind}} <span class="desc">{{.Kind}}</span>{{end}} <span class="desc">depuis {{.Since}}</span></li>{{end}}</ul>
+      <ul class="lignes">{{range .Agents}}<li>{{.Description}}{{if .Kind}} <span class="desc">{{.Kind}}</span>{{end}} <span class="desc">depuis <span data-debut="{{.StartMS}}"></span></span></li>{{end}}</ul>
     </div>
     {{- end}}
     {{- if .Files}}

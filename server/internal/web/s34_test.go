@@ -168,3 +168,32 @@ func panelOf(body string) string {
 	}
 	return body[i:min(len(body), i+600)]
 }
+
+// Une action en cours : le panneau ne change pas avec le temps (la page
+// décompte data-debut), il n'est donc pas remplacé sous le pointeur.
+func TestDetailPanelStable(t *testing.T) {
+	s, src, _ := detailSetup(t, core.Capabilities{Detail: true})
+	src.SetDetail("s1", core.SessionDetail{Actions: []core.Action{{Tool: "Bash", Arg: "sleep 9", Status: core.ActionRunning, Started: t0.Add(-2 * time.Second)}}})
+	at := t0
+	s.Now = func() time.Time { return at }
+	first := panelOf(get(t, s, "GET", "127.0.0.1:7342", "/?session=essai/s1").Body.String())
+	at = t0.Add(1700 * time.Millisecond)
+	second := panelOf(get(t, s, "GET", "127.0.0.1:7342", "/?session=essai/s1").Body.String())
+	if first != second {
+		t.Errorf("panneau changé avec le temps :\n%s\n---\n%s", first, second)
+	}
+	if !strings.Contains(first, `data-debut="`) {
+		t.Errorf("durée en cours sans data-debut : %s", first)
+	}
+}
+
+// Session au repos : un appel jamais terminé n'est plus « en cours ».
+func TestDetailInactiveSession(t *testing.T) {
+	s, src, _ := detailSetup(t, core.Capabilities{Detail: true})
+	src.Sink().Session(core.Session{ID: "s1", Tool: "claude-code", Title: "Ma session", Project: "projet", State: core.Done})
+	src.SetDetail("s1", core.SessionDetail{Actions: []core.Action{{Tool: "Bash", Arg: "make", Status: core.ActionRunning, Started: t0.Add(-time.Hour)}}})
+	panel := panelOf(get(t, s, "GET", "127.0.0.1:7342", "/?session=essai/s1").Body.String())
+	if !strings.Contains(panel, "action-unknown") || strings.Contains(panel, "data-debut") {
+		t.Errorf("action d'une session au repos : %s", panel)
+	}
+}

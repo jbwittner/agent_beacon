@@ -53,6 +53,33 @@ function decompte() {
 }
 setInterval(decompte, 1000);
 
+// Durées qui courent dans le détail d'une session (data-debut, en ms Unix,
+// donné par le serveur) : comptées ici, comme display.ActionDuration, pour
+// que le morceau ne change pas à chaque seconde (un morceau remplacé sous
+// le pointeur perd le clic).
+function duree(ms) {
+  const d = Math.max(0, ms);
+  if (d < 10000) {
+    const dixiemes = Math.floor(d / 100);
+    return Math.floor(dixiemes / 10) + "," + (dixiemes % 10) + " s";
+  }
+  const s = Math.floor(d / 1000);
+  if (s < 60) return s + " s";
+  if (s < 3600) return Math.floor(s / 60) + ":" + String(s % 60).padStart(2, "0");
+  const h = Math.floor(s / 3600);
+  if (h < 24) return h + " h " + String(Math.floor(s / 60) % 60).padStart(2, "0");
+  const j = Math.floor(h / 24);
+  return h % 24 ? j + " j " + (h % 24) + " h" : j + " j";
+}
+function compte() {
+  for (const el of document.querySelectorAll("[data-debut]")) {
+    el.textContent = duree(Date.now() - Number(el.dataset.debut));
+  }
+}
+setInterval(compte, 1000);
+document.body.addEventListener("htmx:afterSwap", compte);
+compte();
+
 // Tri et filtre des tableaux (S18) : présentation seulement, dans la page.
 // Un clic sur un en-tête « triable » trie la colonne (puis inverse) ; la clé
 // est l'attribut data-tri de la cellule (date en ms, nombre) ou son texte.

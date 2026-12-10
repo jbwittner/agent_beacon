@@ -113,28 +113,52 @@ type DetailView struct {
 	FilesCount         int
 }
 
-// ActionView : une action. Status : running, ok, error.
-type ActionView struct{ Tool, Arg, Status, Duration string }
+// ActionView : une action. Status : running, ok, error, unknown (jamais
+// terminée, session au repos). Duration : vide pour une action en cours,
+// dont StartMS (ms Unix) donne le début à décompter.
+type ActionView struct {
+	Tool, Arg, Status, Duration string
+	StartMS                     int64
+}
 
 // TaskView : une tâche. Status : todo, active, done.
 type TaskView struct{ Text, Status string }
 
-// AgentView : un sous-agent en cours.
-type AgentView struct{ Description, Kind, Since string }
+// AgentView : un sous-agent en cours ; StartMS : son début (ms Unix), à
+// décompter.
+type AgentView struct {
+	Description, Kind string
+	StartMS           int64
+}
 
 // FileView : un fichier touché. Change : « +12 −3 », vide si inconnu.
 type FileView struct{ Path, Change string }
 
-// Detail : les textes du détail d'une session à l'instant now.
-func Detail(d core.SessionDetail, now time.Time) DetailView {
+// Detail : les textes du détail d'une session à l'instant now ; active :
+// la session travaille ou attend. Une durée qui court (action en cours,
+// sous-agent) n'est pas dans le texte mais dans StartMS, décomptée par la
+// page : le rendu ne change pas d'une seconde à l'autre (un morceau
+// remplacé sous le pointeur perd le clic). Session au repos : une action
+// jamais terminée (outil arrêté pendant l'appel) est « unknown », et aucun
+// sous-agent n'est montré.
+func Detail(d core.SessionDetail, now time.Time, active bool) DetailView {
 	v := DetailView{Prompt: CutText(d.Prompt, DetailText), Said: CutText(d.Said, DetailText), FilesCount: d.FilesCount, HasTasks: d.Tasks != nil}
 	v.Mode, v.ModeAlert = ModeText(d.Mode)
 	for _, a := range d.Actions {
-		end := a.Ended
-		if a.Status == core.ActionRunning || end.IsZero() {
-			end = now
+		av := ActionView{Tool: CutText(a.Tool, DetailArg), Arg: CutText(a.Arg, DetailArg), Status: string(a.Status)}
+		switch {
+		case a.Status == core.ActionRunning && !active:
+			av.Status = "unknown"
+		case a.Status == core.ActionRunning:
+			av.StartMS = a.Started.UnixMilli()
+		default:
+			end := a.Ended
+			if end.IsZero() {
+				end = now
+			}
+			av.Duration = ActionDuration(end.Sub(a.Started))
 		}
-		v.Actions = append(v.Actions, ActionView{Tool: CutText(a.Tool, DetailArg), Arg: CutText(a.Arg, DetailArg), Status: string(a.Status), Duration: ActionDuration(end.Sub(a.Started))})
+		v.Actions = append(v.Actions, av)
 	}
 	v.Progress = TaskProgress(d.Tasks)
 	for i, t := range d.Tasks {
@@ -145,10 +169,10 @@ func Detail(d core.SessionDetail, now time.Time) DetailView {
 		v.Tasks = append(v.Tasks, TaskView{Text: CutText(t.Text, DetailArg), Status: string(t.Status)})
 	}
 	for i, s := range d.Agents {
-		if i == DetailSubs {
+		if i == DetailSubs || !active {
 			break
 		}
-		v.Agents = append(v.Agents, AgentView{Description: CutText(s.Description, DetailArg), Kind: s.Kind, Since: ActionDuration(now.Sub(s.Started))})
+		v.Agents = append(v.Agents, AgentView{Description: CutText(s.Description, DetailArg), Kind: s.Kind, StartMS: s.Started.UnixMilli()})
 	}
 	for _, f := range d.Files {
 		fv := FileView{Path: CutPath(f.Path, DetailPath)}

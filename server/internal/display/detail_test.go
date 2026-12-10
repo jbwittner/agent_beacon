@@ -1,6 +1,7 @@
 package display
 
 import (
+	"reflect"
 	"strings"
 	"testing"
 	"time"
@@ -110,20 +111,51 @@ func TestDetail(t *testing.T) {
 		Files:      []core.File{{Path: "a.go", Added: 12, Removed: 3}, {Path: "b.go", Added: -1, Removed: -1}},
 		FilesCount: 7,
 	}
-	v := Detail(d, now)
+	v := Detail(d, now, true)
 	if v.Mode != "plan" || v.ModeAlert || v.Prompt != "corrige" || v.Said != "fait" {
 		t.Errorf("textes : %+v", v)
 	}
-	if v.Actions[0].Duration != "2,1 s" || v.Actions[0].Status != "ok" || v.Actions[1].Duration != "1:20" || v.Actions[1].Status != "running" {
+	if v.Actions[0].Duration != "2,1 s" || v.Actions[0].Status != "ok" || v.Actions[1].Duration != "" || v.Actions[1].StartMS != now.Add(-80*time.Second).UnixMilli() || v.Actions[1].Status != "running" {
 		t.Errorf("actions : %+v", v.Actions)
 	}
 	if len(v.Tasks) != 10 || v.TasksMore != 2 || v.Progress != "0/12" {
 		t.Errorf("tâches : %d, +%d, %q", len(v.Tasks), v.TasksMore, v.Progress)
 	}
-	if v.Agents[0].Since != "1:20" || v.Agents[0].Kind != "Explore" {
+	if v.Agents[0].StartMS != now.Add(-80*time.Second).UnixMilli() || v.Agents[0].Kind != "Explore" {
 		t.Errorf("sous-agents : %+v", v.Agents)
 	}
 	if v.Files[0].Change != "+12 −3" || v.Files[1].Change != "" || v.FilesCount != 7 {
 		t.Errorf("fichiers : %+v (%d)", v.Files, v.FilesCount)
+	}
+}
+
+// Une durée qui court n'est pas dans le texte (décomptée par la page) : le
+// rendu ne change pas d'une seconde à l'autre.
+func TestDetailStable(t *testing.T) {
+	now := time.Date(2026, 12, 10, 12, 0, 0, 0, time.UTC)
+	d := core.SessionDetail{
+		Actions: []core.Action{{Tool: "Bash", Arg: "sleep 9", Status: core.ActionRunning, Started: now.Add(-2 * time.Second)}},
+		Agents:  []core.SubAgent{{Description: "d", Started: now.Add(-time.Minute)}},
+	}
+	a, b := Detail(d, now, true), Detail(d, now.Add(1700*time.Millisecond), true)
+	if !reflect.DeepEqual(a, b) {
+		t.Errorf("rendu changé avec le temps :\n %+v\n %+v", a, b)
+	}
+}
+
+// Session au repos : un appel jamais terminé (Claude arrêté pendant
+// l'appel) n'est plus « en cours », et aucun sous-agent n'est montré.
+func TestDetailInactive(t *testing.T) {
+	now := time.Date(2026, 12, 10, 12, 0, 0, 0, time.UTC)
+	d := core.SessionDetail{
+		Actions: []core.Action{{Tool: "Bash", Arg: "make", Status: core.ActionRunning, Started: now.Add(-time.Hour)}},
+		Agents:  []core.SubAgent{{Description: "d", Started: now.Add(-time.Hour)}},
+	}
+	v := Detail(d, now, false)
+	if a := v.Actions[0]; a.Status != "unknown" || a.Duration != "" || a.StartMS != 0 {
+		t.Errorf("action d'une session au repos : %+v", a)
+	}
+	if len(v.Agents) != 0 {
+		t.Errorf("sous-agents d'une session au repos : %+v", v.Agents)
 	}
 }

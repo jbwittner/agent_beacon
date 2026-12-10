@@ -40,9 +40,11 @@ func (s *Server) detailFor(ctx context.Context, id string, snap core.Snapshot, n
 		return detailView{}
 	}
 	v := detailView{ID: id, Query: "session=" + url.QueryEscape(id), Open: true, Title: id}
+	active := false
 	for _, x := range snap.Sessions {
 		if x.ID == id {
 			v.Title = display.SessionName(x)
+			active = x.State == core.Running || x.State == core.Waiting
 		}
 	}
 	ctx, cancel := context.WithTimeout(ctx, detailTimeout)
@@ -56,7 +58,7 @@ func (s *Server) detailFor(ctx context.Context, id string, snap core.Snapshot, n
 	case err != nil:
 		v.Reason = "détail indisponible"
 	default:
-		v.DetailView = display.Detail(d, now)
+		v.DetailView = display.Detail(d, now, active)
 	}
 	return v
 }
