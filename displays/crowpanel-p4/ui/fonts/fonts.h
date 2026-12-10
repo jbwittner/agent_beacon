@@ -16,3 +16,4 @@ LV_FONT_DECLARE(beacon_font_28)  // pourcentages des pages d'outil, titres plein
 // ✓ ✗, ❯, └ (remplace ⎿), ‖ (remplace ⏸) ; ✻ absent de la police : « * ».
 LV_FONT_DECLARE(beacon_mono_14)       // corps des pages en style terminal
 LV_FONT_DECLARE(beacon_mono_14_bold)  // titres de ligne, ce qui attend
+LV_FONT_DECLARE(beacon_mono_48)       // heure de l'économiseur : chiffres, « : » et espace seulement
