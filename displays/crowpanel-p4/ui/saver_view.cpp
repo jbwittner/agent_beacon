@@ -4,6 +4,7 @@
 
 #include "clock.h"
 #include "fonts/fonts.h"
+#include "tui.h"
 #include "ui/palette.h"
 #include "ui/widgets.h"
 
@@ -14,19 +15,13 @@ namespace {
 constexpr int kWidth = 1024;
 constexpr int kHeight = 600;
 
-// quota_line : « Claude  Session 5 h 62 % · 7 jours 83 %    Copilot  Crédits du mois 40 % ».
+// quota_line : « Claude 62 % · Copilot 40 % » : la première fenêtre de chaque
+// fournisseur (son titre s'il est illisible).
 std::string quota_line(const Snapshot& s) {
   std::string out;
   for (const auto& q : s.quotas) {
-    std::string part = q.name;
-    if (!q.title.empty() || q.windows.empty()) {
-      part += " " + (q.title.empty() ? std::string("—") : q.title);
-    } else {
-      std::string windows;
-      for (const auto& w : q.windows) windows += (windows.empty() ? "" : " · ") + w.caption + " " + w.value;
-      part += "  " + windows;
-    }
-    out += (out.empty() ? "" : "      ") + part;
+    std::string part = q.name + " " + (!q.title.empty() || q.windows.empty() ? (q.title.empty() ? std::string("—") : q.title) : q.windows.front().value);
+    out += (out.empty() ? "" : " · ") + part;
   }
   return out;
 }
@@ -36,12 +31,12 @@ std::string quota_line(const Snapshot& s) {
 SaverView::SaverView(lv_obj_t* layer) {
   root_ = box(layer);
   lv_obj_set_size(root_, kWidth, kHeight);
-  lv_obj_set_style_bg_color(root_, lv_color_hex(0x05070B), 0);
+  lv_obj_set_style_bg_color(root_, tui::kBg, 0);
   lv_obj_set_style_bg_opa(root_, LV_OPA_COVER, 0);
   lv_obj_add_flag(root_, LV_OBJ_FLAG_CLICKABLE);  // absorbe le toucher de réveil
-  clock_ = label(root_, &lv_font_montserrat_48, lv_color_hex(0x6B7385), "");
+  clock_ = label(root_, &beacon_mono_48, tui::kDim, "");
   lv_obj_align(clock_, LV_ALIGN_CENTER, 0, -30);
-  quotas_ = label(root_, &beacon_font_20, lv_color_hex(0x4A5163), "");
+  quotas_ = label(root_, &beacon_mono_14, tui::kDim, "");
   lv_obj_align(quotas_, LV_ALIGN_CENTER, 0, 30);
   lv_obj_add_flag(root_, LV_OBJ_FLAG_HIDDEN);
 }

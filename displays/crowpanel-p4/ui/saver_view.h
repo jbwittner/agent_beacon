@@ -1,5 +1,6 @@
-// saver_view.h — l'économiseur du CrowPanel (sur lv_layer_top) : écran
-// sombre, heure en grand, quotas en discret, les mascottes de Claude et de
+// saver_view.h — l'économiseur du CrowPanel (sur lv_layer_top), en style
+// terminal (S33) : fond Sobre, heure HH:MM à chasse fixe en 48 px, « Claude
+// 62 % · Copilot 40 % » en discret, les mascottes de Claude et de
 // Copilot qui traversent l'écran lentement. Il absorbe le toucher qui le
 // réveille (rien dessous ne le reçoit). Quand l'allumer : displays/common/saver.h.
 #pragma once
