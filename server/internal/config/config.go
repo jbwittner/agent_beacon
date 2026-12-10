@@ -45,6 +45,8 @@ type Config struct {
 	Displays Displays `json:"displays"`
 	// Quotas : mesure des quotas Claude et Copilot.
 	Quotas Quotas `json:"quotas"`
+	// Context : taille de la fenêtre de contexte des modèles (contexte en %).
+	Context Context `json:"context"`
 }
 
 // Logs : taille du journal du serveur. Au-delà de MaxSizeMB, le fichier
@@ -149,6 +151,7 @@ func Default() Config {
 		Opencode:      Opencode{Enabled: true},
 		Displays:      Displays{Enabled: true},
 		Quotas:        Quotas{Claude: QuotaProvider{Enabled: true, IntervalMin: 10}, Copilot: QuotaProvider{Enabled: true, IntervalMin: 2}, StaleMin: 20},
+		Context:       Context{Windows: ContextWindows{"claude-": 200000}},
 	}
 }
 
@@ -218,6 +221,9 @@ func (c Config) Validate() error {
 	}
 	if m := c.Quotas.StaleMin; m < MinStaleMin || m > MaxStaleMin {
 		return fmt.Errorf("quotas.stale_min : %d hors de %d à %d", m, MinStaleMin, MaxStaleMin)
+	}
+	if err := c.Context.Windows.validate(); err != nil {
+		return fmt.Errorf("context.windows : %w", err)
 	}
 	return nil
 }

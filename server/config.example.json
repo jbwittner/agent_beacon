@@ -34,5 +34,10 @@
       "interval_min": 2
     },
     "stale_min": 20
+  },
+  "context": {
+    "windows": {
+      "claude-": 200000
+    }
   }
 }

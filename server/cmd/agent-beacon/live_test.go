@@ -28,6 +28,8 @@ func formOf(c config.Config) url.Values {
 		switch {
 		case f.Kind == config.KindInt:
 			v.Set(f.Key, f.Value)
+		case f.Kind == config.KindTable:
+			v.Set(f.Key, f.Table)
 		case f.Bool:
 			v.Set(f.Key, "on")
 		}
@@ -248,5 +250,26 @@ func TestLiveConfigDisplaysEnabled(t *testing.T) {
 	}
 	if !slices.Equal(tog.calls, []bool{false, true}) {
 		t.Fatalf("SetEnabled : %v", tog.calls)
+	}
+}
+
+func TestLiveConfigContextWindows(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "config.json")
+	l := &liveConfig{path: path, core: core.New(core.Options{}), log: log.New(io.Discard, "", 0), timeout: new(atomic.Int64), applied: config.Default()}
+	l.setWindows(config.Default().Context.Windows)
+	if got := l.ContextWindows(); got["claude-"] != 200000 {
+		t.Fatalf("au départ : %v", got)
+	}
+	v := formOf(config.Default())
+	v.Set("context.windows", "gpt-5 = 400000")
+	res, err := l.Save(v, l.Form().Version)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !slices.Equal(res.Changed, []string{"context.windows"}) || len(res.Notes) != 0 {
+		t.Fatalf("Changed %v, Notes %v", res.Changed, res.Notes)
+	}
+	if got := l.ContextWindows(); len(got) != 1 || got["gpt-5"] != 400000 {
+		t.Fatalf("après : %v", got)
 	}
 }

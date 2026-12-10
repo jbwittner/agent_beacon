@@ -42,6 +42,9 @@ type liveConfig struct {
 
 	mu      sync.Mutex
 	applied config.Config // ce qui tourne
+	// windows : table des tailles de contexte qui tourne, lue sans verrou par
+	// les rendus (page, instantanés) ; jamais modifiée en place.
+	windows atomic.Pointer[config.ContextWindows]
 }
 
 // Form : le fichier tel qu'il est (une modification à la main y apparaît) ;
@@ -129,6 +132,17 @@ func (l *liveConfig) Save(values url.Values, version string) (web.SaveResult, er
 	return res, nil
 }
 
+// ContextWindows : la table des tailles de contexte qui tourne (à lire
+// seulement) ; nil : aucune.
+func (l *liveConfig) ContextWindows() config.ContextWindows {
+	if p := l.windows.Load(); p != nil {
+		return *p
+	}
+	return nil
+}
+
+func (l *liveConfig) setWindows(w config.ContextWindows) { l.windows.Store(&w) }
+
 // apply applique une clé ; renvoie ce qui reste à faire, s'il y a lieu.
 func (l *liveConfig) apply(key string, c config.Config) string {
 	switch key {
@@ -161,6 +175,8 @@ func (l *liveConfig) apply(key string, c config.Config) string {
 		if l.displays != nil {
 			l.displays.SetEnabled(c.Displays.Enabled)
 		}
+	case "context.windows":
+		l.setWindows(c.Context.Windows)
 	case "quotas.claude.enabled", "quotas.claude.interval_min", "quotas.copilot.enabled", "quotas.copilot.interval_min", "quotas.stale_min":
 		if l.quotas == nil {
 			return key + " : sans effet avec -demo."

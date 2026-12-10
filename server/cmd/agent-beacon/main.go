@@ -309,6 +309,7 @@ func serve(args []string) error {
 		return err
 	}
 	live := &liveConfig{path: cfg.Path, core: c, logw: file, log: logger, icon: icon, timeout: &liveTimeout, hooks: hooksCheck, applied: cfg.Config, quotas: quotaManager, displays: links}
+	live.setWindows(cfg.Config.Context.Windows)
 	page := &web.Server{Core: c, Version: version, Port: cfg.Web.Port, Log: logger, Info: info, Usage: usage, Token: token, Claude: claudeSrc, Hooks: hooksCheck,
 		PageToken: pageToken, Reprise: reprise, HooksAction: hooksAction(currentTimeout), Journal: recent, USB: ports, Config: live, IconStatus: icon.Status, Quotas: quotaDetails, Links: links, Displays: links.Store}
 	ports.OnChange = func() {

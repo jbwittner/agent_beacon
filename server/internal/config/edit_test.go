@@ -1,10 +1,13 @@
 package config
 
 import (
+	"encoding/json"
 	"net/url"
 	"os"
 	"path/filepath"
+	"reflect"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 )
@@ -14,7 +17,7 @@ func TestEveryKeyDescribed(t *testing.T) {
 		if f.Help == "" {
 			t.Errorf("%s : pas d'aide (infos dans edit.go)", f.Key)
 		}
-		if f.Kind != KindBool && f.Kind != KindInt {
+		if f.Kind != KindBool && f.Kind != KindInt && f.Kind != KindTable {
 			t.Errorf("%s : type %q non géré par le formulaire", f.Key, f.Kind)
 		}
 		if f.Kind == KindInt && f.Max <= f.Min {
@@ -50,6 +53,8 @@ func formOf(c Config) url.Values {
 		switch {
 		case f.Kind == KindInt:
 			v.Set(f.Key, f.Value)
+		case f.Kind == KindTable:
+			v.Set(f.Key, f.Table)
 		case f.Bool:
 			v.Set(f.Key, "on")
 		}
@@ -60,7 +65,7 @@ func formOf(c Config) url.Values {
 func TestFromForm(t *testing.T) {
 	base := Default()
 	v := formOf(base)
-	if c, err := FromForm(base, form(v)); err != nil || c != base {
+	if c, err := FromForm(base, form(v)); err != nil || !reflect.DeepEqual(c, base) {
 		t.Fatalf("formulaire inchangé : %+v, %v", c, err)
 	}
 	v.Set("logs.keep", " 7 ")
@@ -97,7 +102,7 @@ func TestEncodeOnlyChangedKeys(t *testing.T) {
 		t.Fatalf("Encode =\n%s\nattendu\n%s", got, want)
 	}
 	back, err := Parse(Encode(c))
-	if err != nil || back != c {
+	if err != nil || !reflect.DeepEqual(back, c) {
 		t.Fatalf("relu : %+v, %v", back, err)
 	}
 }
@@ -137,5 +142,85 @@ func TestSaveAtomicKeepsModeAndLink(t *testing.T) {
 	}
 	if fi, _ := os.Stat(fresh); fi.Mode().Perm() != 0o600 {
 		t.Fatalf("nouveau fichier en %v, attendu 0600", fi.Mode().Perm())
+	}
+}
+
+func TestContextWindowsDefault(t *testing.T) {
+	c := Default()
+	if c.Context.Windows["claude-"] != 200000 || len(c.Context.Windows) != 1 {
+		t.Fatalf("défaut : %v", c.Context.Windows)
+	}
+	var f Field
+	for _, x := range c.Fields() {
+		if x.Key == "context.windows" {
+			f = x
+		}
+	}
+	if f.Kind != KindTable || f.Table != "claude- = 200000\n" || f.Value != "claude- = 200000" || f.Restart {
+		t.Fatalf("champ : %+v", f)
+	}
+	// Deux appels ne partagent pas la table.
+	Default().Context.Windows["x"] = 1
+	if _, ok := Default().Context.Windows["x"]; ok {
+		t.Fatal("Default partage sa table")
+	}
+}
+
+func TestContextWindowsForm(t *testing.T) {
+	base := Default()
+	v := formOf(base)
+	v.Set("context.windows", "\n gpt-5 = 400000 \r\nclaude- = 200000\n\nclaude-opus-5-5=1000000\n")
+	c, err := FromForm(base, form(v))
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := ContextWindows{"claude-": 200000, "claude-opus-5-5": 1000000, "gpt-5": 400000}
+	if !reflect.DeepEqual(c.Context.Windows, want) {
+		t.Fatalf("lu : %v", c.Context.Windows)
+	}
+	if got := Changed(base, c); !slices.Equal(got, []string{"context.windows"}) {
+		t.Fatalf("Changed = %v", got)
+	}
+	if base.Context.Windows["gpt-5"] != 0 {
+		t.Fatal("la base a été modifiée")
+	}
+	// Table vidée : permis (plus de pourcentage).
+	v.Set("context.windows", "  \n")
+	if c, err := FromForm(base, form(v)); err != nil || len(c.Context.Windows) != 0 {
+		t.Fatalf("table vide : %v, %v", c.Context.Windows, err)
+	}
+	for _, bad := range []string{"claude-", "= 5", "claude- = deux", "claude- = 0", "claude- = 10000001", "a b = 5", "a,b = 5", "x = 1\nx = 2"} {
+		v.Set("context.windows", bad)
+		if _, err := FromForm(base, form(v)); err == nil || !strings.Contains(err.Error(), "context.windows") {
+			t.Errorf("%q : erreur %v, attendu une erreur qui nomme la clé", bad, err)
+		}
+	}
+}
+
+func TestContextWindowsFile(t *testing.T) {
+	c, err := Parse([]byte(`{"context": {"windows": {"gpt-": 128000}}}`))
+	if err != nil || !reflect.DeepEqual(c.Context.Windows, ContextWindows{"gpt-": 128000}) {
+		t.Fatalf("lu : %v, %v", c.Context.Windows, err)
+	}
+	want := "{\n  \"context\": {\n    \"windows\": {\"gpt-\":128000}\n  }\n}\n"
+	if got := string(Encode(c)); got != want {
+		t.Fatalf("Encode =\n%s", got)
+	}
+	big := map[string]int{}
+	for i := range MaxContextWindows + 1 {
+		big["m"+strconv.Itoa(i)] = 1000
+	}
+	data, _ := json.Marshal(map[string]any{"context": map[string]any{"windows": big}})
+	for _, bad := range []string{
+		`{"context": {"windows": {"": 1000}}}`,
+		`{"context": {"windows": {"claude-": -1}}}`,
+		`{"context": {"windows": {"claude-": "200000"}}}`,
+		`{"context": {"windows": {"a=b": 1000}}}`,
+		`{"context": {"windows": {"` + strings.Repeat("x", 65) + `": 1000}}}`,
+		string(data),
+	} {
+		if _, err := Parse([]byte(bad)); err == nil || !strings.Contains(err.Error(), "context.windows") && !strings.Contains(err.Error(), "JSON") {
+			t.Errorf("%.60q : accepté ou mal nommé (%v)", bad, err)
+		}
 	}
 }

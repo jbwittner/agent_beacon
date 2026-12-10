@@ -15,7 +15,7 @@ func TestMissingFileGivesDefaults(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if l.Found || l.Config != Default() {
+	if l.Found || !reflect.DeepEqual(l.Config, Default()) {
 		t.Errorf("absent : %+v", l)
 	}
 }
@@ -35,7 +35,7 @@ func TestPartialFileKeepsOtherDefaults(t *testing.T) {
 	}
 	want := Default()
 	want.Logs.Keep = 7
-	if !l.Found || l.Config != want {
+	if !l.Found || !reflect.DeepEqual(l.Config, want) {
 		t.Errorf("lu %+v, attendu %+v", l.Config, want)
 	}
 }

@@ -106,3 +106,13 @@ Exemple, sans « Terminé » :
 | `quotas.stale_min` | `20` | 20 à 120 min | Âge au-delà duquel une mesure est montrée périmée (grisée, avec son âge) et ne compte plus dans l'alerte de quota ; commun aux deux fournisseurs. La borne basse (20) reste au-dessus de 15 × 1,1 : jamais de contradiction avec l'intervalle le plus long. |
 
 **À chaud** : désactiver un fournisseur arrête sa mesure (une mesure en cours est abandonnée sans rien changer) ; le réactiver la relance, en respectant l'échéance déjà connue. Changer `stale_min` republie les deux quotas avec le nouveau seuil ; changer un intervalle ramène l'échéance au plus à « maintenant + nouvel intervalle », sans jamais écourter une attente consécutive à un 429 ni l'attente de 30 min après un accès au trousseau macOS refusé. Le serveur de test e2e désactive les deux fournisseurs : aucune requête réelle en CI.
+
+### `context` : taille du contexte des modèles
+
+| Clé | Défaut | Bornes | Effet |
+| --- | --- | --- | --- |
+| `context.windows` | `{"claude-": 200000}` | au plus 32 entrées ; préfixe de 1 à 64 caractères sans espace, `=` ni `,` ; 1 à 10 000 000 tokens | Tokens de contexte par **préfixe de nom de modèle**, pour le contexte en % de la page et des afficheurs (« 84 846 tokens · 42 % »). Le plus long préfixe qui commence le nom du modèle l'emporte (`claude-opus-5-5` passe avant `claude-`). La taille donnée par l'outil passe avant la table (opencode la donne pour ses modèles, Claude Code jamais). Un calcul au-dessus de 100 % (session à 1 M de contexte non déclarée) ne montre pas de pourcentage plutôt qu'un chiffre faux. Table vide : pas de pourcentage. |
+
+Dans le fichier, la table est un objet qui **remplace** celle par défaut (`{"context": {"windows": {"claude-": 200000, "gpt-5": 400000}}}` ; `null` = table vide). Dans l'onglet Réglages, c'est un champ texte d'une entrée `préfixe = tokens` par ligne.
+
+**À chaud** : la nouvelle table sert dès le prochain rendu de la page et le prochain instantané des afficheurs.

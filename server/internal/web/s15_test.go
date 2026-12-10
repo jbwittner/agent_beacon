@@ -127,7 +127,8 @@ func TestConfigTab(t *testing.T) {
 	s.Config = e
 	body := get(t, s, "GET", "127.0.0.1:7342", "/reglages").Body.String()
 	for _, want := range []string{`hx-post="/action/config"`, `name="version" id="config-version" value="abc123"`, `name="logs.max_size_mb" value="5" min="1" max="100"`,
-		`type="checkbox" name="opencode.enabled" checked`, "au redémarrage", "à chaud", "Page de suivi", "/tmp/config.json", "absent : valeurs par défaut"} {
+		`type="checkbox" name="opencode.enabled" checked`, "au redémarrage", "à chaud", "Page de suivi", "/tmp/config.json", "absent : valeurs par défaut", `<textarea id="context.windows" name="context.windows" rows="4" spellcheck="false">claude- = 200000
+</textarea>`, "Contexte des modèles"} {
 		if !strings.Contains(body, want) {
 			t.Errorf("onglet Réglages sans %q", want)
 		}

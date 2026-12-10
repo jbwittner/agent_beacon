@@ -467,6 +467,9 @@
     <div class="champ">
       {{- if eq .Kind "bool"}}
       <label><input type="checkbox" name="{{.Key}}"{{if .Bool}} checked{{end}}> <code>{{.Key}}</code></label>
+      {{- else if eq .Kind "table"}}
+      <label for="{{.Key}}"><code>{{.Key}}</code></label>
+      <textarea id="{{.Key}}" name="{{.Key}}" rows="4" spellcheck="false">{{.Table}}</textarea>
       {{- else}}
       <label for="{{.Key}}"><code>{{.Key}}</code></label>
       <span><input type="number" id="{{.Key}}" name="{{.Key}}" value="{{.Int}}" min="{{.Min}}" max="{{.Max}}" required>{{if .Unit}} {{.Unit}}{{end}}</span>

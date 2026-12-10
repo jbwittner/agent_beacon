@@ -25,6 +25,9 @@ type Kind string
 const (
 	KindBool Kind = "bool"
 	KindInt  Kind = "int"
+	// KindTable : table préfixe → nombre (context.windows), éditée comme un
+	// texte d'une entrée « préfixe = nombre » par ligne.
+	KindTable Kind = "table"
 )
 
 // Field : une clé, sa valeur effective et ce qu'il faut pour la modifier.
@@ -39,6 +42,7 @@ type Field struct {
 	Min     int    // KindInt : bornes
 	Max     int
 	Unit    string // KindInt : « Mo », « s »… ; vide : sans unité
+	Table   string // KindTable : une entrée « préfixe = nombre » par ligne
 	Help    string // ce que fait la clé, une phrase
 	// Restart : prise en compte au prochain démarrage seulement ; sinon
 	// appliquée à chaud par le serveur.
@@ -71,6 +75,7 @@ var infos = map[string]fieldInfo{
 	"quotas.copilot.enabled":      {Help: "Mesurer les quotas Copilot ; désactivé : aucune requête, aucun identifiant lu."},
 	"quotas.copilot.interval_min": {Help: "Minutes entre deux mesures des quotas Copilot.", Min: MinCopilotIntervalMin, Max: MaxIntervalMin, Unit: "min"},
 	"quotas.stale_min":            {Help: "Âge au-delà duquel une mesure de quota est montrée périmée et ne compte plus dans l'alerte.", Min: MinStaleMin, Max: MaxStaleMin, Unit: "min"},
+	"context.windows":             {Help: "Tokens de contexte par préfixe de nom de modèle, une ligne « préfixe = tokens » ; le plus long préfixe l'emporte, la taille donnée par opencode passe avant. Sert au contexte en % ; vide : pas de pourcentage."},
 }
 
 // SectionNames : titre de chaque section dans le formulaire.
@@ -83,6 +88,7 @@ var SectionNames = map[string]string{
 	"opencode":      "opencode",
 	"displays":      "Afficheurs",
 	"quotas":        "Quotas",
+	"context":       "Contexte des modèles",
 }
 
 // Fields : toutes les clés, dans l'ordre du fichier.
@@ -101,6 +107,8 @@ func (c Config) Fields() []Field {
 			f.Kind, f.Bool = KindBool, v.Bool()
 		case reflect.Int:
 			f.Kind, f.Int = KindInt, int(v.Int())
+		case reflect.Map:
+			f.Kind, f.Table = KindTable, v.Interface().(ContextWindows).Lines()
 		}
 		out = append(out, f)
 	})
@@ -144,6 +152,16 @@ func FromForm(base Config, get func(key string) (string, bool)) (Config, error) 
 				return
 			}
 			v.SetInt(int64(n))
+		case reflect.Map:
+			if !ok {
+				return
+			}
+			w, e := ParseContextWindows(raw)
+			if e != nil {
+				err = fmt.Errorf("%s : %w", key, e)
+				return
+			}
+			v.Set(reflect.ValueOf(w))
 		}
 	})
 	if err != nil {
