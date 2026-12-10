@@ -2,14 +2,14 @@
 
 Le petit écran d'Agent Beacon : les quotas d'un fournisseur à la fois en anneaux, ses agents, et (S25) les notifications en plein écran. Il ne répond pas aux permissions (`can_reply` faux). Son code vit dans [`displays/round-s3/`](../../displays/round-s3/) ; ce qu'il partage avec le CrowPanel (protocole, liaison, pages, mascottes, simulateur) est dans [`displays/common/`](commun.md).
 
-État : **simulateur** (S24). La refonte montrée sur maquettes et validée ([conception](../superpowers/specs/2026-12-10-crowpanel-mise-en-page-design.md#et-lécran-rond)) est faite pour les pages : une par fournisseur avec ses anneaux colorés par niveau, points de page, glissement, page Agents, mascottes, pause. Restent : notifications en file, appui = suivante, sons, écran de démarrage, message du serveur, « Déconnecté » définitifs (S25), puis la carte (S26).
+État : **simulateur** (S24–S25). La refonte montrée sur maquettes et validée ([conception](../superpowers/specs/2026-12-10-crowpanel-mise-en-page-design.md#et-lécran-rond)) est faite : une page par fournisseur avec ses anneaux colorés par niveau, points de page, glissement, page Agents, mascottes, pause (S24) ; notifications plein écran en file, un appui = la suivante, sons, message du serveur, écran de démarrage, « Déconnecté » et refus (S25). Reste la carte (S26).
 
 ## Organisation
 
 | Chemin | Rôle |
 | --- | --- |
 | `lv_conf.h` | réglages de LVGL 9.5, ceux du CrowPanel (RGB565, Montserrat 48 de LVGL) ; ceux du poste sous `BEACON_SIM` ; le firmware (S26) le lira aussi |
-| `ui/` | la mise en page : `screen.*` (pages, points de page, glissement, anneau de pause, plein écran hors liaison), `page_quota.*` (page d'un fournisseur), `page_agents.*` (page Agents), `layout.*` (géométrie, pastilles, rangée « en cours / attend »), `hello.h` (le `hello` de la carte et du simulateur) ; LVGL et `displays/common` seulement, ni pilote, ni SDL, ni port |
+| `ui/` | la mise en page : `screen.*` (pages, points de page, glissement, anneau de pause, ce qui passe devant les pages), `notice_view.*` (notifications plein écran), `cover.*` (plein écran à mascottes : démarrage, message, Déconnecté, refus), `page_quota.*` (page d'un fournisseur), `page_agents.*` (page Agents), `layout.*` (géométrie, pastilles, rangée « en cours / attend »), `hello.h` (le `hello` de la carte et du simulateur) ; LVGL et `displays/common` seulement, ni pilote, ni SDL, ni port |
 | `ui/fonts/` | polices Montserrat Medium 16, 20, 28 avec les accents et les symboles `LV_SYMBOL_*` (`./dev.sh fonts round-s3`, une taille par ligne de `tailles`) ; le grand pourcentage est la Montserrat 48 de LVGL (ASCII : chiffres, espace, %) |
 | `sim/main.cpp` | le simulateur : branche `ui/` (480×480, cadran rond, son `hello`) au simulateur commun `displays/common/host/lvgl_sim.*` |
 
@@ -63,11 +63,32 @@ La mascotte suit la règle commune ([CrowPanel](crowpanel-p4.md#mise-en-page)) :
 | <img src="round-s3/rond-agents-compteurs.png" width="240" alt="Sans la rubrique sessions"> | **Rubrique `sessions` décochée** dans la fiche de l'écran : une ligne par fournisseur avec ses compteurs. |
 | <img src="round-s3/rond-agents-vide.png" width="240" alt="Aucun agent"> | **Aucun agent en cours.** |
 
-### Hors liaison
+### Notifications
 
-<img src="round-s3/rond-demarrage.png" width="240" alt="Démarrage">
+Quand une notification est dans la file (rubrique `notifications`), elle passe devant les pages, quelle que soit la page choisie : la plus urgente d'abord, dans l'ordre du serveur (permission, question, échec, fin, puis la plus ancienne). Tout l'écran prend la couleur de sa sorte, textes en encre sombre, pour se voir de loin.
 
-Jusqu'au premier instantané, l'écran de démarrage (modèle, firmware, identifiant, « En attente du serveur… ») ; ensuite « Déconnecté » après 30 s sans message, et le refus du serveur, en plein écran par-dessus tout (les touchers n'atteignent pas la page dessous). Version provisoire : ces écrans, le message du serveur et les notifications sont l'objet de S25.
+| | |
+| --- | --- |
+| <img src="round-s3/rond-notif-permission.png" width="240" alt="Autorisation demandée"> | **Autorisation demandée** dans Claude Code alors que Copilot est choisi. Sur la pastille sombre : la mascotte du fournisseur (« ! » pour ce qui attend) et l'origine. Puis le titre, la session, le début de la commande, « depuis 1 min » ; l'anneau au bord se vide jusqu'à ce que le serveur rende la main à l'outil (`remaining_s` de la demande). « +2 » : deux autres attendent derrière. |
+| <img src="round-s3/rond-notif-question.png" width="240" alt="Question posée"> | **Après un appui** : la permission est acquittée (`dismiss`), la question d'opencode s'affiche aussitôt, sans attendre l'instantané suivant. |
+| <img src="round-s3/rond-notif-termine.png" width="240" alt="Terminé"> | **Terminé**, vert, « il y a 25 min », sans anneau (pas de demande). Dernière de la file : « toucher : masquer ». |
+| <img src="round-s3/rond-notif-masquee.png" width="240" alt="Retour aux pages"> | **Après le dernier appui** : retour à la page choisie (Copilot). |
+| <img src="round-s3/rond-notif-echec.png" width="240" alt="Échec"> | **Échec**, rouge ; le titre trop long finit par « … ». |
+
+- **Un appui** n'importe où acquitte la notification affichée et montre la suivante ; un glissement ne fait rien (rien n'est retiré par erreur). L'écran garde cachées celles qu'il a acquittées tant qu'elles restent dans l'instantané ; si l'acquittement n'a pas pu partir (port), elle reste affichée. Acquitter une permission ne la refuse pas : elle reste en attente dans l'outil et sur les autres écrans.
+- **À son arrivée**, une notification neuve fait pulser le fond 6 s (pas au premier instantané d'une liaison : rien de neuf à la connexion).
+- **Son** : le serveur donne dans `sound` la sorte la plus urgente apparue, une fois. Le buzzer de la carte ne fait que marche / arrêt : la sorte se reconnaît aux bips, ceux de l'ancien rond (`displays/common/beeps.*`) : permission deux bips courts (80 ms), question un bip court, échec un bip long (400 ms), fin un bip très court (40 ms). Le simulateur écrit « ♪ son : permission » sur sa sortie ; la carte les jouera en S26.
+
+### Message, démarrage, Déconnecté
+
+| | |
+| --- | --- |
+| <img src="round-s3/rond-message.png" width="240" alt="Message du serveur"> | **Message du serveur** (`message`) : devant tout, notifications comprises, avec les deux mascottes. Un appui le masque ; il revient si le serveur en envoie un autre. |
+| <img src="round-s3/rond-demarrage.png" width="240" alt="Démarrage"> | **Démarrage** : les deux mascottes, la version du firmware, le modèle et l'identifiant (celui de la fiche dans l'onglet Afficheurs du serveur), jusqu'au premier instantané. |
+| <img src="round-s3/rond-deconnecte.png" width="240" alt="Déconnecté"> | **Déconnecté** : 30 s sans message du serveur ; tout ce qui avait été reçu est oublié. Fonds des anneaux, mascotte grise du fournisseur choisi. |
+| <img src="round-s3/rond-refus.png" width="240" alt="Refusé"> | **Refusé** : le texte de l'`error` du serveur (protocole, identifiant déjà relié), jusqu'au prochain instantané. |
+
+Démarrage, Déconnecté et refus absorbent les touchers : rien ne change dessous.
 
 ## Comparaison avec v1.4.0
 
@@ -78,8 +99,13 @@ Jusqu'au premier instantané, l'écran de démarrage (modèle, firmware, identif
 | <img src="round-s3/v1.4.0/17-copilot.png" width="200" alt="v1.4.0 Copilot"> | <img src="round-s3/rond-copilot.png" width="200" alt="Copilot"> |
 | <img src="round-s3/v1.4.0/14-mesure-ancienne.png" width="200" alt="v1.4.0 mesure ancienne"> | <img src="round-s3/rond-perime.png" width="200" alt="Mesure ancienne"> |
 | <img src="round-s3/v1.4.0/12-claude-code-introuvable.png" width="200" alt="v1.4.0 quota illisible"> | <img src="round-s3/rond-illisible.png" width="200" alt="Quota illisible"> |
+| <img src="round-s3/v1.4.0/22-notif-autorisation.png" width="200" alt="v1.4.0 autorisation"> | <img src="round-s3/rond-notif-permission.png" width="200" alt="Autorisation demandée"> |
+| <img src="round-s3/v1.4.0/25-notif-echec.png" width="200" alt="v1.4.0 échec"> | <img src="round-s3/rond-notif-echec.png" width="200" alt="Échec"> |
+| <img src="round-s3/v1.4.0/26-notif-suivante.png" width="200" alt="v1.4.0 notification suivante"> | <img src="round-s3/rond-notif-termine.png" width="200" alt="Terminé"> |
+| <img src="round-s3/v1.4.0/29-message.png" width="200" alt="v1.4.0 message"> | <img src="round-s3/rond-message.png" width="200" alt="Message du serveur"> |
+| <img src="round-s3/v1.4.0/01-deconnecte.png" width="200" alt="v1.4.0 Déconnecté"> | <img src="round-s3/rond-deconnecte.png" width="200" alt="Déconnecté"> |
 
-Captures v1.4.0 tirées du tag (`docs/captures/` de `v1.4.0`). Gardé : géométrie des anneaux (464 et 412 px), points de page, mascottes au pixel près, une page par fournisseur, glissement, la page reste choisie, grand pourcentage, reset, minuteur, bandeau de test, message à la place des valeurs illisibles. Changé, comme validé sur maquettes :
+Captures v1.4.0 tirées du tag (`docs/captures/` de `v1.4.0`). Gardé : géométrie des anneaux (464 et 412 px), points de page, mascottes au pixel près, une page par fournisseur, glissement, la page reste choisie, grand pourcentage, reset, minuteur, bandeau de test, message à la place des valeurs illisibles ; notifications plein écran dans la couleur de leur sorte, la plus urgente d'abord, « +N », un appui = la suivante puis retour aux quotas, un glissement n'y fait rien, un son par arrivée (mêmes bips), message plein écran devant tout et masqué par un appui, « Déconnecté » avec la mascotte grise du fournisseur choisi. Le scénario `rond-notifications.txt` rejoue la séquence des captures 22 à 29 et 01 de l'ancien rond. Changé, comme validé sur maquettes :
 
 - **Couleur des anneaux = niveau** (vert, orange, rouge, gris) au lieu d'une couleur par fenêtre qui ne passait au jaune puis au rouge qu'aux seuils ; les légendes prennent la couleur de leur anneau.
 - La **pastille du nombre d'agents** devient « ● N en cours » et « 🔔 N attend » sous le nom.
@@ -87,5 +113,7 @@ Captures v1.4.0 tirées du tag (`docs/captures/` de `v1.4.0`). Gardé : géomét
 - La **mascotte** bouge quand un agent travaille (elle bougeait dès que la mesure était à jour), et réagit : « ! » quand un agent attend, Copilot fâché sur un quota critique.
 - Légendes et textes viennent du serveur (« Session 5 h · utilisé » au lieu de « 5 h · utilisé ») ; l'écran ne calcule ni seuil ni durée.
 - **Pause** visible (anneau de points orange) : l'ancien hôte n'en avait pas.
-
-Pas encore là (S25) : notifications plein écran et sons, écran de démarrage de 4 s avec la version, « Déconnecté » avec la mascotte grise, message plein écran du serveur, désactivation d'un fournisseur (un fournisseur absent de `quotas` n'a simplement pas de page).
+- **Notification** : la commande en attente et un anneau qui décompte le temps avant que le serveur rende la main à l'outil ; le fond pulse à l'arrivée ; « toucher : suivante » ; l'origine (« Claude · Desktop ») au lieu du nom du fournisseur et de son compteur.
+- **Démarrage** jusqu'au premier instantané, avec l'identifiant de l'écran, au lieu de 4 s fixes ; le simulateur des captures n'a plus besoin de s'en passer.
+- **Message** : titre « Message du serveur » (l'ancien hôte donnait un titre et un texte), « toucher : masquer ».
+- Plus de fournisseur **désactivé** dans le protocole : un fournisseur absent de `quotas` n'a simplement pas de page.

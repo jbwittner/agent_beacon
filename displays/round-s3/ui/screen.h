@@ -7,17 +7,24 @@
 // horizontal passe à la voisine (sans boucler). La page choisie reste
 // jusqu'au glissement suivant, comme sur l'ancien rond ; elle ne revient à
 // la première que si elle disparaît de l'instantané. En pause, un anneau de
-// points orange au bord. Hors liaison, plein écran : démarrage (modèle,
-// firmware, identifiant), « Déconnecté », refus du serveur.
+// points orange au bord.
+//
+// Par-dessus les pages : les notifications en plein écran (NoticeView, un
+// appui = la suivante), le message du serveur (un appui le masque), et hors
+// liaison l'écran de démarrage (version, identifiant) jusqu'au premier
+// instantané, « Déconnecté » ou le refus du serveur (Cover).
 #pragma once
 
 #include <lvgl.h>
 
 #include <cstdint>
 #include <functional>
+#include <memory>
 #include <string>
 
 #include "link.h"
+#include "cover.h"
+#include "notice_view.h"
 #include "page_agents.h"
 #include "page_quota.h"
 #include "pager.h"
@@ -44,7 +51,7 @@ class Screen {
   static void on_gesture(lv_event_t* e);
   void draw(const Link& link);
   void draw_dots();
-  void full_screen(const char* title, const std::string& text);
+  void show_covers(const Link& link);
 
   Pager pager_{Pager::kNever};
   uint64_t now_ = 0;
@@ -57,9 +64,12 @@ class Screen {
   lv_obj_t* content_ = nullptr;  // la page
   lv_obj_t* dots_ = nullptr;     // points de page
   lv_obj_t* pause_ = nullptr;    // anneau de points orange, en pause
-  lv_obj_t* overlay_ = nullptr;
-  lv_obj_t* overlay_title_ = nullptr;
-  lv_obj_t* overlay_text_ = nullptr;
+  std::unique_ptr<NoticeView> notices_;  // sur lv_layer_top, dans cet ordre
+  std::unique_ptr<Cover> message_;
+  std::unique_ptr<Cover> full_;
+  bool message_tapped_ = false;
+  std::string message_hidden_;      // message masqué par un appui (revient s'il change)
+  std::string provider_ = "claude";  // fournisseur de la dernière page montrée
   PageQuota quota_;
   PageAgents agents_;
 };

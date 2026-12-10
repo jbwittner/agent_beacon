@@ -16,7 +16,6 @@ namespace {
 const char* const kAgents = "agents";
 constexpr int kPageDotSize = 8;
 constexpr int kPageDotGap = 10;
-constexpr int kOverlayTextWidth = 340;
 
 // Le contenu d'une page, sans ce qui change à chaque instantané sans rien
 // montrer de neuf (seq, heure) : la page n'est reconstruite (et la mascotte
@@ -111,20 +110,12 @@ Screen::Screen() {
   }
   lv_obj_add_flag(pause_, LV_OBJ_FLAG_HIDDEN);
 
-  // Plein écran par-dessus tout : démarrage, « Déconnecté », refus.
-  overlay_ = box(lv_layer_top());
-  lv_obj_add_flag(overlay_, LV_OBJ_FLAG_CLICKABLE);  // absorbe les touchers : rien ne change dessous
-  lv_obj_set_size(overlay_, kSize, kSize);
-  lv_obj_set_style_bg_color(overlay_, palette::kBackground, 0);
-  lv_obj_set_style_bg_opa(overlay_, LV_OPA_COVER, 0);
-  lv_obj_set_flex_flow(overlay_, LV_FLEX_FLOW_COLUMN);
-  lv_obj_set_flex_align(overlay_, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
-  lv_obj_set_style_pad_row(overlay_, 16, 0);
-  overlay_title_ = label(overlay_, &beacon_font_28, palette::kText, "");
-  overlay_text_ = label(overlay_, &beacon_font_20, palette::kMuted, "");
-  lv_obj_set_width(overlay_text_, kOverlayTextWidth);
-  lv_label_set_long_mode(overlay_text_, LV_LABEL_LONG_WRAP);
-  lv_obj_set_style_text_align(overlay_text_, LV_TEXT_ALIGN_CENTER, 0);
+  // Par-dessus les pages, dans cet ordre (lv_layer_top) : notifications,
+  // message du serveur, plein écran hors liaison.
+  notices_ = std::make_unique<NoticeView>(lv_layer_top());
+  message_ = std::make_unique<Cover>(lv_layer_top());
+  message_->on_tap = [this] { message_tapped_ = true; };
+  full_ = std::make_unique<Cover>(lv_layer_top());
 }
 
 void Screen::show(Link& link, uint64_t now_ms) {
@@ -141,24 +132,58 @@ void Screen::show(Link& link, uint64_t now_ms) {
     draw(link);
   }
   if (linked && pager_.current() == kAgents) agents_.tick(link, now_ms);
+  notices_->show(link, now_ms);
+  show_covers(link);
 }
 
-void Screen::draw(const Link& link) {
+// show_covers : les pleins écrans. Hors liaison : démarrage (jamais relié),
+// « Déconnecté » ou refus, avec la mascotte grise de la dernière page. Relié :
+// le message du serveur, jusqu'à ce qu'un appui le masque (il revient s'il
+// change).
+void Screen::show_covers(const Link& link) {
+  const std::pair<MascotKind, Mood> grey{mascot_kind(provider_), Mood::Grey};
   switch (link.state()) {
     case Link::State::Disconnected:
       if (!ever_linked_) {
         const Hello& h = link.hello();
-        full_screen("Agent Beacon", h.model + " · firmware " + h.firmware + "\n" + h.id + "\n\nEn attente du serveur…");
-        return;
+        full_->show({{{MascotKind::Claude, Mood::Moving}, {MascotKind::Copilot, Mood::Moving}},
+                     false,
+                     "Agent Beacon",
+                     "Firmware " + h.firmware + " · " + h.model + "\n" + h.id + "\n\nEn attente du serveur…",
+                     ""});
+      } else {
+        full_->show({{grey}, true, "Déconnecté", "Aucune information du serveur depuis 30 s.", ""});
       }
-      full_screen("Déconnecté", "En attente du serveur Agent Beacon sur le port USB.");
-      return;
-    case Link::State::Refused:
-      full_screen("Refusé par le serveur", link.refusal());
-      return;
-    case Link::State::Linked:
-      lv_obj_add_flag(overlay_, LV_OBJ_FLAG_HIDDEN);
       break;
+    case Link::State::Refused:
+      full_->show({{grey}, true, "Refusé par le serveur", link.refusal(), ""});
+      break;
+    case Link::State::Linked:
+      full_->hide();
+      break;
+  }
+  const std::string& text = link.state() == Link::State::Linked ? link.snapshot().message : std::string();
+  if (message_tapped_) {
+    message_tapped_ = false;
+    message_hidden_ = text;
+  }
+  if (text.empty() || text == message_hidden_) {
+    message_->hide();
+    if (text.empty()) message_hidden_.clear();
+    return;
+  }
+  message_->show({{{MascotKind::Claude, Mood::Moving}, {MascotKind::Copilot, Mood::Moving}},
+                  false,
+                  "Message du serveur",
+                  text,
+                  "toucher : masquer"});
+}
+
+void Screen::draw(const Link& link) {
+  if (link.state() != Link::State::Linked) {
+    digest_.clear();  // la page sera redessinée à la reconnexion
+    dirty_ = false;
+    return;
   }
 
   const Snapshot& s = link.snapshot();
@@ -166,6 +191,9 @@ void Screen::draw(const Link& link) {
   for (const auto& q : s.quotas) pages.push_back(q.provider);
   pages.push_back(kAgents);
   pager_.set_pages(pages);
+  // Fournisseur de la page (la première si c'est Agents) : sa mascotte grise sur « Déconnecté ».
+  if (pager_.current() != kAgents) provider_ = pager_.current();
+  else if (!s.quotas.empty()) provider_ = s.quotas.front().provider;
 
   const Quota* q = pager_.current() == kAgents ? nullptr : quota_for(s, pager_.current());
   std::string d = pager_.current() + '\x1e' + std::to_string(pager_.pages().size()) + '\x1e' +
@@ -203,15 +231,6 @@ void Screen::draw_dots() {
   }
 }
 
-// full_screen : plein écran par-dessus tout ; les textes ne sont réécrits que
-// s'ils changent (sinon LVGL redessinerait à chaque tour de boucle).
-void Screen::full_screen(const char* title, const std::string& text) {
-  dirty_ = false;
-  digest_.clear();  // la page sera redessinée à la reconnexion
-  if (std::string(lv_label_get_text(overlay_title_)) != title) lv_label_set_text(overlay_title_, title);
-  if (text != lv_label_get_text(overlay_text_)) lv_label_set_text(overlay_text_, text.c_str());
-  lv_obj_remove_flag(overlay_, LV_OBJ_FLAG_HIDDEN);
-}
 
 void Screen::on_gesture(lv_event_t* e) {
   auto* self = static_cast<Screen*>(lv_event_get_user_data(e));
