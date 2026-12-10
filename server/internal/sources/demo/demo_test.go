@@ -2,6 +2,7 @@ package demo_test
 
 import (
 	"context"
+	"errors"
 	"testing"
 	"time"
 
@@ -57,5 +58,42 @@ func TestDecideExecutesNothing(t *testing.T) {
 	}
 	if !s.Capabilities().ReplyPermission || s.Name() != "demo" {
 		t.Error("capacités ou nom")
+	}
+}
+
+// Chaque session publiée a un détail ; une session inconnue n'en a pas.
+func TestDemoDetail(t *testing.T) {
+	src := &demo.Source{Step: 20 * time.Millisecond}
+	if !src.Capabilities().Detail {
+		t.Fatal("capacité Detail absente")
+	}
+	c := core.New(core.Options{RestartDelay: time.Hour})
+	if err := c.Add(src); err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan struct{})
+	go func() { c.Run(ctx); close(done) }()
+	defer func() { cancel(); <-done }()
+	seen := map[string]bool{}
+	deadline := time.Now().Add(3 * time.Second)
+	for len(seen) < 3 && time.Now().Before(deadline) {
+		for _, x := range c.Snapshot().Sessions {
+			d, err := c.Detail(ctx, x.ID)
+			if errors.Is(err, core.ErrUnknownSession) {
+				continue // fermée entre-temps
+			}
+			if err != nil || d.Prompt == "" || len(d.Actions) == 0 {
+				t.Fatalf("%s : détail %+v, erreur %v", x.ID, d, err)
+			}
+			seen[x.ID] = true
+		}
+		time.Sleep(5 * time.Millisecond)
+	}
+	if len(seen) < 3 {
+		t.Errorf("détail vu pour %v seulement", seen)
+	}
+	if _, err := src.Detail(ctx, "inconnue"); !errors.Is(err, core.ErrUnknownSession) {
+		t.Errorf("session inconnue : %v", err)
 	}
 }

@@ -30,6 +30,8 @@ type Source struct {
 	// les niveaux au fil du scénario ; nil : pas de quotas.
 	Quotas func(core.Quota)
 	Now    func() time.Time // nil : time.Now
+
+	live live // sessions publiées, pour Detail
 }
 
 // Name : « demo ».
@@ -37,7 +39,7 @@ func (s *Source) Name() string { return Name }
 
 // Capabilities : elle accepte les décisions, pour qu'elles soient visibles.
 func (s *Source) Capabilities() core.Capabilities {
-	return core.Capabilities{ReplyPermission: true}
+	return core.Capabilities{ReplyPermission: true, Detail: true}
 }
 
 // Decide journalise la décision ; rien n'est exécuté.
@@ -60,10 +62,11 @@ func (s *Source) Run(ctx context.Context, sink core.Sink) error {
 		step = DefaultStep
 	}
 	sink.Health(core.Health{State: core.OK})
+	k := recorder{Sink: sink, l: &s.live} // note l'état des sessions pour Detail
 	for round := 1; ; round++ {
 		for i, act := range scenario(round) {
 			s.quotas(i)
-			if err := act(sink); err != nil {
+			if err := act(k); err != nil {
 				return fmt.Errorf("scénario : %w", err)
 			}
 			select {
