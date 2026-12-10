@@ -170,6 +170,8 @@ func (d Decision) validate() error {
 type Capabilities struct {
 	// ReplyPermission : elle exécute une décision sur une permission.
 	ReplyPermission bool `json:"reply_permission"`
+	// Detail : elle donne le détail d'une session (Detailer).
+	Detail bool `json:"detail"`
 }
 
 // HealthState : état de marche d'une source.

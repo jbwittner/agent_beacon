@@ -34,6 +34,10 @@ type Source struct {
 	decideErr error
 	gate      chan struct{} // non nil : Decide attend sa fermeture
 	inDecide  chan struct{} // reçoit un signal à l'entrée de Decide
+
+	details     map[string]core.SessionDetail // détail réglé par session
+	detailCalls int
+	onDetail    func() // appelée pendant Detail, hors verrou
 }
 
 // New prépare une source factice.
@@ -181,3 +185,44 @@ func (s *Source) Released() []string {
 
 // ErrBoom : erreur commode pour les tests.
 var ErrBoom = errors.New("panne simulée")
+
+// SetDetail règle le détail rendu pour la session id (identifiant de la
+// source).
+func (s *Source) SetDetail(id string, d core.SessionDetail) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.details == nil {
+		s.details = map[string]core.SessionDetail{}
+	}
+	s.details[id] = d
+}
+
+// OnDetail : f est appelée à chaque Detail, hors du verrou de la source.
+func (s *Source) OnDetail(f func()) {
+	s.mu.Lock()
+	s.onDetail = f
+	s.mu.Unlock()
+}
+
+// DetailCalls : nombre d'appels à Detail.
+func (s *Source) DetailCalls() int {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.detailCalls
+}
+
+// Detail rend le détail réglé par SetDetail ; ErrUnknownSession sinon.
+func (s *Source) Detail(ctx context.Context, id string) (core.SessionDetail, error) {
+	s.mu.Lock()
+	s.detailCalls++
+	d, ok := s.details[id]
+	f := s.onDetail
+	s.mu.Unlock()
+	if f != nil {
+		f()
+	}
+	if !ok {
+		return core.SessionDetail{}, core.ErrUnknownSession
+	}
+	return d, nil
+}
