@@ -31,6 +31,7 @@ std::string digest(const Snapshot& s) {
   for (const auto& q : s.quotas) {
     add(q.provider);
     add(q.title);
+    add(q.detail);
     num(q.stale);
     for (const auto& w : q.windows) {
       add(w.caption);

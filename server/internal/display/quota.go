@@ -45,6 +45,11 @@ const (
 	textAgo           = "il y a "
 	textWaiting       = "En attente de données"
 	textSeeServer     = "Voir Agent Beacon sur le PC"
+	// textLaunchClaude : seul le claude en ligne de commande renouvelle le
+	// jeton du trousseau ; Claude Desktop ne le touche pas.
+	textLaunchClaude = "Lance claude dans un terminal"
+	// textExpiredKept : avertissement court à côté de la dernière mesure.
+	textExpiredKept = "Jeton expiré · lance claude"
 )
 
 // WindowView : une fenêtre de quota prête à afficher.
@@ -66,8 +71,11 @@ type WindowView struct {
 type QuotaView struct {
 	Provider string `json:"provider"`
 	Name     string `json:"name"` // « Claude », « Copilot »
-	// Title, Detail : message qui remplace les valeurs quand elles ne sont pas
-	// lisibles (« En veille » / « Ouvre Claude Code ») ; vides sinon.
+	// Title : message qui remplace les valeurs quand elles ne sont pas lisibles
+	// (« Jeton expiré »), Detail son conseil (« Lance claude dans un
+	// terminal ») ; Detail sans Title : avertissement montré à côté des
+	// valeurs, gardées de la dernière mesure (« Jeton expiré · lance claude ») ;
+	// vides sinon.
 	Title   string       `json:"title"`
 	Detail  string       `json:"detail"`
 	Windows []WindowView `json:"windows"`
@@ -189,7 +197,7 @@ func statusMessage(provider string, status core.QuotaStatus) (title, detail stri
 		return "", "", true
 	case core.QuotaTokenExpired:
 		if claude { // le jeton GitHub n'expire pas : motif inattendu sinon
-			return "En veille", "Ouvre Claude Code", true
+			return "Jeton expiré", textLaunchClaude, true
 		}
 	case core.QuotaAuthRefused:
 		if claude {
@@ -226,15 +234,42 @@ func Quota(provider string, q *core.Quota, now time.Time) QuotaView {
 	if !q.MeasuredAt.IsZero() {
 		v.AgeS = seconds(now.Sub(q.MeasuredAt))
 	}
-	if v.Title, v.Detail = StatusTexts(provider, q.Status); v.Title != "" {
-		return v
+	kept := KeepsValues(*q)
+	if !kept {
+		if v.Title, v.Detail = StatusTexts(provider, q.Status); v.Title != "" {
+			return v
+		}
 	}
 	v.Stale = IsStale(*q, now)
 	for _, w := range q.Windows {
 		v.Windows = append(v.Windows, Window(w, v.Stale, now))
 	}
 	v.Refresh = refresh(*q, v.Stale, now)
+	if kept && q.Status != core.QuotaOK {
+		// Plus de mesure tant que le jeton n'est pas renouvelé : l'âge
+		// seulement, jamais « Maj : 2 min ».
+		v.Detail, v.Refresh = textExpiredKept, ""
+		if !q.MeasuredAt.IsZero() {
+			v.Refresh = textAgo + FormatDuration(now.Sub(q.MeasuredAt))
+		}
+	}
 	return v
+}
+
+// KeepsValues : les valeurs du quota se montrent : lisibles, ou jeton de
+// Claude expiré avec une dernière mesure, gardée (niveaux et « périmé »
+// comme d'habitude) avec un avertissement. Ce jeton expire chaque jour et
+// seul le claude en ligne de commande le renouvelle (Claude Desktop non) :
+// ce n'est pas une panne. Les autres statuts remplacent les valeurs : il
+// faut agir.
+func KeepsValues(q core.Quota) bool {
+	switch q.Status {
+	case core.QuotaOK:
+		return true
+	case core.QuotaTokenExpired:
+		return q.Provider == "claude" && len(q.Windows) > 0
+	}
+	return false
 }
 
 // refresh : le bas d'écran. Rien si on ne connaît ni la prochaine mesure ni

@@ -125,7 +125,7 @@ func TestStatusTexts(t *testing.T) {
 		title, detail string
 	}{
 		{"claude", core.QuotaOK, "", ""},
-		{"claude", core.QuotaTokenExpired, "En veille", "Ouvre Claude Code"},
+		{"claude", core.QuotaTokenExpired, "Jeton expiré", "Lance claude dans un terminal"},
 		{"copilot", core.QuotaTokenExpired, "Quotas indisponibles", "Voir Agent Beacon sur le PC"},
 		{"claude", core.QuotaAuthRefused, "Accès Claude refusé", "Reconnecte Claude Code"},
 		{"copilot", core.QuotaAuthRefused, "Accès Copilot refusé", "Reconnecte opencode"},
@@ -183,6 +183,28 @@ func TestQuotaView(t *testing.T) {
 	v := Quota("claude", &q, now)
 	if !v.Test || !v.Stale || len(v.Windows) != 2 || v.Windows[0].Level != Stale || v.Windows[1].Level != Absent {
 		t.Errorf("ancienne : %+v", v)
+	}
+
+	// Jeton de Claude expiré : la dernière mesure reste, avec l'avertissement
+	// et son âge seul (plus de « Maj : ») ; périmée au-delà du seuil.
+	q = core.Quota{Provider: "claude", Status: core.QuotaTokenExpired, MeasuredAt: now.Add(-17 * time.Minute), NextAt: now.Add(time.Minute),
+		Windows: []core.QuotaWindow{{Name: core.WindowFiveHour, Known: true, Used: 0.29}}}
+	v = Quota("claude", &q, now)
+	if v.Title != "" || v.Detail != "Jeton expiré · lance claude" || v.Refresh != "il y a 17 min" || v.Stale ||
+		len(v.Windows) != 1 || v.Windows[0].Level != Normal || v.Windows[0].Value != "29 %" {
+		t.Errorf("jeton expiré, mesure gardée : %+v", v)
+	}
+	q.MeasuredAt = now.Add(-25 * time.Minute)
+	if v = Quota("claude", &q, now); !v.Stale || v.Windows[0].Level != Stale || v.Refresh != "il y a 25 min" {
+		t.Errorf("jeton expiré, mesure périmée : %+v", v)
+	}
+	q = core.Quota{Provider: "claude", Status: core.QuotaTokenExpired}
+	if v = Quota("claude", &q, now); v.Title != "Jeton expiré" || v.Detail != "Lance claude dans un terminal" || len(v.Windows) != 0 {
+		t.Errorf("jeton expiré sans mesure : %+v", v)
+	}
+	q = core.Quota{Provider: "copilot", Status: core.QuotaTokenExpired, Windows: []core.QuotaWindow{{Name: core.WindowMonth, Known: true, Used: 0.5}}}
+	if v = Quota("copilot", &q, now); v.Title != "Quotas indisponibles" || len(v.Windows) != 0 {
+		t.Errorf("Copilot, statut inattendu : valeurs montrées : %+v", v)
 	}
 }
 

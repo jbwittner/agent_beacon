@@ -270,10 +270,11 @@ type Notification struct {
 type QuotaStatus string
 
 // Statuts des quotas ; tout autre que QuotaOK remplace les valeurs par un
-// message qui dit quoi faire.
+// message qui dit quoi faire, sauf le jeton de Claude expiré (voir
+// display.KeepsValues).
 const (
 	QuotaOK             QuotaStatus = "ok"
-	QuotaTokenExpired   QuotaStatus = "token_expired"   // jeton expiré : ouvrir l'outil le renouvelle
+	QuotaTokenExpired   QuotaStatus = "token_expired"   // jeton expiré : relancer l'outil le renouvelle ; Claude garde sa dernière mesure (display.KeepsValues)
 	QuotaAuthRefused    QuotaStatus = "auth_refused"    // accès refusé : se reconnecter
 	QuotaNoCredentials  QuotaStatus = "no_credentials"  // aucun identifiant : se connecter
 	QuotaKeychainDenied QuotaStatus = "keychain_denied" // trousseau macOS refusé ou sans réponse : autoriser agent-beacon

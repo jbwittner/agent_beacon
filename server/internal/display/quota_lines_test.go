@@ -49,8 +49,12 @@ func TestQuotaLines(t *testing.T) {
 			Windows: []core.QuotaWindow{{Name: core.WindowFiveHour, Known: true, Used: 0.99, ResetAt: now.Add(-time.Minute)}}}}, []QuotaLine{
 			{"claude", "Claude · Session 5 h : reset atteint", Expired},
 		}},
-		{"jeton expiré", []core.Quota{{Provider: "claude", Status: core.QuotaTokenExpired, Windows: claude.Windows}}, []QuotaLine{
-			{"claude", "Claude : jeton expiré, ouvre Claude Code", Absent},
+		{"jeton expiré, mesure gardée", []core.Quota{{Provider: "claude", Status: core.QuotaTokenExpired, MeasuredAt: fresh, Windows: []core.QuotaWindow{win(core.WindowFiveHour, 0.31)}}}, []QuotaLine{
+			{"claude", "Claude · Session 5 h : 31 %", Normal},
+			{"claude", "Claude : jeton expiré, lance claude dans un terminal", Absent},
+		}},
+		{"jeton expiré sans mesure", []core.Quota{{Provider: "claude", Status: core.QuotaTokenExpired}}, []QuotaLine{
+			{"claude", "Claude : jeton expiré, lance claude dans un terminal", Absent},
 		}},
 		{"accès refusé", []core.Quota{{Provider: "copilot", Status: core.QuotaAuthRefused}}, []QuotaLine{
 			{"copilot", "Copilot : accès refusé, reconnecte opencode", Absent},

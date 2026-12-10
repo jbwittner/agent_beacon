@@ -46,7 +46,7 @@ var (
 	// d'autorisation de macOS refusée ou laissée sans réponse.
 	errKeychainDenied  = errors.New("accès au trousseau refusé : autorise agent-beacon dans la fenêtre de macOS, ou désactive quotas.claude.enabled")
 	errClaudeCorrupt   = errors.New("identifiants Claude Code illisibles")
-	errClaudeExpired   = errors.New("jeton Claude Code expiré : ouvre Claude Code pour le renouveler")
+	errClaudeExpired   = errors.New("jeton Claude Code expiré : lance claude dans un terminal pour le renouveler (Claude Desktop ne le renouvelle pas)")
 	errClaudeRefused   = errors.New("jeton refusé par Anthropic (401) même après relecture des identifiants : reconnecte Claude Code")
 	errClaudeForbidden = errors.New("accès aux quotas refusé par Anthropic (403) : reconnecte Claude Code")
 )

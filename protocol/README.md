@@ -142,7 +142,7 @@ Toutes les listes sont présentes, vides au besoin (`[]`, jamais `null`).
 | Champ | Sens |
 | --- | --- |
 | `provider`, `name` | `claude` / « Claude » |
-| `title`, `detail` | message qui remplace les valeurs quand elles ne sont pas lisibles (« En attente de données », « Jeton expiré » / « Ouvre Claude Code ») ; vides sinon |
+| `title`, `detail` | `title` : message qui remplace les valeurs quand elles ne sont pas lisibles (« En attente de données », « Jeton expiré »), `detail` son conseil (« Lance claude dans un terminal »). `detail` sans `title` : avertissement à montrer à côté des valeurs, qui restent celles de la dernière mesure (« Jeton expiré · lance claude » : le jeton de Claude a expiré, plus de nouvelle mesure ; `refresh` donne alors l'âge de la mesure, « il y a 17 min »). Vides sinon |
 | `windows[]` | fenêtres : `name` (`five_hour`, `seven_day`, `month`), `caption` (« Session 5 h »), `level`, `percent`, `arc` (longueur d'anneau, 0 à 100), `value` (« 62 % », « -- »), `reset` (« reset dans 1 h 30 »), `reset_in_s` (-1 : inconnu), `count` (« 2 371 / 6 000 », vide sans compteur), `history` (rubrique `quota_history` : 20 pourcentages arrondis de la plus ancienne à la plus récente, une case de 72 min chacune sur les 24 h qui finissent à l'instantané, la dernière mesure de la case, -1 sans mesure ; `[]` sans la rubrique) |
 | `refresh` | bas d'écran : « Maj : 7 min », « il y a 25 min · Maj : 3 min » ; vide : rien |
 | `age_s`, `next_in_s` | âge de la mesure, secondes avant la suivante ; -1 : inconnus |

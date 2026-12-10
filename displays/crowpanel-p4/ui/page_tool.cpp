@@ -18,6 +18,7 @@ constexpr int kCardHeight = 150;
 // deux rangées de cartes (2 × 150 + 13) = 477.
 constexpr int kCardGap = 13;
 constexpr size_t kMaxCards = 6;
+constexpr int kNoteWidth = 130;  // avertissement à côté des barres, sur deux lignes
 
 // history_chart : la courbe des 24 h sous la barre (rubrique quota_history),
 // couleur du niveau ; rien sans point mesuré.
@@ -135,6 +136,15 @@ void PageTool::build(lv_obj_t* parent, const Snapshot& s, const Tool& tool, cons
       continue;
     }
     for (const auto& w : q->windows) window_block(head, w);
+    if (!q->detail.empty()) {
+      // Dernière mesure gardée (jeton expiré) : l'avertissement après les barres.
+      // Deux lignes : coupé au « · » plutôt qu'au hasard du retour à la ligne.
+      std::string text = q->detail;
+      if (size_t at = text.find(" · "); at != std::string::npos) text.replace(at, 4, "\n");  // « · » : 2 octets
+      lv_obj_t* note = label(head, &beacon_font_16, palette::kAmber, std::string(LV_SYMBOL_WARNING " ") + text);
+      lv_obj_set_width(note, kNoteWidth);
+      lv_label_set_long_mode(note, LV_LABEL_LONG_WRAP);
+    }
   }
 
   lv_obj_t* line = box(parent);

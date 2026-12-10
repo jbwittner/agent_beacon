@@ -71,6 +71,7 @@ th { color: var(--doux); font-weight: 500; font-size: 12px; border-top: none; }
 code { font-family: ui-monospace, Menlo, monospace; font-size: 12px; }
 code.texte { white-space: pre-wrap; word-break: break-all; }
 .desc { color: var(--doux); font-size: 12px; margin-top: 2px; }
+.desc.avertissement { color: var(--orange); }
 .delai { font-variant-numeric: tabular-nums; }
 .vide { color: var(--doux); margin: 4px 0; }
 .maj { color: var(--doux); font-size: 12px; }

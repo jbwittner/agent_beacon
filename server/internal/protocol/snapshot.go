@@ -56,8 +56,8 @@ type Snapshot struct {
 type Quota struct {
 	Provider string   `json:"provider"`
 	Name     string   `json:"name"`   // « Claude »
-	Title    string   `json:"title"`  // remplace les valeurs illisibles (« En veille ») ; vide sinon
-	Detail   string   `json:"detail"` // « Ouvre Claude Code »
+	Title    string   `json:"title"`  // remplace les valeurs illisibles (« Jeton expiré ») ; vide sinon
+	Detail   string   `json:"detail"` // conseil (« Lance claude dans un terminal ») ; sans Title : avertissement à côté des valeurs
 	Windows  []Window `json:"windows"`
 	Refresh  string   `json:"refresh"`   // « Maj : 7 min » ; vide : rien à dire
 	AgeS     int      `json:"age_s"`     // âge de la mesure ; -1 : inconnu

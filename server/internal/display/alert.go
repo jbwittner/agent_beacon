@@ -24,7 +24,7 @@ func QuotaAlert(quotas []core.Quota, now time.Time) (Alert, bool) {
 	var best Alert
 	found := false
 	for _, q := range quotas {
-		if q.Status != core.QuotaOK {
+		if !KeepsValues(q) {
 			continue
 		}
 		stale := IsStale(q, now)

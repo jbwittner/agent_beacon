@@ -240,7 +240,11 @@ func quotaState(provider string, q *core.Quota, qv display.QuotaView, disabled b
 		return "À jour", "ok"
 	case core.QuotaTokenExpired:
 		if claude {
-			return "Jeton expiré : ouvre Claude Code", "error"
+			const s = "Jeton expiré : lance claude dans un terminal (Claude Desktop ne le renouvelle pas)"
+			if display.KeepsValues(*q) {
+				return s + ", dernière mesure gardée", "stopped"
+			}
+			return s, "error"
 		}
 	case core.QuotaAuthRefused:
 		if claude {

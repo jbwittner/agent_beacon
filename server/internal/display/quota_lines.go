@@ -40,7 +40,8 @@ func providerRank(p string) int {
 // QuotaLines : une ligne par fenêtre de chaque fournisseur mesuré, dans
 // l'ordre Claude, Copilot, puis les autres ; une fenêtre absente donne « — »
 // (jamais 0 %), un fournisseur illisible ou désactivé une seule ligne avec
-// son message. Mêmes niveaux et mêmes textes que la page.
+// son message. Jeton de Claude expiré avec une dernière mesure : ses
+// fenêtres, puis la ligne du motif. Mêmes niveaux et mêmes textes que la page.
 func QuotaLines(quotas []core.Quota, now time.Time) []QuotaLine {
 	sorted := append([]core.Quota(nil), quotas...)
 	sort.SliceStable(sorted, func(i, j int) bool {
@@ -49,9 +50,10 @@ func QuotaLines(quotas []core.Quota, now time.Time) []QuotaLine {
 	lines := []QuotaLine{}
 	for _, q := range sorted {
 		name := ProviderName(q.Provider)
-		if q.Status != core.QuotaOK {
-			lines = append(lines, QuotaLine{Provider: q.Provider, Level: Absent,
-				Text: name + " : " + statusLine(q.Provider, q.Status) + testSuffix(q.Test)})
+		status := QuotaLine{Provider: q.Provider, Level: Absent,
+			Text: name + " : " + statusLine(q.Provider, q.Status) + testSuffix(q.Test)}
+		if !KeepsValues(q) {
+			lines = append(lines, status)
 			continue
 		}
 		stale := IsStale(q, now)
@@ -76,6 +78,9 @@ func QuotaLines(quotas []core.Quota, now time.Time) []QuotaLine {
 				text = textLineWarn + text
 			}
 			lines = append(lines, QuotaLine{Provider: q.Provider, Level: lv, Text: text + testSuffix(q.Test)})
+		}
+		if q.Status != core.QuotaOK { // dernière mesure gardée : le motif après
+			lines = append(lines, status)
 		}
 	}
 	return lines

@@ -28,6 +28,7 @@ constexpr int kRefreshY = 144;
 constexpr int kTestY = 170;
 constexpr int kTextWidth = 300;   // valeurs, légendes, resets (« … » au-delà)
 constexpr int kRefreshWidth = 230;  // le disque se resserre en bas
+constexpr int kAgeWidth = 170;      // à kTestY, entre les anneaux
 
 // Mascottes : Claude 4 × 8 px par pixel du dessin (64 × 40), Copilot 3 px
 // (66 × 54), comme l'ancien rond.
@@ -113,7 +114,14 @@ void PageQuota::build(lv_obj_t* parent, const Snapshot& s, const Quota& q) {
     centered(parent, &beacon_font_20, palette::kMuted, w1->reset, kMonthResetY, kTextWidth);
   }
 
-  if (!q.refresh.empty()) centered(parent, &beacon_font_16, palette::kMuted, q.refresh, kRefreshY, kRefreshWidth);
+  if (readable && !q.detail.empty()) {
+    // Dernière mesure gardée (jeton expiré) : l'avertissement à la place du
+    // minuteur, l'âge de la mesure dessous.
+    centered(parent, &beacon_font_16, palette::kAmber, q.detail, kRefreshY, kRefreshWidth);
+    if (!q.refresh.empty()) centered(parent, &beacon_font_16, palette::kMuted, q.refresh, kTestY, kAgeWidth);
+  } else if (!q.refresh.empty()) {
+    centered(parent, &beacon_font_16, palette::kMuted, q.refresh, kRefreshY, kRefreshWidth);
+  }
   if (q.test) {
     // Données de test : bandeau neutre, pour ne pas ressembler aux niveaux.
     lv_obj_t* t = label(parent, &beacon_font_16, palette::kBackground, "données de test");

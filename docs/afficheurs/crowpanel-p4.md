@@ -100,6 +100,7 @@ Captures : `./dev.sh captures crowpanel-p4 -o docs/afficheurs/crowpanel-p4 displ
 - **Pause** (`paused`) : le contenu s'assombrit, un bandeau « EN PAUSE — aucune décision acceptée » le traverse ; on peut encore ouvrir le détail, le serveur refuse les décisions.
 - **Message du serveur** (`message`) : bandeau bleu en bas de l'écran.
 - **Heure** : à droite des onglets, celle du serveur (`clock_s`) que l'écran fait avancer entre deux instantanés ; rien si elle est inconnue.
+- **Jeton de Claude expiré** (`detail` sans `title`) : la dernière mesure reste ; sur Tout un ⚠ orange après les fenêtres, sur la page de l'outil « ⚠ Jeton expiré / lance claude » à côté des barres.
 
 | Comptes à rebours | Alerte (bord pulsé) |
 | --- | --- |
@@ -108,6 +109,10 @@ Captures : `./dev.sh captures crowpanel-p4 -o docs/afficheurs/crowpanel-p4 displ
 | Pause | Message du serveur |
 | --- | --- |
 | ![Pause](crowpanel-p4/pause.png) | ![Message](crowpanel-p4/message.png) |
+
+| Jeton expiré (Tout) | Jeton expiré (outil) |
+| --- | --- |
+| ![Jeton expiré, Tout](crowpanel-p4/jeton-expire.png) | ![Jeton expiré, outil](crowpanel-p4/jeton-expire-outil.png) |
 
 Captures : `./dev.sh captures crowpanel-p4 -o docs/afficheurs/crowpanel-p4 displays/scenarios/crowpanel-alertes.txt` (les instantanés du scénario gardent le même `remaining_s` : le compte à rebours y repart à chaque instantané, pas avec le vrai serveur).
 

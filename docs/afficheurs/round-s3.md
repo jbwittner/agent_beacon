@@ -49,6 +49,7 @@ flowchart LR
 | <img src="round-s3/rond-seuils.png" width="240" alt="Niveaux"> | **Niveaux.** 5 h à 85 % : orange ; 7 jours à 96 % : rouge. Le seuil est celui du serveur (pourcentage arrondi) : l'écran ne recalcule rien. La valeur reste écrite, la couleur n'est jamais seule à porter le signal. |
 | <img src="round-s3/rond-copilot-critique.png" width="240" alt="Copilot critique"> | **Critique.** Copilot en dépassement (108 %, anneau plein) : rouge, mascotte aux yeux fâchés. |
 | <img src="round-s3/rond-perime.png" width="240" alt="Mesure ancienne"> | **Mesure ancienne** (plus de 20 min, niveau `stale`) : anneaux et légendes gris, valeurs gardées, mascotte grise et immobile ; le minuteur dit l'âge. |
+| <img src="round-s3/rond-jeton-expire.png" width="240" alt="Jeton expiré"> | **Jeton de Claude expiré** (`detail` sans `title`) : la dernière mesure reste, avec ses niveaux ; l'avertissement en orange à la place du minuteur, l'âge de la mesure dessous. Lancer `claude` dans un terminal le renouvelle. |
 | <img src="round-s3/rond-illisible.png" width="240" alt="Quota illisible"> | **Quota illisible** : le message du serveur (`title`, `detail`) à la place des valeurs, anneaux vides. |
 | <img src="round-s3/rond-attente.png" width="240" alt="Rien de mesuré"> | **Rien encore mesuré** : « En attente de données », mascotte grise. |
 | <img src="round-s3/rond-pause.png" width="240" alt="Pause"> | **Pause** : points orange au bord du cadran et « EN PAUSE » sous le nom, sur toutes les pages (les nombres seuls à côté, faute de place). |

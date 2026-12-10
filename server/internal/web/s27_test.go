@@ -157,13 +157,27 @@ func TestQuotasTabStatusText(t *testing.T) {
 	c.SetQuota(core.Quota{Provider: "copilot", Status: core.QuotaAuthRefused})
 	body := get(t, s, "GET", "127.0.0.1:7342", "/quotas").Body.String()
 	claude := cardOf(t, body, "claude")
-	for _, want := range []string{"Jeton expiré : ouvre Claude Code", "<svg", "serie-five_hour"} {
+	for _, want := range []string{"Jeton expiré : lance claude dans un terminal", "<svg", "serie-five_hour"} {
 		if !strings.Contains(claude, want) {
 			t.Errorf("jeton expiré : carte sans %q", want)
 		}
 	}
 	if !strings.Contains(cardOf(t, body, "copilot"), "Accès refusé : reconnecte Copilot dans opencode") {
 		t.Error("accès refusé : texte absent")
+	}
+
+	// Jeton expiré avec une dernière mesure : gardée sur En cours, avec
+	// l'avertissement ; l'onglet Quotas le dit.
+	c.SetQuota(core.Quota{Provider: "claude", Status: core.QuotaTokenExpired, MeasuredAt: t0.Add(-5 * time.Minute),
+		Windows: []core.QuotaWindow{{Name: core.WindowFiveHour, Known: true, Used: 0.29}}})
+	home := get(t, s, "GET", "127.0.0.1:7342", "/").Body.String()
+	for _, want := range []string{"29 %", `<p class="desc avertissement">Jeton expiré · lance claude</p>`, "il y a 5 min"} {
+		if !strings.Contains(home, want) {
+			t.Errorf("jeton expiré, mesure gardée : En cours sans %q", want)
+		}
+	}
+	if !strings.Contains(cardOf(t, get(t, s, "GET", "127.0.0.1:7342", "/quotas").Body.String(), "claude"), "dernière mesure gardée") {
+		t.Error("jeton expiré, mesure gardée : onglet Quotas muet")
 	}
 
 	// Désactivé : la clé, ni intervalle ni prochaine mesure, l'historique gardé.

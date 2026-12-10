@@ -114,7 +114,8 @@ lv_obj_t* notice_item(lv_obj_t* parent, const Notification& n) {
 void PageAll::build(lv_obj_t* parent, const Snapshot& s, const Opener& open) {
   targets_.set(open);
   // Quotas : mascotte puis chaque fenêtre « légende valeur », la valeur
-  // dans la couleur de son niveau ; le titre remplace les valeurs illisibles.
+  // dans la couleur de son niveau ; le titre remplace les valeurs illisibles ;
+  // un avertissement sans titre (dernière mesure gardée) ajoute un signe.
   lv_obj_t* strip = box(parent);
   lv_obj_set_size(strip, kInnerWidth, 52);
   lv_obj_set_flex_flow(strip, LV_FLEX_FLOW_ROW);
@@ -132,6 +133,9 @@ void PageAll::build(lv_obj_t* parent, const Snapshot& s, const Opener& open) {
       label(strip, &beacon_font_16, palette::kMuted, w.caption);
       label(strip, &beacon_font_24, palette::level_color(w.level), w.value);
     }
+    // Dernière mesure gardée (jeton expiré) : un signe ici, le texte sur la
+    // page de l'outil.
+    if (q.title.empty() && !q.detail.empty() && !q.windows.empty()) label(strip, &beacon_font_20, palette::kAmber, LV_SYMBOL_WARNING);
     lv_obj_t* gap = box(strip);
     lv_obj_set_size(gap, 18, 1);
   }

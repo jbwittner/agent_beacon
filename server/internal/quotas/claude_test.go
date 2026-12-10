@@ -446,7 +446,7 @@ func TestClaudeTokenLifecycle(t *testing.T) {
 		if statusOf(err) != core.QuotaTokenExpired || res.Requested || srv.count() != 0 {
 			t.Errorf("token_expired sans requête attendu : %v, requested %v, %d requêtes", err, res.Requested, srv.count())
 		}
-		if !strings.Contains(err.Error(), "ouvre Claude Code") {
+		if !strings.Contains(err.Error(), "lance claude dans un terminal") {
 			t.Errorf("le message doit dire quoi faire : %v", err)
 		}
 	})

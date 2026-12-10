@@ -29,7 +29,9 @@ func TestQuotaAlert(t *testing.T) {
 		}, "Copilot · Crédits du mois : 96 %", Critical},
 		{"mesure ancienne", []core.Quota{{Provider: "claude", Status: core.QuotaOK, MeasuredAt: now.Add(-time.Hour), Windows: []core.QuotaWindow{win(core.WindowFiveHour, 0.99)}}}, "", ""},
 		{"période finie", []core.Quota{{Provider: "claude", Status: core.QuotaOK, MeasuredAt: fresh, Windows: []core.QuotaWindow{{Name: core.WindowFiveHour, Known: true, Used: 0.99, ResetAt: now.Add(-time.Minute)}}}}, "", ""},
-		{"statut illisible", []core.Quota{{Provider: "claude", Status: core.QuotaTokenExpired, MeasuredAt: fresh, Windows: []core.QuotaWindow{win(core.WindowFiveHour, 0.99)}}}, "", ""},
+		// Jeton de Claude expiré : la dernière mesure reste à l'écran, l'alerte la suit.
+		{"jeton expiré, mesure gardée", []core.Quota{{Provider: "claude", Status: core.QuotaTokenExpired, MeasuredAt: fresh, Windows: []core.QuotaWindow{win(core.WindowFiveHour, 0.99)}}}, "Claude · Session 5 h : 99 %", Critical},
+		{"statut illisible", []core.Quota{{Provider: "claude", Status: core.QuotaAuthRefused, MeasuredAt: fresh, Windows: []core.QuotaWindow{win(core.WindowFiveHour, 0.99)}}}, "", ""},
 	}
 	for _, c := range cases {
 		a, ok := QuotaAlert(c.quotas, now)

@@ -155,6 +155,7 @@
         <div class="desc">{{.Reset}}{{if .Count}} · {{.Count}}{{end}}</div>
       </div>
       {{- end}}
+      {{- if .Detail}}<p class="desc avertissement">{{.Detail}}</p>{{end}}
       {{- if .Refresh}}<p class="desc">{{.Refresh}}</p>{{end}}
       {{- end}}
     </div>
