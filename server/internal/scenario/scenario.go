@@ -285,7 +285,10 @@ func (p *Player) receive(line []byte) error {
 }
 
 // send : une étape Send ; un instantané prend le seq suivant et devient le
-// dernier (battement).
+// dernier (battement). Son sound ne part qu'une fois : renvoyé (battement,
+// nouvel hello), il est vide, comme le serveur qui ne fait sonner une
+// notification qu'à son apparition — sinon l'écran sonnerait toutes les
+// 10 s.
 func (p *Player) send(s Step) error {
 	if s.Type != "snapshot" {
 		p.printf("> %s (ligne %d)\n", s.Type, s.Line)
@@ -302,7 +305,11 @@ func (p *Player) send(s Step) error {
 	}
 	p.last = m
 	p.printf("> instantané (ligne %d)\n", s.Line)
-	return p.write(m)
+	err := p.write(m)
+	if _, ok := m["sound"]; ok {
+		m["sound"] = json.RawMessage(`""`)
+	}
+	return err
 }
 
 // write : l'instantané m avec le seq suivant.

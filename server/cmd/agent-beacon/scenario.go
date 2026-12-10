@@ -20,7 +20,8 @@ import (
 // scenarioCmd : rejoue un scénario vers un afficheur (carte par -port, ou
 // simulateur par -sim, ou le seul simulateur qui tourne), à la place du
 // serveur. Ne touche pas au serveur : s'il tient le port, l'ouverture échoue
-// (libérer l'écran dans l'onglet Afficheurs).
+// après busyRetry (libérer l'écran dans l'onglet Afficheurs, ou « agent-beacon
+// afficheur liberer <port> » juste avant).
 func scenarioCmd(args []string) error {
 	fs := flag.NewFlagSet("scenario", flag.ContinueOnError)
 	port := fs.String("port", "", "port série de la carte (/dev/cu.…)")
@@ -45,7 +46,7 @@ func scenarioCmd(args []string) error {
 	if err != nil {
 		return err
 	}
-	p, err := open(path)
+	p, err := openBusy(open, path, busyRetry, 250*time.Millisecond)
 	if errors.Is(err, serial.ErrBusy) {
 		return fmt.Errorf("%w : le serveur le tient peut-être (Libérer l'écran dans l'onglet Afficheurs, ou arrêter le serveur)", err)
 	}
@@ -57,6 +58,25 @@ func scenarioCmd(args []string) error {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 	return (&scenario.Player{Port: p, Out: os.Stdout, Pause: *pause}).Run(ctx, steps)
+}
+
+// busyRetry : combien de temps réessayer un port occupé. Juste après
+// « agent-beacon afficheur liberer », le serveur ferme encore le port (il
+// vide la sortie jusqu'à 2 s avant de le lâcher) : le scénario lancé aussitôt
+// le trouverait occupé.
+const busyRetry = 5 * time.Second
+
+// openBusy : ouvre path ; tant que le port est occupé, réessaie toutes les
+// every pendant within, puis rend ErrBusy.
+func openBusy(open func(string) (serial.Port, error), path string, within, every time.Duration) (serial.Port, error) {
+	deadline := time.Now().Add(within)
+	for {
+		p, err := open(path)
+		if !errors.Is(err, serial.ErrBusy) || !time.Now().Before(deadline) {
+			return p, err
+		}
+		time.Sleep(every)
+	}
 }
 
 // scenarioPort : le port à ouvrir et comment l'ouvrir.

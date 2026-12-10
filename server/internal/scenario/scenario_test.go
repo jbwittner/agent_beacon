@@ -216,6 +216,30 @@ func TestPlayerPlaysAfterHello(t *testing.T) {
 	}
 }
 
+// Le son d'un instantané ne part qu'une fois : ni le battement ni le renvoi
+// après un nouvel hello ne refont sonner l'écran.
+func TestPlayerSoundOnce(t *testing.T) {
+	steps := mustParse(t, `{"type":"snapshot","seq":1,"sound":"done","requests":[]}`)
+	d, _, done, cancel, _ := rig(t, steps, 50*time.Millisecond)
+	d.send(helloLine)
+	if m := d.next(); m["sound"] != "done" {
+		t.Fatalf("premier envoi : %v", m)
+	}
+	if m := d.next(); m["type"] != "snapshot" || m["sound"] != "" {
+		t.Fatalf("battement : %v", m)
+	}
+	d.send(helloLine)
+	for i := 0; i < 3; i++ {
+		if m := d.next(); m["sound"] != "" {
+			t.Fatalf("renvoi %d : %v", i, m)
+		}
+	}
+	cancel()
+	if err := <-done; err != nil {
+		t.Fatal(err)
+	}
+}
+
 func TestPlayerHelloAgainAndGestures(t *testing.T) {
 	steps := mustParse(t, `{"type":"snapshot","seq":1,"requests":[{"id":"x","answers":["allow_once","deny"]}]}`)
 	d, _, done, cancel, out := rig(t, steps, time.Hour) // pas de battement ici
