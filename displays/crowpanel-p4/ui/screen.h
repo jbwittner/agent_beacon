@@ -16,6 +16,7 @@
 #include <functional>
 #include <memory>
 #include <string>
+#include <set>
 
 #include "detail.h"
 #include "detail_state.h"
@@ -38,6 +39,7 @@ constexpr int kTabHeight = 52;
 constexpr int kTabGap = 10;
 
 constexpr uint64_t kHomeAfterMs = 60000;  // retour à « Tout » sans toucher
+constexpr uint64_t kPulseMs = 6000;        // bord orange pulsé à l'arrivée d'une demande
 
 class Screen {
  public:
@@ -64,6 +66,9 @@ class Screen {
   void draw_tabs(const Snapshot& s);
   void draw_page(const Snapshot& s);
   void open(const std::string& session_id, const std::string& notice_id);
+  void watch_requests(const Link& link, uint64_t now_ms);
+  void draw_banners(const Snapshot& s);
+  void draw_clock(const Link& link, uint64_t now_ms);
   void full_screen(const char* title, const std::string& text);
 
   Pager pager_{kHomeAfterMs};
@@ -79,6 +84,16 @@ class Screen {
   lv_obj_t* overlay_ = nullptr;
   lv_obj_t* overlay_title_ = nullptr;
   lv_obj_t* overlay_text_ = nullptr;
+  lv_obj_t* pulse_ = nullptr;         // bord orange (lv_layer_top), non cliquable
+  uint64_t pulse_until_ = 0;
+  std::set<std::string> seen_;       // demandes déjà vues sur cette liaison
+  bool watching_ = false;            // un instantané reçu depuis la liaison
+  uint32_t watched_revision_ = 0;
+  lv_obj_t* veil_ = nullptr;         // pause : voile sur le contenu, non cliquable
+  lv_obj_t* pause_ = nullptr;        // pause : bandeau en travers
+  lv_obj_t* message_ = nullptr;      // message du serveur : bandeau en bas
+  lv_obj_t* message_text_ = nullptr;
+  lv_obj_t* clock_ = nullptr;        // heure, à droite des onglets
   PageAll all_;
   PageTool tool_;
   DetailState detail_;

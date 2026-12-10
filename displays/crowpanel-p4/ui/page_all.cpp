@@ -38,7 +38,8 @@ std::string state_text(const Session& x) {
   return x.state_label;
 }
 
-lv_obj_t* agent_row(lv_obj_t* parent, const Session& x) {
+// agent_row : une ligne d'agent ; r : sa demande en attente (compte à rebours).
+lv_obj_t* agent_row(lv_obj_t* parent, const Session& x, const Request* r, Countdowns& countdowns) {
   lv_obj_t* row = box(parent);
   lv_obj_set_size(row, kAgentsWidth, kRowHeight);
   lv_obj_set_style_radius(row, 8, 0);
@@ -61,7 +62,9 @@ lv_obj_t* agent_row(lv_obj_t* parent, const Session& x) {
 
   // L'état entier à droite (au plus 200 px), le titre et sa sous-ligne
   // prennent le reste.
-  lv_obj_t* state = label(row, &beacon_font_16, state_color(x.state), state_text(x));
+  std::string prefix = std::string(LV_SYMBOL_BELL " ");
+  bool counting = waiting && r && r->remaining_s >= 0;
+  lv_obj_t* state = label(row, &beacon_font_16, state_color(x.state), counting ? prefix + clock_text(r->remaining_s) : state_text(x));
   lv_obj_update_layout(state);
   if (lv_obj_get_width(state) > 200) {
     lv_obj_set_size(state, 200, lv_font_get_line_height(&beacon_font_16));
@@ -74,6 +77,11 @@ lv_obj_t* agent_row(lv_obj_t* parent, const Session& x) {
   lv_obj_set_pos(title, 34, 5);
   lv_obj_t* sub = label(row, &beacon_font_16, palette::kMuted, join({x.label, x.project, x.model, x.via}), text_width);
   lv_obj_set_pos(sub, 34, 30);
+  if (counting) {
+    lv_obj_t* bar = thin_bar(row, kAgentsWidth - 24, palette::kAmber);
+    lv_obj_set_pos(bar, 12, kRowHeight - 4);  // sous la sous-ligne (qui finit vers 49 px)
+    countdowns.add(state, bar, prefix, *r);
+  }
   return row;
 }
 
@@ -143,7 +151,7 @@ void PageAll::build(lv_obj_t* parent, const Snapshot& s, const Opener& open) {
   int64_t total = int64_t(s.sessions.size()) + s.sessions_more;
   label(agents, &beacon_font_16, palette::kMuted, "Agents · " + std::to_string(total));
   if (s.sessions.empty()) label(agents, &beacon_font_20, palette::kMuted, "Aucune session suivie.");
-  for (size_t i = 0; i < s.sessions.size() && i < kMaxAgents; ++i) targets_.attach(agent_row(agents, s.sessions[i]), s.sessions[i].id);
+  for (size_t i = 0; i < s.sessions.size() && i < kMaxAgents; ++i) targets_.attach(agent_row(agents, s.sessions[i], request_for(s, s.sessions[i].id), countdowns_), s.sessions[i].id);
   int64_t hidden = total - int64_t(std::min(s.sessions.size(), kMaxAgents));
   if (hidden > 0) label(agents, &beacon_font_16, palette::kMuted, "+" + std::to_string(hidden));
 

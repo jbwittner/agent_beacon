@@ -1,5 +1,6 @@
 #include "screen.h"
 
+#include <cstdio>
 #include <string>
 #include <vector>
 
@@ -85,8 +86,47 @@ Screen::Screen() {
   lv_obj_set_style_pad_all(content_, 16, 0);
   lv_obj_add_flag(content_, LV_OBJ_FLAG_GESTURE_BUBBLE);
 
+  // Heure, à droite des onglets.
+  clock_ = label(scr, &beacon_font_24, palette::kMuted, "");
+  lv_obj_align(clock_, LV_ALIGN_TOP_RIGHT, -kTabLeft - 8, kTabTop + 12);
+
+  // Pause : voile sur le contenu et bandeau en travers, non cliquables (les
+  // touchers passent : on ouvre encore le détail, le serveur dira non).
+  veil_ = box(scr);
+  lv_obj_set_pos(veil_, kTabLeft, kTabTop + kTabHeight);
+  lv_obj_set_size(veil_, kWidth - 2 * kTabLeft, kHeight - kTabTop - kTabHeight - 16);
+  lv_obj_set_style_radius(veil_, 10, 0);
+  lv_obj_set_style_bg_color(veil_, lv_color_black(), 0);
+  lv_obj_set_style_bg_opa(veil_, LV_OPA_50, 0);
+  lv_obj_add_flag(veil_, LV_OBJ_FLAG_HIDDEN);
+  pause_ = box(scr);
+  lv_obj_set_size(pause_, kWidth, 72);
+  lv_obj_align(pause_, LV_ALIGN_CENTER, 0, 30);
+  lv_obj_set_style_bg_color(pause_, palette::kAmber, 0);
+  lv_obj_set_style_bg_opa(pause_, LV_OPA_90, 0);
+  lv_obj_center(label(pause_, &beacon_font_28, palette::kBackground, "EN PAUSE — aucune décision acceptée"));
+  lv_obj_add_flag(pause_, LV_OBJ_FLAG_HIDDEN);
+
+  // Message du serveur : bandeau en bas du contenu.
+  message_ = box(scr);
+  lv_obj_set_pos(message_, kTabLeft, kHeight - 16 - 56);
+  lv_obj_set_size(message_, kWidth - 2 * kTabLeft, 56);
+  lv_obj_set_style_radius(message_, 10, 0);
+  lv_obj_set_style_bg_color(message_, palette::kBlue, 0);
+  lv_obj_set_style_bg_opa(message_, LV_OPA_90, 0);
+  message_text_ = label(message_, &beacon_font_20, palette::kBackground, "", kWidth - 2 * kTabLeft - 32);
+  lv_obj_center(message_text_);
+  lv_obj_add_flag(message_, LV_OBJ_FLAG_HIDDEN);
+
   // Détail d'une session, par-dessus la page, sous le plein écran.
   detail_view_ = std::make_unique<DetailView>(lv_layer_top());
+
+  // Bord orange pulsé à l'arrivée d'une demande, par-dessus le détail.
+  pulse_ = box(lv_layer_top());
+  lv_obj_set_size(pulse_, kWidth, kHeight);
+  lv_obj_set_style_border_width(pulse_, 10, 0);
+  lv_obj_set_style_border_color(pulse_, palette::kAmber, 0);
+  lv_obj_add_flag(pulse_, LV_OBJ_FLAG_HIDDEN);
 
   // Plein écran par-dessus tout : « Déconnecté », refus du serveur.
   overlay_ = box(lv_layer_top());
@@ -124,10 +164,16 @@ void Screen::show(Link& link, uint64_t now_ms) {
   size_t before = pager_.index();
   pager_.tick(now_ms);
   if (pager_.index() != before) dirty_ = true;
+  watch_requests(link, now_ms);
   if (!drawn_ || link.revision() != revision_ || dirty_) {
     drawn_ = true;
     revision_ = link.revision();
     draw(link);
+  }
+  draw_clock(link, now_ms);
+  if (linked) {
+    if (pager_.index() == 0) all_.tick(link, now_ms);
+    else tool_.tick(link, now_ms);
   }
   if (linked) {
     detail_view_->show(detail_, link, now_ms);
@@ -161,6 +207,7 @@ void Screen::draw(const Link& link) {
   dirty_ = false;
   draw_tabs(s);
   draw_page(s);
+  draw_banners(s);
 }
 
 // full_screen : plein écran par-dessus tout ; les textes ne sont réécrits que
@@ -215,6 +262,71 @@ void Screen::draw_page(const Snapshot& s) {
     return;
   }
   tool_.build(content_, s, s.tools[pager_.index() - 1], [this](const std::string& sid, const std::string& nid) { open(sid, nid); });
+}
+
+// watch_requests : une demande jamais vue sur cette liaison fait pulser le
+// bord kPulseMs ; pas au premier instantané (rien de neuf à la connexion).
+void Screen::watch_requests(const Link& link, uint64_t now_ms) {
+  if (link.state() != Link::State::Linked) {
+    watching_ = false;
+    seen_.clear();
+  } else if (link.revision() != watched_revision_) {
+    watched_revision_ = link.revision();
+    std::set<std::string> now_seen;
+    bool fresh = false;
+    for (const auto& r : link.snapshot().requests) {
+      now_seen.insert(r.id);
+      if (!seen_.count(r.id)) fresh = true;
+    }
+    if (fresh && watching_) {
+      pulse_until_ = now_ms + kPulseMs;
+      lv_anim_t a;
+      lv_anim_init(&a);
+      lv_anim_set_var(&a, pulse_);
+      lv_anim_set_exec_cb(&a, [](void* obj, int32_t v) { lv_obj_set_style_border_opa(static_cast<lv_obj_t*>(obj), lv_opa_t(v), 0); });
+      lv_anim_set_values(&a, LV_OPA_COVER, LV_OPA_10);
+      lv_anim_set_duration(&a, 500);
+      lv_anim_set_reverse_duration(&a, 500);
+      lv_anim_set_repeat_count(&a, LV_ANIM_REPEAT_INFINITE);
+      lv_anim_start(&a);
+      lv_obj_remove_flag(pulse_, LV_OBJ_FLAG_HIDDEN);
+    }
+    seen_ = std::move(now_seen);
+    watching_ = true;
+  }
+  if (pulse_until_ && now_ms >= pulse_until_) {
+    pulse_until_ = 0;
+    lv_anim_delete(pulse_, nullptr);
+    lv_obj_add_flag(pulse_, LV_OBJ_FLAG_HIDDEN);
+  }
+}
+
+// draw_banners : pause (voile et bandeau) et message du serveur.
+void Screen::draw_banners(const Snapshot& s) {
+  auto show = [](lv_obj_t* o, bool on) {
+    if (on == lv_obj_has_flag(o, LV_OBJ_FLAG_HIDDEN)) {
+      if (on) lv_obj_remove_flag(o, LV_OBJ_FLAG_HIDDEN);
+      else lv_obj_add_flag(o, LV_OBJ_FLAG_HIDDEN);
+    }
+  };
+  show(veil_, s.paused);
+  show(pause_, s.paused);
+  show(message_, !s.message.empty());
+  if (s.message != lv_label_get_text(message_text_)) lv_label_set_text(message_text_, s.message.c_str());
+}
+
+// draw_clock : HH:MM depuis clock_s, avancée par la liaison entre deux
+// instantanés ; rien si l'heure est inconnue.
+void Screen::draw_clock(const Link& link, uint64_t now_ms) {
+  std::string text;
+  int64_t s = link.state() == Link::State::Linked ? link.count_up(link.snapshot().clock_s, now_ms) : -1;
+  if (s >= 0) {
+    int64_t m = (s / 60) % 1440;
+    char buf[8];
+    std::snprintf(buf, sizeof buf, "%02d:%02d", int(m / 60), int(m % 60));
+    text = buf;
+  }
+  if (text != lv_label_get_text(clock_)) lv_label_set_text(clock_, text.c_str());
 }
 
 void Screen::open(const std::string& session_id, const std::string& notice_id) {

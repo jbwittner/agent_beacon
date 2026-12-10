@@ -86,4 +86,22 @@ Toucher une ligne d'agent ou une notification (page Tout), ou une carte (page d'
 
 Captures : `./dev.sh captures crowpanel-p4 -o docs/afficheurs/crowpanel-p4 displays/scenarios/crowpanel-detail.txt` ; les lignes envoyées par l'écran (`> {"type":"decision",…}`) s'affichent sur la sortie.
 
+### Alertes, pause, heure
+
+- **Comptes à rebours** : une ligne d'agent ou une carte qui attend une permission montre « 🔔 3:25 », le temps avant que le serveur rende la main à l'outil sans décision, et une fine barre qui se vide. Ils avancent sur place chaque seconde (l'écran décompte `remaining_s` du dernier instantané) sans redessiner la page.
+- **Alerte** : une demande jamais vue sur la liaison fait pulser le bord de l'écran en orange pendant 6 s, par-dessus tout sauf « Déconnecté » (pas au premier instantané après la connexion : rien n'est neuf). Le son est demandé en même temps (`sound` ; « ♪ son : permission » sur la sortie du simulateur, haut-parleur de la carte en S23).
+- **Pause** (`paused`) : le contenu s'assombrit, un bandeau « EN PAUSE — aucune décision acceptée » le traverse ; on peut encore ouvrir le détail, le serveur refuse les décisions.
+- **Message du serveur** (`message`) : bandeau bleu en bas de l'écran.
+- **Heure** : à droite des onglets, celle du serveur (`clock_s`) que l'écran fait avancer entre deux instantanés ; rien si elle est inconnue.
+
+| Comptes à rebours | Alerte (bord pulsé) |
+| --- | --- |
+| ![Comptes à rebours](crowpanel-p4/rebours.png) | ![Alerte](crowpanel-p4/alerte.png) |
+
+| Pause | Message du serveur |
+| --- | --- |
+| ![Pause](crowpanel-p4/pause.png) | ![Message](crowpanel-p4/message.png) |
+
+Captures : `./dev.sh captures crowpanel-p4 -o docs/afficheurs/crowpanel-p4 displays/scenarios/crowpanel-alertes.txt` (les instantanés du scénario gardent le même `remaining_s` : le compte à rebours y repart à chaque instantané, pas avec le vrai serveur).
+
 **Fiche de l'écran.** Les rubriques `tools` et `quota_history` sont cochées d'office à la création d'une fiche ; une fiche créée avant (simulateur lancé avant cette version : jusqu'à S22 le simulateur fenêtre n'annonçait pas `tools`) ne les reçoit pas tant qu'on ne coche pas « Outils (onglets) » et « Courbes 24 h » dans l'onglet Afficheurs de la page de suivi : l'écran n'a alors que l'onglet Tout et pas de courbes.

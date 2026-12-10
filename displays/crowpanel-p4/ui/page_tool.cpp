@@ -38,7 +38,8 @@ void window_block(lv_obj_t* parent, const Window& w) {
   lv_obj_set_pos(reset, 0, 60);
 }
 
-lv_obj_t* card(lv_obj_t* parent, const Session& x) {
+// card : une carte de session ; r : sa demande en attente (compte à rebours).
+lv_obj_t* card(lv_obj_t* parent, const Session& x, const Request* r, Countdowns& countdowns) {
   lv_obj_t* c = box(parent);
   lv_obj_set_size(c, kCardWidth, kCardHeight);
   lv_obj_set_style_radius(c, 10, 0);
@@ -58,11 +59,19 @@ lv_obj_t* card(lv_obj_t* parent, const Session& x) {
   std::string state = x.state_label;
   if (waiting) state = std::string(LV_SYMBOL_BELL " ") + state;
   if (x.state == "running") state = "• " + state;
-  label(c, &beacon_font_16, state_color(x.state), state, w);
+  bool counting = waiting && r && r->remaining_s >= 0;
+  std::string prefix = state + " · ";
+  lv_obj_t* state_label = label(c, &beacon_font_16, state_color(x.state), counting ? prefix + clock_text(r->remaining_s) : state, w);
   label(c, &beacon_font_20, palette::kText, session_title(x), w);
   label(c, &beacon_font_16, palette::kMuted, join({x.project, x.branch}), w);
   label(c, &beacon_font_16, palette::kMuted, join({x.label, x.model, x.context, x.via}), w);
   label(c, &beacon_font_16, palette::kMuted, x.duration, w);
+  if (counting) {
+    lv_obj_t* bar = thin_bar(c, w, palette::kAmber);
+    lv_obj_add_flag(bar, LV_OBJ_FLAG_IGNORE_LAYOUT);
+    lv_obj_align(bar, LV_ALIGN_BOTTOM_LEFT, 0, 9);  // dans la marge du bas, sous la durée
+    countdowns.add(state_label, bar, prefix, *r);
+  }
   return c;
 }
 
@@ -115,7 +124,7 @@ void PageTool::build(lv_obj_t* parent, const Snapshot& s, const Tool& tool, cons
     if (x.tool != tool.tool) continue;
     ++total;
     if (shown < kMaxCards) {
-      targets_.attach(card(grid, x), x.id);
+      targets_.attach(card(grid, x, request_for(s, x.id), countdowns_), x.id);
       ++shown;
     }
   }

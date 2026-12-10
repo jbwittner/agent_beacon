@@ -1,7 +1,5 @@
 #include "detail.h"
 
-#include <cstdio>
-
 #include "fonts/fonts.h"
 #include "ui/palette.h"
 #include "widgets.h"
@@ -19,14 +17,6 @@ lv_color_t kind_color(const std::string& kind) {
   if (kind == "failed") return palette::kRed;
   if (kind == "done") return palette::kGreen;
   return palette::kMuted;
-}
-
-// clock_text : « 3:25 ».
-std::string clock_text(int64_t s) {
-  if (s < 0) s = 0;
-  char buf[32];
-  std::snprintf(buf, sizeof buf, "%lld:%02lld", (long long)(s / 60), (long long)(s % 60));
-  return buf;
 }
 
 void add(std::string& d, const std::string& v) {

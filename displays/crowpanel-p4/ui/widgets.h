@@ -11,6 +11,7 @@
 #include <string_view>
 #include <vector>
 
+#include "link.h"
 #include "mascot_pose.h"
 #include "protocol.h"
 
@@ -60,5 +61,37 @@ class Targets {
   Opener open_;
   std::vector<std::unique_ptr<Item>> items_;
 };
+
+// clock_text : « 3:25 » (minutes:secondes), 0:00 au plus bas.
+std::string clock_text(int64_t seconds);
+
+// request_for : la demande en attente d'une session (permission d'abord) ;
+// nullptr : aucune.
+const Request* request_for(const Snapshot& s, std::string_view session_id);
+
+// Countdowns : comptes à rebours d'une page (lignes, cartes qui attendent),
+// mis à jour sur place à chaque tour sans redessiner la page (les
+// mascottes ne repartent pas de zéro). Vidé avec la page.
+class Countdowns {
+ public:
+  // add : label reçoit prefix + « 3:25 », bar (peut être nullptr) se vide
+  // de since_s + remaining_s à 0. La demande est relue à chaque tour dans
+  // l'instantané courant (la liaison décompte depuis le dernier reçu).
+  void add(lv_obj_t* label, lv_obj_t* bar, std::string prefix, const Request& r);
+  void tick(const Link& link, uint64_t now_ms);
+  void clear() { items_.clear(); }
+
+ private:
+  struct Item {
+    lv_obj_t* label;
+    lv_obj_t* bar;
+    std::string prefix;
+    std::string request_id;
+  };
+  std::vector<Item> items_;
+};
+
+// thin_bar : fine barre de compte à rebours (largeur, couleur), 0 à 1000.
+lv_obj_t* thin_bar(lv_obj_t* parent, int width, lv_color_t color);
 
 }  // namespace beacon::crowpanel
