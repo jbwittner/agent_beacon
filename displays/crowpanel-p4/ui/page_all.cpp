@@ -78,9 +78,12 @@ int quotas(lv_obj_t* parent, const Snapshot& s, std::unique_ptr<Owl>& owl) {
       continue;
     }
     for (const auto& w : q.windows) {
-      bool loud = w.level == "warning" || w.level == "critical";
+      // La valeur se lit d'un coup d'œil : en gras, blanche au niveau normal
+      // (le gris neutre se confondait avec la légende), sinon la couleur du
+      // niveau (ambre, rouge, gris foncé périmé).
+      lv_color_t c = w.level == "normal" ? tui::kText : tui::level_color(w.level);
       runs.push_back({"  " + w.caption + " ", tui::kDim});
-      runs.push_back({w.value, tui::level_color(w.level), loud});
+      runs.push_back({w.value, c, true});
     }
     if (!q.detail.empty()) runs.push_back({" !", tui::kAmber, true});
   }
