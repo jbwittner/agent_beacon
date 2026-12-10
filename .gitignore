@@ -9,3 +9,5 @@ compile_commands.json
 
 # Programmes compilés par dev.sh
 .build/
+displays/crowpanel-p4/firmware/main/version.h
+displays/crowpanel-p4/firmware/managed_components/

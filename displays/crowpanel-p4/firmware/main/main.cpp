@@ -1,0 +1,67 @@
+// main.cpp — firmware du CrowPanel 10.1" : la boucle du simulateur fenêtre
+// (displays/crowpanel-p4/sim/main.cpp) sur la carte. Lire l'UART → Link,
+// battements et délais (Link::tick), dessin (Screen::show). La tâche
+// d'esp_lvgl_port appelle lv_timer_handler et les rappels des boutons, qui
+// touchent la liaison (Autoriser, Refuser, Acquitter) : la boucle tient donc
+// le verrou de LVGL pendant tout ce qui touche Link et Screen.
+#include <cstdint>
+#include <string>
+
+#include "board.h"
+#include "esp_lvgl_port.h"
+#include "esp_timer.h"
+#include "freertos/FreeRTOS.h"
+#include "freertos/task.h"
+#include "link.h"
+#include "serial.h"
+#include "ui/hello.h"
+#include "ui/screen.h"
+#include "version.h"
+
+namespace {
+
+constexpr TickType_t kLoopPeriod = pdMS_TO_TICKS(10);  // Link::tick au moins toutes les 100 ms
+
+uint64_t now_ms() { return uint64_t(esp_timer_get_time() / 1000); }
+
+}  // namespace
+
+extern "C" void app_main() {
+  board::start();
+  serial::start();
+  const std::string id = board::display_id();
+  serial::log("pret (agent-beacon crowpanel-p4, firmware %s, id %s)", BEACON_VERSION, id.c_str());
+
+  beacon::Link link(beacon::crowpanel::hello(id, BEACON_VERSION),
+                    [](std::string_view line) { return serial::write_line(line); });
+
+  beacon::crowpanel::Screen* screen = nullptr;
+  lvgl_port_lock(0);
+  screen = new beacon::crowpanel::Screen();
+  lvgl_port_unlock();
+  screen->on_sound = [](const std::string& kind) { serial::log("son : %s", kind.c_str()); };
+  // Journal en ASCII : ni le texte du résultat ni la sorte traduite.
+  screen->on_result = [](const beacon::Result& r) {
+    serial::log("resultat %s %s : %s", r.what.c_str(), r.id.c_str(), r.ok ? "ok" : "refuse");
+  };
+
+  beacon::Link::State shown = beacon::Link::State::Disconnected;
+  char buf[2048];
+  for (;;) {
+    uint64_t now = now_ms();
+    lvgl_port_lock(0);
+    size_t n;
+    while ((n = serial::read(buf, sizeof buf)) > 0) link.feed(buf, n, now);
+    link.tick(now);
+    screen->show(link, now);
+    beacon::Link::State state = link.state();
+    lvgl_port_unlock();
+    if (state != shown) {
+      shown = state;
+      serial::log("liaison : %s", state == beacon::Link::State::Linked       ? "reliee"
+                                  : state == beacon::Link::State::Refused    ? "refusee"
+                                                                              : "deconnectee");
+    }
+    vTaskDelay(kLoopPeriod);
+  }
+}

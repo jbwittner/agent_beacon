@@ -2,7 +2,7 @@
 
 L'écran de bureau d'Agent Beacon : plusieurs sessions à la fois, les demandes avec **Autoriser** / **Refuser**, les quotas des deux fournisseurs ensemble. Son code vit dans [`displays/crowpanel-p4/`](../../displays/crowpanel-p4/) ; ce qu'il partage avec l'écran rond (protocole, liaison, comptes à rebours) est dans [`displays/common/`](commun.md).
 
-État : **onglets, page Tout et pages d'outil faits au simulateur** (S21, [conception](../superpowers/specs/2026-12-10-crowpanel-mise-en-page-design.md)) ; le détail d'une carte avec Autoriser / Refuser, le compte à rebours, l'alerte, la pause, les notifications à acquitter, les réactions des mascottes et l'économiseur viennent en S22. Le passage sur la carte (pilotes de l'[essai](../essais/crowpanel-p4.md), tactile, son, démarrage) vient en S23, avec le matériel, la compilation et le flashage dans ce document.
+État : **sur la carte** (S23) : la mise en page faite au simulateur (onglets, pages, détail avec Autoriser / Refuser, alertes, économiseur : S21–S22, [conception](../superpowers/specs/2026-12-10-crowpanel-mise-en-page-design.md)) tourne sur la V1.3 avec son firmware ESP-IDF ([conception de S23](../superpowers/specs/2026-12-10-crowpanel-carte-design.md)) ; on y autorise et refuse de vraies commandes de Claude Code.
 
 ## Organisation
 
@@ -12,6 +12,7 @@ L'écran de bureau d'Agent Beacon : plusieurs sessions à la fois, les demandes 
 | `ui/` | la mise en page : `screen.*` (onglets, pages, glissement, retour à l'accueil, plein écran : démarrage, Déconnecté, refus), `hello.h` (le `hello` de la carte et du simulateur : rubriques, 32 768 octets, réponses, sons), `page_all.*` (page Tout), `page_tool.*` (page d'un outil), `detail.*` (panneau de détail d'une session, Autoriser / Refuser / Acquitter ; sa logique est dans `displays/common/detail_state.*`), `saver_view.*` (économiseur ; quand l'allumer : `displays/common/saver.*`), `widgets.*` (conteneurs, étiquettes sur une ligne, recherches dans l'instantané) ; LVGL et la liaison de `displays/common` seulement, ni pilote, ni SDL, ni port — le même code sur la carte et dans le simulateur |
 | `ui/fonts/` | polices Montserrat Medium avec les accents (ASCII, Latin-1, Œ œ Ÿ, ‘ ’ “ ” – — … • € →) et les symboles `LV_SYMBOL_*` de LVGL, générées : une taille par ligne de `tailles` |
 | `sim/main.cpp` | le simulateur : fenêtre SDL2 ou captures sans fenêtre |
+| `firmware/` | le firmware de la carte (projet ESP-IDF) : `main/board.*` (alimentations, écran DSI, rétroéclairage, tactile, LVGL), `main/serial.*` (UART0 vers le Mac, journal et protocole par lignes entières), `main/main.cpp` (la boucle) ; il compile `ui/` et `displays/common/` tels quels |
 
 ```mermaid
 flowchart LR
@@ -20,7 +21,7 @@ flowchart LR
     end
     U["ui/<br/>mise en page LVGL"] --> L
     S["sim/main.cpp<br/>SDL2 + pty, ou captures"] --> U
-    F["firmware (S23)<br/>pilotes EK79007, GT911"] --> U
+    F["firmware/<br/>pilotes EK79007, GT911"] --> U
     S -. "pty" .-> SV["agent-beacon"]
     F -. "USB série" .-> SV
 ```
@@ -122,3 +123,65 @@ Captures : `./dev.sh captures crowpanel-p4 -o docs/afficheurs/crowpanel-p4 displ
 Captures : `./dev.sh captures crowpanel-p4 -o docs/afficheurs/crowpanel-p4 displays/scenarios/crowpanel-repos.txt` (les courbes y sont remplies à la main ; l'exemple du protocole n'a que trois mesures par fenêtre).
 
 **Fiche de l'écran.** Les rubriques `tools` et `quota_history` sont cochées d'office à la création d'une fiche ; une fiche créée avant (simulateur lancé avant cette version : jusqu'à S22 le simulateur fenêtre n'annonçait pas `tools`) ne les reçoit pas tant qu'on ne coche pas « Outils (onglets) » et « Courbes 24 h » dans l'onglet Afficheurs de la page de suivi : l'écran n'a alors que l'onglet Tout et pas de courbes.
+
+## Sur la carte
+
+### Matériel
+
+Elecrow CrowPanel Advanced 10.1" **V1.3** (sérigraphie « ESP32 P4-Advance HMI Display 10.1 V1.3 ») : ESP32-P4 révision v1.3, flash 16 Mo, PSRAM 32 Mo. La V1.3 est une V1.2 avec une sérigraphie de certification, sans changement de circuit : les exemples Elecrow V1.2 s'appliquent. La V2.0 change l'audio (codec ES8311) : non prise en charge.
+
+| Fonction | Puce | Broches |
+| --- | --- | --- |
+| Écran 1024×600 | EK79007, MIPI-DSI 2 voies 900 Mb/s, DPI 51 MHz, RGB565 | `swap_bytes = false` (avec `true`, couleurs fausses) |
+| Rétroéclairage | LEDC 30 kHz, 11 bits | GPIO 31 |
+| Tactile 5 doigts | GT911, I2C 400 kHz (deux adresses possibles) | SDA 45, SCL 46, reset 40, interruption 42 |
+| Alimentations | LDO3 2,5 V (PHY DSI), LDO4 3,3 V (analogique) | — |
+| Série vers le Mac | pont WCH CH340K `1A86:7522`, UART0 115 200 bauds | pilote macOS : [`tools/pilotes/`](../../tools/pilotes/README.md) |
+
+Ouvrir le port ne redémarre pas la carte ; esptool la redémarre par RTS/DTR.
+
+### Compilation et flashage
+
+```bash
+./dev.sh firmware crowpanel-p4
+```
+
+```bash
+./dev.sh flash crowpanel-p4
+```
+
+```bash
+./dev.sh monitor crowpanel-p4
+```
+
+- `firmware` écrit la version du dépôt (`git describe`) dans `firmware/main/version.h` (ignoré par git, réécrit seulement s'il change), charge ESP-IDF 6.1.1 (`./dev.sh doctor` dit quoi installer) et lance `idf.py build`. Le dossier de build et le `sdkconfig` sont dans `.build/firmware-crowpanel-p4` ; les composants (`esp_lcd_ek79007` 2.0.2, `esp_lcd_touch_gt911` 1.2.2, `esp_lvgl_port` 2.9.3, `lvgl/lvgl` 9.5.0) sont épinglés par `firmware/dependencies.lock` et téléchargés dans `firmware/managed_components/` (ignoré). LVGL lit `lv_conf.h`, comme le simulateur (`LV_CONF_PATH`, `CONFIG_LV_CONF_SKIP=n`).
+- `flash` compile, trouve le port (l'unique `1A86:7522` de `./dev.sh devices`, sinon `-port /dev/cu.…`), demande au **serveur en marche de libérer le port** (`agent-beacon afficheur liberer`), flashe à 921 600 bauds (1 500 000 échoue avec le CH340K), puis **rend toujours le port** au serveur, même sur échec ou Ctrl-C ; la carte redémarre et se relie seule. Sans serveur en marche, le flash part directement. Si le serveur refuse (port pas encore vu par le relevé de 10 s, ou service installé plus ancien que la commande), rien n'est flashé : esptool n'ouvre pas le port en exclusif, et le serveur pourrait le rouvrir en plein flash.
+- `monitor` montre le journal série (`idf.py monitor`, Ctrl-] pour quitter ; il redémarre la carte), port libéré de même.
+
+```mermaid
+sequenceDiagram
+    participant D as ./dev.sh flash
+    participant S as agent-beacon (service)
+    participant C as carte
+    D->>S: afficheur liberer /dev/cu.…
+    S-->>C: liaison fermée, port bloqué « libéré pour flasher »
+    D->>C: esptool, 921 600 bauds, reset par RTS
+    D->>S: afficheur reprendre /dev/cu.…
+    S->>C: port rouvert, attente du hello
+    C->>S: hello (id crowpanel-xxxxxxxx)
+    S->>C: instantané
+```
+
+### Ce que fait le firmware
+
+- **Identité** : `crowpanel-` suivi de 8 chiffres hexadécimaux de l'adresse MAC (stable, une fiche par carte dans `afficheurs.json`) ; modèle `crowpanel-p4` ; version `git describe` ; mêmes rubriques et 32 768 octets que le simulateur (`ui/hello.h`).
+- **Boucle** (`main.cpp`, celle du simulateur fenêtre) : toutes les 10 ms, octets reçus → `Link::feed`, `Link::tick`, `Screen::show`. La tâche d'`esp_lvgl_port` dessine et appelle les rappels des boutons, qui touchent la liaison (Autoriser, Refuser, Acquitter) : la boucle tient le verrou de LVGL pendant tout ce qui touche `Link` et `Screen`.
+- **Journal série** : en ASCII, les lignes du firmware commencent par `#` (`# pret (agent-beacon crowpanel-p4, firmware <version>, id <id>)` au démarrage, `# liaison : reliee`, `# son : permission`, `# resultat decision <id> : ok`), celles d'ESP-IDF par leur préfixe (`I (…)`). Journal et protocole partagent l'UART0 : tout sort par lignes entières sous un seul verrou (`displays/common/line_out.*`), une ligne du protocole n'est jamais coupée par une ligne du journal. Le serveur ignore les lignes qu'il ne sait pas lire.
+- **Vérifier la version flashée** : la carte de l'écran dans l'onglet Afficheurs (« firmware … ») ou la ligne `# pret` de `./dev.sh monitor` doit donner `./dev.sh version`.
+
+### Pièges
+
+- Le port suit la prise USB : `/dev/cu.wchusbserial10` pendant l'essai, `/dev/cu.wchusbserial14140` sur un hub ; `./dev.sh flash` le trouve seul.
+- Au branchement d'une carte encore sans `hello` (firmware d'essai), le serveur tient le port 45 s puis le ferme jusqu'au rebranchement ; avec le firmware, il le tient tant que la carte est reliée : passer par `./dev.sh flash`, jamais `idf.py flash` directement.
+- La macro `ESP_LCD_TOUCH_IO_I2C_GT911_CONFIG` du composant n'initialise pas tous les champs : avertissement changé en erreur par IDF en C++, désactivé pour `board.cpp` seulement.
+- Au premier branchement, la carte peut se relier deux fois à 2 s d'intervalle : elle renvoie son `hello` toutes les 2 s tant qu'aucun instantané n'est arrivé, et un gros instantané met plus de 2 s à passer à 115 200 bauds. Sans conséquence (le serveur renvoie l'instantané, `seq` repart à 1).

@@ -1,0 +1,15 @@
+# Réglages du firmware du CrowPanel (repris de l'essai, essais/crowpanel-p4).
+CONFIG_IDF_TARGET="esp32p4"
+CONFIG_ESPTOOLPY_FLASHSIZE_16MB=y
+CONFIG_PARTITION_TABLE_SINGLE_APP_LARGE=y
+CONFIG_SPIRAM=y
+CONFIG_SPIRAM_MODE_HEX=y
+CONFIG_SPIRAM_SPEED_80M=y
+CONFIG_FREERTOS_HZ=1000
+# Carte V1.3 : puce de révision antérieure à v3.
+CONFIG_ESP32P4_SELECTS_REV_LESS_V3=y
+CONFIG_ESP32P4_REV_MIN_100=y
+# LVGL lit displays/crowpanel-p4/lv_conf.h (LV_CONF_PATH, CMakeLists.txt).
+CONFIG_LV_CONF_SKIP=n
+# La boucle de l'écran tourne dans la tâche principale.
+CONFIG_ESP_MAIN_TASK_STACK_SIZE=16384

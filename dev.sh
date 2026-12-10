@@ -90,6 +90,14 @@ Usage : ./dev.sh <commande> [arguments...]
   e2e sim [args]     le simulateur console relié par pty à un serveur de test avec la
                      démo : instantanés reçus, décision et acquittement renvoyés (~30 s)
                      [args] : passés à go test, par exemple -run 'TestE2E/refusée'
+  firmware <écran>   compile le firmware d'un écran (crowpanel-p4) avec ESP-IDF, dans
+                     .build/firmware-<écran>
+  flash <écran> [-port p]
+                     compile et flashe la carte (port trouvé par son VID:PID, sinon -port) ;
+                     le serveur en marche libère le port avant et le reprend après
+  monitor <écran> [-port p]
+                     journal série de la carte (idf.py monitor, Ctrl-] pour quitter), port
+                     libéré du serveur de même
   doctor             vérifie le poste de dev (outils pour compiler et flasher), n'installe rien
   version            version du dépôt (celle injectée dans le serveur)
 
@@ -142,7 +150,7 @@ build_menubar() {
 # Le compilateur C++ du système (clang des outils en ligne de commande Xcode,
 # g++ ou clang sous Linux), sans cmake : quelques fichiers, aucune dépendance.
 CXXFLAGS_COMMON=(-std=c++17 -O1 -Wall -Wextra -Werror -Idisplays/common)
-COMMON_SRC=(displays/common/json.cpp displays/common/protocol.cpp displays/common/link.cpp displays/common/pager.cpp displays/common/mascot_pose.cpp displays/common/saver.cpp displays/common/detail_state.cpp displays/common/chime.cpp)
+COMMON_SRC=(displays/common/json.cpp displays/common/protocol.cpp displays/common/link.cpp displays/common/pager.cpp displays/common/mascot_pose.cpp displays/common/saver.cpp displays/common/detail_state.cpp displays/common/chime.cpp displays/common/line_out.cpp)
 
 need_cxx() {
   command -v "${CXX:-c++}" >/dev/null || {
@@ -323,6 +331,135 @@ load_idf() {
   export PATH="$env_dir/bin:$PATH"
   # shellcheck disable=SC1091
   . "$IDF_PATH/export.sh" >/dev/null 2>&1
+}
+
+# --- Firmwares (ESP-IDF, displays/<écran>/firmware) ------------------------------
+# Construits hors de l'arbre (dossier de build et sdkconfig dans
+# .build/firmware-<écran>) ; managed_components/ reste dans le projet (ignoré
+# par git), dependencies.lock est commité. Flasher libère d'abord le port du
+# serveur en marche (agent-beacon afficheur liberer) et le lui rend ensuite,
+# même sur échec ou Ctrl-C.
+
+FIRMWARE_SCREENS="crowpanel-p4"
+
+need_firmware() {
+  case " $FIRMWARE_SCREENS " in
+    *" ${1:-?} "*) ;;
+    *) echo "firmware inconnu : ${1:-?} (écrans : $FIRMWARE_SCREENS)" >&2; exit 1 ;;
+  esac
+}
+
+# idf <écran> <arguments idf.py…> : idf.py sur le projet du firmware, IDF
+# chargé dans un sous-shell (export.sh ne supporte pas set -u).
+idf() {
+  local screen=$1
+  shift
+  ( set +u
+    load_idf || { echo "ESP-IDF $IDF_VERSION introuvable : ./dev.sh doctor" >&2; exit 1; }
+    idf.py -C "displays/$screen/firmware" -B "$BUILD/firmware-$screen" \
+      -D SDKCONFIG="$PWD/$BUILD/firmware-$screen/sdkconfig" "$@" )
+}
+
+# build_firmware <écran> : version du dépôt dans main/version.h (réécrit
+# seulement s'il change), puis idf.py build.
+build_firmware() {
+  local screen=$1 version header
+  need_firmware "$screen"
+  header="displays/$screen/firmware/main/version.h"
+  version="#define BEACON_VERSION \"$(repo_version)\""
+  [ "$(cat "$header" 2>/dev/null)" = "$version" ] || echo "$version" >"$header"
+  mkdir -p "$BUILD/firmware-$screen"
+  idf "$screen" build
+}
+
+# firmware_port <écran> [port] : le port donné, sinon l'unique port USB de la
+# carte (son VID:PID dans agent-beacon devices), sinon une erreur.
+firmware_port() {
+  local vidpid ports n
+  case "$1" in
+    crowpanel-p4) vidpid="1A86:7522" ;;  # pont CH340K
+  esac
+  if [ -n "${2:-}" ]; then echo "$2"; return 0; fi
+  ports="$("$SERVER_BIN" devices | awk -v v="$vidpid" '$2 == v { print $1 }')"
+  n="$(printf '%s\n' "$ports" | grep -c . || true)"
+  case "$n" in
+    1) echo "$ports" ;;
+    0) echo "aucun port $vidpid branché ($1) : ./dev.sh devices, ou -port /dev/cu.…" >&2; return 1 ;;
+    *) echo "plusieurs ports $vidpid branchés : choisir avec -port parmi :" >&2
+       printf '  %s\n' $ports >&2
+       return 1 ;;
+  esac
+}
+
+# port_free <port> : attend (5 s au plus) que plus personne ne tienne le port
+# (le serveur ferme sa liaison en arrière-plan).
+port_free() {
+  local i
+  for i in $(seq 1 50); do
+    lsof "$1" >/dev/null 2>&1 || return 0
+    sleep 0.1
+  done
+  echo "$1 encore ouvert par : $(lsof -t "$1" 2>/dev/null | tr '\n' ' ')" >&2
+  return 1
+}
+
+RELEASED_PORT=""
+# resume_port : rend au serveur le port libéré (une seule fois).
+resume_port() {
+  [ -n "$RELEASED_PORT" ] || return 0
+  local port=$RELEASED_PORT
+  RELEASED_PORT=""
+  "$SERVER_BIN" afficheur reprendre "$port" ||
+    echo "port non repris (rebranché pendant l'opération ?) : le serveur le rouvrira seul" >&2
+}
+
+# with_port_released <port> <commande…> : libère le port du serveur en marche,
+# lance la commande, puis rend toujours le port. Serveur injoignable (code 3) :
+# personne ne tient le port, la commande part directement. Serveur qui refuse :
+# rien n'est lancé (flasher pendant que le serveur rouvre le port casserait le
+# flash).
+with_port_released() {
+  local port=$1 rc=0
+  shift
+  "$SERVER_BIN" afficheur liberer "$port" || rc=$?
+  case "$rc" in
+    0) RELEASED_PORT=$port
+       trap resume_port EXIT
+       port_free "$port" || { resume_port; return 1; } ;;
+    3) echo "aucun serveur en marche : $port est libre" ;;
+    *) echo "le serveur refuse de libérer $port : rien n'est lancé." >&2
+       echo "  port pas encore vu (relevé toutes les 10 s) : réessayer dans quelques secondes, ou rebrancher" >&2
+       echo "  service plus ancien que cette commande : ./dev.sh install" >&2
+       return 1 ;;
+  esac
+  rc=0
+  "$@" || rc=$?
+  resume_port
+  trap - EXIT
+  return "$rc"
+}
+
+# firmware_cmd <firmware|flash|monitor> <écran> [-port p]
+firmware_cmd() {
+  local what=$1 screen=${2:-} port_arg="" port
+  need_firmware "$screen"
+  shift 2
+  while [ $# -gt 0 ]; do
+    case "$1" in
+      -port) port_arg=${2:-}; shift 2 ;;
+      *) echo "option inconnue : $1 (seule : -port /dev/cu.…)" >&2; exit 1 ;;
+    esac
+  done
+  case "$what" in
+    firmware) build_firmware "$screen"; return ;;
+    flash) build_firmware "$screen" ;;
+  esac
+  build_server
+  port="$(firmware_port "$screen" "$port_arg")" || exit 1
+  case "$what" in
+    flash) with_port_released "$port" idf "$screen" -p "$port" -b 921600 flash ;;
+    monitor) with_port_released "$port" idf "$screen" -p "$port" monitor ;;
+  esac
 }
 
 # --- doctor ------------------------------------------------------------------
@@ -658,6 +795,7 @@ case "$cmd" in
   decide)  build_server; "$SERVER_BIN" decide "$@" ;;
   dismiss) build_server; "$SERVER_BIN" dismiss "$@" ;;
   pause)   build_server; "$SERVER_BIN" pause "$@" ;;
+  firmware|flash|monitor) firmware_cmd "$cmd" "$@" ;;
   e2e)     e2e "$@" ;;
   hooks)   if [ -x "$SERVICE_BIN" ]; then "$SERVICE_BIN" hooks "$@"; else build_server; "$SERVER_BIN" hooks "$@"; fi ;;
   doctor)  doctor ;;
