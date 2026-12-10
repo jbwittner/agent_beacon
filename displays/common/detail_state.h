@@ -52,7 +52,8 @@ class DetailState {
   // expected : id de la demande (notification) que le panneau dessinait au
   // moment de l'appui ; une autre à sa place → Unknown, rien d'envoyé (vide :
   // pas de contrôle). Pendant l'attente d'un result (busy), rien n'est envoyé
-  // et Sent est rendu.
+  // et NotSent est rendu (« Décision précédente en cours. »). Sent : écrit sur
+  // la liaison (ou demande déjà acceptée par le serveur : rien de plus à faire).
   Link::Gesture decide(Link& link, std::string_view answer, uint64_t now_ms, std::string_view expected = {});
   Link::Gesture dismiss(Link& link, uint64_t now_ms, std::string_view expected = {});
   void on_result(const Result& r, uint64_t now_ms);

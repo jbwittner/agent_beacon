@@ -61,6 +61,7 @@ std::string digest(const Snapshot& s) {
                           &x.state, &x.state_label, &x.context, &x.duration, &x.via}) {
       add(*v);
     }
+    num(x.recent);  // une session qui n'est plus récente quitte la liste
   }
   num(s.sessions_more);
   for (const auto& n : s.notifications) {

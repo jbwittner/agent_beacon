@@ -24,6 +24,7 @@ constexpr int kCommandH = 104;            // deux lignes de 20 px et la descript
 constexpr int kSessionY = 236;
 constexpr int kCountdownY = 404;
 constexpr int kBarCells = 100;            // barre du délai : 800 px
+constexpr int kDimHeight = 568;           // fond du détail : tout sauf la barre d'état (y 572)
 constexpr int kHintX = kAllowX + kButtonW + 12;
 constexpr int kHintW = kDenyX - 12 - kHintX;
 
@@ -53,10 +54,12 @@ bool tapped(lv_event_t* e) {
 }  // namespace
 
 DetailView::DetailView(lv_obj_t* layer) {
-  // Fond opaque sur tout l'écran (pas de voile semi-transparent : le mélange
-  // plein écran coûte cher en PSRAM) ; un toucher hors du cadre ferme.
+  // Fond opaque (pas de voile semi-transparent : le mélange plein écran coûte
+  // cher en PSRAM) sur tout l'écran sauf la barre d'état : le résultat d'un
+  // geste précédent y reste visible même détail ouvert. Un toucher hors du
+  // cadre ferme.
   dim_ = box(layer);
-  lv_obj_set_size(dim_, LV_PCT(100), LV_PCT(100));
+  lv_obj_set_size(dim_, LV_PCT(100), kDimHeight);
   lv_obj_set_style_bg_color(dim_, tui::kBg, 0);
   lv_obj_set_style_bg_opa(dim_, LV_OPA_COVER, 0);
   lv_obj_add_flag(dim_, LV_OBJ_FLAG_CLICKABLE);

@@ -26,7 +26,7 @@ namespace beacon::crowpanel {
 constexpr int kBoxX = 28;  // cadre de la boîte (bordure 1 px)
 constexpr int kBoxY = 22;
 constexpr int kBoxW = 968;
-constexpr int kBoxH = 556;
+constexpr int kBoxH = 542;  // finit au-dessus de la barre d'état (kStatusTop 572), qui reste visible
 constexpr int kButtonW = 220;
 constexpr int kButtonH = 72;
 constexpr int kButtonY = 464;
