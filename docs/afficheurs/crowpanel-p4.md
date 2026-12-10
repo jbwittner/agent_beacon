@@ -67,4 +67,4 @@ Trois sortes de pages, choisies par des **onglets** en haut : **Tout** (l'accuei
 
 Ces captures sont produites par `./dev.sh captures crowpanel-p4 -o docs/afficheurs/crowpanel-p4 displays/scenarios/crowpanel.txt` (exemple du protocole, pages pleines, six notifications, refus du serveur touché, retour à Tout après une minute). Les textes trop longs sont coupés par « … » sur une ligne ; les emoji des titres (« 🍔 ») s'affichent en carré, faute de glyphe.
 
-**Fiche de l'écran.** La rubrique `tools` est cochée d'office à la création d'une fiche ; une fiche créée avant (simulateur lancé avant cette version) ne la reçoit pas tant qu'on ne coche pas « Outils (onglets) » dans l'onglet Afficheurs de la page de suivi : l'écran n'a alors que l'onglet Tout.
+**Fiche de l'écran.** Les rubriques `tools` et `quota_history` sont cochées d'office à la création d'une fiche ; une fiche créée avant (simulateur lancé avant cette version : jusqu'à S22 le simulateur fenêtre n'annonçait pas `tools`) ne les reçoit pas tant qu'on ne coche pas « Outils (onglets) » et « Courbes 24 h » dans l'onglet Afficheurs de la page de suivi : l'écran n'a alors que l'onglet Tout et pas de courbes.

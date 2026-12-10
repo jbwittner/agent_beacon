@@ -39,6 +39,7 @@ import (
 	"github.com/jbwittner/agent_beacon/server/internal/access"
 	"github.com/jbwittner/agent_beacon/server/internal/config"
 	"github.com/jbwittner/agent_beacon/server/internal/core"
+	"github.com/jbwittner/agent_beacon/server/internal/display"
 	"github.com/jbwittner/agent_beacon/server/internal/displays"
 	"github.com/jbwittner/agent_beacon/server/internal/link"
 	"github.com/jbwittner/agent_beacon/server/internal/logfile"
@@ -312,7 +313,7 @@ func serve(args []string) error {
 	live := &liveConfig{path: cfg.Path, core: c, logw: file, log: logger, icon: icon, timeout: &liveTimeout, hooks: hooksCheck, applied: cfg.Config, quotas: quotaManager, displays: links}
 	live.setWindows(cfg.Config.Context.Windows)
 	links.Input = func(snap core.Snapshot, now time.Time) protocol.Input {
-		return protocol.Input{Core: snap, Quotas: snap.Quotas, Now: now, ContextWindows: live.ContextWindows()}
+		return protocol.Input{Core: snap, Quotas: snap.Quotas, Now: now, ContextWindows: live.ContextWindows(), Samples: samplesOf(quotaDetails)}
 	}
 	page := &web.Server{Core: c, Version: version, Port: cfg.Web.Port, Log: logger, Info: info, Usage: usage, Token: token, Claude: claudeSrc, Hooks: hooksCheck,
 		PageToken: pageToken, Reprise: reprise, HooksAction: hooksAction(currentTimeout), Journal: recent, USB: ports, Config: live, IconStatus: icon.Status, Quotas: quotaDetails, Links: links, Displays: links.Store, ContextWindows: live.ContextWindows}
@@ -563,5 +564,13 @@ func watchLinks(ctx context.Context, links *link.Manager, w *usb.Watcher, change
 			linkPorts(links, w)
 			changed()
 		}
+	}
+}
+
+// samplesOf : les mesures gardées des quotas (vraies ou de démo), pour la
+// rubrique quota_history des afficheurs.
+func samplesOf(d web.QuotaDetails) func(string, time.Time) []display.Sample {
+	return func(provider string, from time.Time) []display.Sample {
+		return quotas.Samples(d.Since(provider, from))
 	}
 }

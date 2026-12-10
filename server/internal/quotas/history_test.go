@@ -229,12 +229,11 @@ func TestManagerSamples(t *testing.T) {
 	h := openHistory(t, filepath.Join(t.TempDir(), HistoryFile), h0, nil)
 	h.Record(Claude, h0, claudeWindows(0.1, 0.4))
 	h.Record(Claude, h0.Add(20*time.Minute), claudeWindows(0.2, 0.4))
-	m := &Manager{History: h}
-	got := m.Samples(Claude, h0.Add(time.Minute))
+	got := Samples(h.Since(Claude, h0.Add(time.Minute)))
 	if len(got) != 1 || !got[0].At.Equal(h0.Add(20*time.Minute)) || got[0].Used[core.WindowFiveHour] != 0.2 || got[0].Used[core.WindowSevenDay] != 0.4 {
 		t.Fatalf("Samples = %+v", got)
 	}
-	if got := (&Manager{}).Samples(Claude, h0); got != nil {
+	if got := Samples(nil); got != nil {
 		t.Fatalf("sans historique : %+v", got)
 	}
 }

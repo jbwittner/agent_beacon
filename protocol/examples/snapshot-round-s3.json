@@ -4,6 +4,7 @@
   "server": "2.0.0",
   "paused": false,
   "message": "",
+  "clock_s": 36000,
   "sound": "",
   "quotas": [
     {
@@ -21,7 +22,8 @@
           "value": "62 %",
           "reset": "reset dans 1 h 30",
           "reset_in_s": 5400,
-          "count": ""
+          "count": "",
+          "history": []
         },
         {
           "name": "seven_day",
@@ -32,7 +34,8 @@
           "value": "83 %",
           "reset": "reset dans 3 j 4 h",
           "reset_in_s": 273600,
-          "count": ""
+          "count": "",
+          "history": []
         }
       ],
       "refresh": "Maj : 7 min",
@@ -56,7 +59,8 @@
           "value": "40 %",
           "reset": "reset dans 23 j",
           "reset_in_s": 1987200,
-          "count": "2 371 / 6 000"
+          "count": "2 371 / 6 000",
+          "history": []
         }
       ],
       "refresh": "Maj : 1 min",

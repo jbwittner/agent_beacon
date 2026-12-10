@@ -76,7 +76,10 @@ type Section string
 
 // Rubriques du catalogue.
 const (
-	SectionQuotas        Section = "quotas"        // quotas
+	SectionQuotas Section = "quotas" // quotas
+	// SectionQuotaHistory : la courbe des 24 h de chaque fenêtre de quota
+	// (quotas[].windows[].history), avec la rubrique quotas.
+	SectionQuotaHistory  Section = "quota_history"
 	SectionAgents        Section = "agents"        // agents (pastilles)
 	SectionTools         Section = "tools"         // outils suivis (onglets du CrowPanel)
 	SectionNotifications Section = "notifications" // notifications, notifications_more, more, sound
@@ -90,7 +93,7 @@ const (
 )
 
 // Catalog : toutes les rubriques, dans l'ordre de la page.
-var Catalog = []Section{SectionQuotas, SectionAgents, SectionTools, SectionNotifications, SectionRequests, SectionSessions, SectionSessionDetails}
+var Catalog = []Section{SectionQuotas, SectionQuotaHistory, SectionAgents, SectionTools, SectionNotifications, SectionRequests, SectionSessions, SectionSessionDetails}
 
 // Modèles d'afficheurs connus (des exemples ; tout autre nom est accepté).
 const (

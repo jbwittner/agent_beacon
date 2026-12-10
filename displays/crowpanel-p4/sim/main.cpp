@@ -79,7 +79,7 @@ std::vector<std::string> split(const std::string& s, char sep) {
 
 struct Options {
   beacon::Hello hello{"sim-crowpanel-p4", "crowpanel-p4", BEACON_VERSION, true, true,
-                      {"quotas", "agents", "notifications", "requests", "sessions"}, 32768};
+                      {"quotas", "quota_history", "agents", "tools", "notifications", "requests", "sessions"}, 32768};
   std::string dir = beacon::host::default_sim_dir();
   bool verbose = false;
   std::string captures;  // dossier des captures : mode sans fenêtre

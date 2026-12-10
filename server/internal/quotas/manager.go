@@ -245,13 +245,12 @@ func (m *Manager) Since(provider string, from time.Time) []Point {
 	return m.History.Since(provider, from)
 }
 
-// Samples : les mesures gardées de provider depuis from, pour la courbe
-// 24 h des afficheurs (display.History) ; nil sans historique.
-func (m *Manager) Samples(provider string, from time.Time) []display.Sample {
-	if m.History == nil {
+// Samples : des mesures gardées (Since d'un Manager ou de la démo) pour
+// la courbe 24 h des afficheurs (display.History).
+func Samples(points []Point) []display.Sample {
+	if points == nil {
 		return nil
 	}
-	points := m.History.Since(provider, from)
 	out := make([]display.Sample, 0, len(points))
 	for _, p := range points {
 		used := make(map[string]float64, len(p.Windows))

@@ -103,14 +103,15 @@ Le catalogue est côté serveur : y ajouter une rubrique est du code serveur ; a
 | Rubrique | Ce qu'elle remplit dans l'instantané |
 | --- | --- |
 | `quotas` | `quotas` |
+| `quota_history` | `history` de chaque fenêtre de quota (courbe des 24 h, pages d'outil du CrowPanel), avec `quotas` |
 | `agents` | `agents` (pastilles, mascottes) |
 | `tools` | `tools` (onglets du CrowPanel) |
 | `notifications` | `notifications`, `notifications_more`, `more`, et `sound` |
 | `requests` | `requests`, `requests_more` |
 | `sessions` | `sessions`, `sessions_more`, sans détails : `id`, `tool`, `label`, `provider`, `via`, `state`, `state_label`, `autonomous`, `duration`, `duration_s` |
-| `session_details` | ajoute aux sessions `project`, `title`, `name`, `model`, `branch`, `context`, et aux demandes et notifications `session` et `project` (vides sinon). **Réglage du serveur seulement** : le firmware ne l'annonce pas ; proposé dès que l'écran annonce `sessions`, `requests` ou `notifications` ; on le décoche pour un écran visible par d'autres |
+| `session_details` | ajoute aux sessions `project`, `title`, `name`, `model`, `branch`, `context`, `context_percent`, et aux demandes et notifications `session` et `project` (vides sinon). **Réglage du serveur seulement** : le firmware ne l'annonce pas ; proposé dès que l'écran annonce `sessions`, `requests` ou `notifications` ; on le décoche pour un écran visible par d'autres |
 
-`seq`, `server`, `paused` et `message` sont toujours envoyés. Une rubrique non envoyée garde ses listes vides (`[]`) et ses compteurs à 0.
+`seq`, `server`, `paused`, `message` et `clock_s` sont toujours envoyés. Une rubrique non envoyée garde ses listes vides (`[]`) et ses compteurs à 0.
 
 ## Messages du serveur
 
@@ -124,6 +125,7 @@ Tout ce que l'afficheur doit montrer. Il remplace entièrement le précédent : 
 | `server` | version du serveur |
 | `paused` | pause : aucune décision acceptée (les boutons peuvent se griser) |
 | `message` | texte plein écran du serveur (firmware à mettre à jour…) ; vide : aucun |
+| `clock_s` | heure locale du serveur au moment de l'instantané, en secondes depuis minuit (22:41:07 → 81667) ; l'afficheur la fait avancer seul entre deux instantanés (horloge des onglets et de l'économiseur du CrowPanel) ; -1 : inconnue |
 | `sound` | sorte de la notification la plus urgente apparue depuis l'instantané précédent, à faire sonner **une fois** ; vide : rien. Toujours vide sans `sounds` ou sans la rubrique `notifications`, et au premier instantané d'une liaison |
 | `quotas` | quotas par fournisseur : `claude`, `copilot`, puis les autres |
 | `agents` | agents actifs par fournisseur (pastille du rond, mascottes), même ordre |
@@ -141,7 +143,7 @@ Toutes les listes sont présentes, vides au besoin (`[]`, jamais `null`).
 | --- | --- |
 | `provider`, `name` | `claude` / « Claude » |
 | `title`, `detail` | message qui remplace les valeurs quand elles ne sont pas lisibles (« En attente de données », « Jeton expiré » / « Ouvre Claude Code ») ; vides sinon |
-| `windows[]` | fenêtres : `name` (`five_hour`, `seven_day`, `month`), `caption` (« Session 5 h »), `level`, `percent`, `arc` (longueur d'anneau, 0 à 100), `value` (« 62 % », « -- »), `reset` (« reset dans 1 h 30 »), `reset_in_s` (-1 : inconnu), `count` (« 2 371 / 6 000 », vide sans compteur) |
+| `windows[]` | fenêtres : `name` (`five_hour`, `seven_day`, `month`), `caption` (« Session 5 h »), `level`, `percent`, `arc` (longueur d'anneau, 0 à 100), `value` (« 62 % », « -- »), `reset` (« reset dans 1 h 30 »), `reset_in_s` (-1 : inconnu), `count` (« 2 371 / 6 000 », vide sans compteur), `history` (rubrique `quota_history` : 20 pourcentages arrondis de la plus ancienne à la plus récente, une case de 72 min chacune sur les 24 h qui finissent à l'instantané, la dernière mesure de la case, -1 sans mesure ; `[]` sans la rubrique) |
 | `refresh` | bas d'écran : « Maj : 7 min », « il y a 25 min · Maj : 3 min » ; vide : rien |
 | `age_s`, `next_in_s` | âge de la mesure, secondes avant la suivante ; -1 : inconnus |
 | `stale`, `test` | mesure ancienne (plus de 20 min) ; données de test |
@@ -163,7 +165,8 @@ Niveaux (`level`), dans cet ordre de priorité : `absent` (donnée manquante, ja
 | `model`, `branch` | modèle, branche git (avec `session_details`) |
 | `state`, `state_label` | `running` « Travaille », `waiting` « Attend une réponse », `done` « Au repos », `failed` « En échec » |
 | `autonomous` | personne devant la session (`claude -p`) |
-| `context` | « 84 846 tokens » ; vide : inconnu, ou sans `session_details` |
+| `context` | « 84 846 tokens · 42 % » (sans pourcentage si la taille du contexte du modèle est inconnue) ; vide : inconnu, ou sans `session_details` |
+| `context_percent` | part du contexte utilisée, en % arrondi (taille donnée par l'outil, sinon la table `context.windows` du serveur) ; -1 : inconnue, au-delà de 100 %, ou sans `session_details` |
 | `duration`, `duration_s` | depuis le début : « 1 h 05 » ; -1 : inconnue |
 | `via` | « via Copilot » quand la session passe par un autre fournisseur que celui que son outil évoque ; vide sinon |
 

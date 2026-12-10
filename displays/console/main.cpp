@@ -122,6 +122,7 @@ std::string render(const Link& link, uint64_t now, bool times) {
     for (const auto& x : s.sessions) {
       o += "     " + x.label + " · " + (x.name.empty() ? x.id : x.name) + " · " + x.state_label;
       if (!x.model.empty()) o += " · " + x.model;
+      if (!x.context.empty()) o += " · " + x.context;
       if (times && !x.duration.empty()) o += " · " + x.duration;
       o += "\n";
     }
@@ -185,7 +186,7 @@ void help() {
 
 struct Options {
   beacon::Hello hello{"sim-console", "console", BEACON_VERSION, true, true,
-                      {"quotas", "agents", "tools", "notifications", "requests", "sessions"}, 16384};
+                      {"quotas", "quota_history", "agents", "tools", "notifications", "requests", "sessions"}, 16384};
   std::string dir = beacon::host::default_sim_dir();
   bool verbose = false;
 };

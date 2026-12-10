@@ -36,6 +36,7 @@ constexpr std::string_view kDeny = "deny";
 
 // Rubriques du catalogue qu'un firmware peut annoncer.
 constexpr std::string_view kSectionQuotas = "quotas";
+constexpr std::string_view kSectionQuotaHistory = "quota_history";
 constexpr std::string_view kSectionAgents = "agents";
 constexpr std::string_view kSectionNotifications = "notifications";
 constexpr std::string_view kSectionRequests = "requests";
@@ -62,6 +63,7 @@ struct Window {
   std::string name, caption, level, value, reset, count;
   int64_t percent = 0, arc = 0;
   int64_t reset_in_s = -1;
+  std::vector<int64_t> history;  // quota_history : 20 %, le plus ancien d'abord, -1 sans mesure
 };
 
 struct Quota {
@@ -89,6 +91,7 @@ struct Session {
   std::string id, tool, label, provider, project, title, name, model, branch, state, state_label, context, duration, via;
   bool autonomous = false;
   int64_t duration_s = -1;
+  int64_t context_percent = -1;  // -1 : inconnu
 };
 
 struct Request {
@@ -111,6 +114,7 @@ struct Snapshot {
   uint64_t seq = 0;
   std::string server, message, sound, more;
   bool paused = false;
+  int64_t clock_s = -1;  // heure du serveur, secondes depuis minuit ; -1 : inconnue
   std::vector<Quota> quotas;
   std::vector<Agent> agents;
   std::vector<Tool> tools;

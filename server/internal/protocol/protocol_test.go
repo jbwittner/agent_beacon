@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/jbwittner/agent_beacon/server/internal/core"
+	"github.com/jbwittner/agent_beacon/server/internal/display"
 )
 
 // update : go test ./internal/protocol -update réécrit les exemples
@@ -145,6 +146,17 @@ func fixture() Input {
 	return Input{
 		Server: "2.0.0",
 		Now:    now,
+		ContextWindows: map[string]int{"claude-": 200000},
+		Samples: func(provider string, from time.Time) []display.Sample {
+			if provider != "claude" {
+				return nil
+			}
+			return []display.Sample{
+				{At: now.Add(-20 * time.Hour), Used: map[string]float64{"five_hour": 0.05, "seven_day": 0.70}},
+				{At: now.Add(-3 * time.Hour), Used: map[string]float64{"five_hour": 0.40, "seven_day": 0.80}},
+				{At: now.Add(-3 * time.Minute), Used: map[string]float64{"five_hour": 0.62, "seven_day": 0.834}},
+			}
+		},
 		Quotas: []core.Quota{
 			{Provider: "claude", Status: core.QuotaOK, MeasuredAt: ago(3 * time.Minute), NextAt: now.Add(7 * time.Minute), Test: true, Windows: []core.QuotaWindow{
 				{Name: core.WindowFiveHour, Known: true, Used: 0.62, ResetAt: now.Add(90 * time.Minute)},
@@ -343,7 +355,7 @@ func TestOffered(t *testing.T) {
 			t.Errorf("Offered(%v) = %v, attendu %v", c.in, got, c.want)
 		}
 	}
-	if Catalog[len(Catalog)-1] != SectionSessionDetails || len(Catalog) != 7 {
+	if Catalog[len(Catalog)-1] != SectionSessionDetails || len(Catalog) != 8 {
 		t.Errorf("catalogue : %v", Catalog)
 	}
 }
@@ -842,5 +854,70 @@ func TestToolsRubrique(t *testing.T) {
 	}
 	if activity["claude"] != "waiting" || activity["copilot"] != "running" {
 		t.Errorf("activités : %v", activity)
+	}
+}
+
+func TestQuotaHistoryContextClock(t *testing.T) {
+	in := fixture()
+	all := Preview(in, AllSettings())
+	if all.ClockS != 36000 {
+		t.Errorf("clock_s = %d, attendu 36000 (10:00:00)", all.ClockS)
+	}
+	five := all.Quotas[0].Windows[0]
+	if five.Name != core.WindowFiveHour || len(five.History) != display.HistoryPoints {
+		t.Fatalf("courbe 5 h : %+v", five)
+	}
+	if five.History[3] != 5 || five.History[17] != 40 || five.History[19] != 62 || five.History[0] != -1 {
+		t.Errorf("courbe 5 h : %v", five.History)
+	}
+	if cop := all.Quotas[1].Windows[0]; len(cop.History) != display.HistoryPoints || slices.ContainsFunc(cop.History, func(v int) bool { return v != -1 }) {
+		t.Errorf("courbe Copilot sans mesure : %v", cop.History)
+	}
+	pct := map[string]int{}
+	for _, s := range all.Sessions {
+		pct[s.ID] = s.ContextPercent
+	}
+	if pct["claude-code/sess-1"] != 42 || pct["opencode/ses_2"] != 6 || pct["claude-code/sess-3"] != -1 {
+		t.Errorf("context_percent : %v", pct)
+	}
+
+	s := AllSettings()
+	delete(s.Sections, SectionQuotaHistory)
+	delete(s.Sections, SectionSessionDetails)
+	bare := Preview(in, s)
+	if h := bare.Quotas[0].Windows[0].History; h == nil || len(h) != 0 {
+		t.Errorf("sans la rubrique : %v, attendu []", h)
+	}
+	if bare.Sessions[0].ContextPercent != -1 || bare.Sessions[0].Context != "" {
+		t.Errorf("sans session_details : %+v", bare.Sessions[0])
+	}
+	in.Now = time.Time{}
+	if got := Preview(in, s).ClockS; got != -1 {
+		t.Errorf("heure inconnue : %d", got)
+	}
+}
+
+// Trop gros même textes coupés : les courbes partent avant les onglets.
+func TestSqueezeDropsHistoryFirst(t *testing.T) {
+	snap := Preview(fixture(), AllSettings())
+	noHist := snap
+	noHist.Quotas = slices.Clone(snap.Quotas)
+	for i := range noHist.Quotas {
+		noHist.Quotas[i].Windows = slices.Clone(noHist.Quotas[i].Windows)
+		for j := range noHist.Quotas[i].Windows {
+			noHist.Quotas[i].Windows[j].History = []int{}
+		}
+	}
+	data, _ := encode(shorten(noHist, 1))
+	got := squeeze(snap, len(data))
+	if len(got.Tools) != len(snap.Tools) || len(got.Quotas) != len(snap.Quotas) {
+		t.Fatalf("onglets ou quotas retirés avant les courbes : %d outils, %d quotas", len(got.Tools), len(got.Quotas))
+	}
+	for _, q := range got.Quotas {
+		for _, w := range q.Windows {
+			if len(w.History) != 0 {
+				t.Fatalf("courbe gardée : %v", w.History)
+			}
+		}
 	}
 }

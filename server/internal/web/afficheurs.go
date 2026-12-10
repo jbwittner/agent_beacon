@@ -67,6 +67,7 @@ type DisplayStore interface {
 // sectionLabels : les rubriques en français, dans la page.
 var sectionLabels = map[protocol.Section]string{
 	protocol.SectionQuotas:         "Quotas",
+	protocol.SectionQuotaHistory:   "Courbes 24 h",
 	protocol.SectionAgents:         "Agents",
 	protocol.SectionTools:          "Outils (onglets)",
 	protocol.SectionNotifications:  "Notifications",

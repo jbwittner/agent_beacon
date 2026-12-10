@@ -4,6 +4,7 @@
   "server": "2.0.0",
   "paused": false,
   "message": "",
+  "clock_s": 36000,
   "sound": "",
   "quotas": [
     {
@@ -21,7 +22,29 @@
           "value": "62 %",
           "reset": "reset dans 1 h 30",
           "reset_in_s": 5400,
-          "count": ""
+          "count": "",
+          "history": [
+            -1,
+            -1,
+            -1,
+            5,
+            -1,
+            -1,
+            -1,
+            -1,
+            -1,
+            -1,
+            -1,
+            -1,
+            -1,
+            -1,
+            -1,
+            -1,
+            -1,
+            40,
+            -1,
+            62
+          ]
         },
         {
           "name": "seven_day",
@@ -32,7 +55,29 @@
           "value": "83 %",
           "reset": "reset dans 3 j 4 h",
           "reset_in_s": 273600,
-          "count": ""
+          "count": "",
+          "history": [
+            -1,
+            -1,
+            -1,
+            70,
+            -1,
+            -1,
+            -1,
+            -1,
+            -1,
+            -1,
+            -1,
+            -1,
+            -1,
+            -1,
+            -1,
+            -1,
+            -1,
+            80,
+            -1,
+            83
+          ]
         }
       ],
       "refresh": "Maj : 7 min",
@@ -56,7 +101,29 @@
           "value": "40 %",
           "reset": "reset dans 23 j",
           "reset_in_s": 1987200,
-          "count": "2 371 / 6 000"
+          "count": "2 371 / 6 000",
+          "history": [
+            -1,
+            -1,
+            -1,
+            -1,
+            -1,
+            -1,
+            -1,
+            -1,
+            -1,
+            -1,
+            -1,
+            -1,
+            -1,
+            -1,
+            -1,
+            -1,
+            -1,
+            -1,
+            -1,
+            -1
+          ]
         }
       ],
       "refresh": "Maj : 1 min",
@@ -120,7 +187,8 @@
       "state": "waiting",
       "state_label": "Attend une réponse",
       "autonomous": false,
-      "context": "84 846 tokens",
+      "context": "84 846 tokens · 42 %",
+      "context_percent": 42,
       "duration": "1 h 05",
       "duration_s": 3900,
       "via": ""
@@ -138,7 +206,8 @@
       "state": "running",
       "state_label": "Travaille",
       "autonomous": false,
-      "context": "12 000 tokens",
+      "context": "12 000 tokens · 6 %",
+      "context_percent": 6,
       "duration": "12 min",
       "duration_s": 720,
       "via": ""
@@ -157,6 +226,7 @@
       "state_label": "Travaille",
       "autonomous": true,
       "context": "",
+      "context_percent": -1,
       "duration": "2 min",
       "duration_s": 120,
       "via": ""
@@ -175,6 +245,7 @@
       "state_label": "Au repos",
       "autonomous": false,
       "context": "",
+      "context_percent": -1,
       "duration": "3 h 00",
       "duration_s": 10800,
       "via": ""

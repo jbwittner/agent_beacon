@@ -24,6 +24,9 @@ type Snapshot struct {
 	// Message : texte plein écran du serveur (firmware à mettre à jour…) ;
 	// vide : aucun.
 	Message string `json:"message"`
+	// ClockS : heure locale du serveur, en secondes depuis minuit, au moment
+	// de l'instantané (l'afficheur la fait avancer entre deux) ; -1 : inconnue.
+	ClockS int `json:"clock_s"`
 	// Sound : sorte de la notification la plus urgente apparue depuis
 	// l'instantané précédent, à faire sonner une fois ; vide : rien. Toujours
 	// vide si l'afficheur n'a pas annoncé de sons ou ne reçoit pas les
@@ -74,6 +77,10 @@ type Window struct {
 	Reset    string        `json:"reset"`      // « reset dans 1 h 30 »
 	ResetInS int           `json:"reset_in_s"` // -1 : inconnu
 	Count    string        `json:"count"`      // « 2 371 / 6 000 » ; vide : pas de compteur
+	// History : rubrique quota_history, courbe des 24 h (display.History) :
+	// 20 pourcentages, le plus ancien d'abord, -1 sans mesure ; vide sans la
+	// rubrique.
+	History []int `json:"history"`
 }
 
 // Agent : agents actifs d'un fournisseur (pastille du rond, mascotte).
@@ -114,9 +121,12 @@ type Session struct {
 	State      core.State `json:"state"`       // running, waiting, done, failed
 	StateLabel string     `json:"state_label"` // « Travaille »
 	Autonomous bool       `json:"autonomous"`
-	Context    string     `json:"context"`    // « 84 846 tokens » ; vide : inconnu
-	Duration   string     `json:"duration"`   // « 1 h 05 »
-	DurationS  int        `json:"duration_s"` // -1 : inconnue
+	Context    string     `json:"context"` // « 84 846 tokens · 42 % » ; vide : inconnu
+	// ContextPercent : part du contexte utilisée ; -1 : inconnue ou sans la
+	// rubrique session_details.
+	ContextPercent int    `json:"context_percent"`
+	Duration       string `json:"duration"`   // « 1 h 05 »
+	DurationS      int    `json:"duration_s"` // -1 : inconnue
 	// Via : « via Copilot » quand la session passe par un autre fournisseur
 	// que celui que son outil évoque ; vide sinon.
 	Via string `json:"via"`
@@ -170,7 +180,10 @@ type Input struct {
 	// ContextWindows : tailles de contexte par préfixe de modèle (config
 	// context.windows), pour context_percent ; nil : pas de pourcentage.
 	ContextWindows map[string]int
-	Now            time.Time
+	// Samples : mesures gardées d'un fournisseur depuis from, pour la rubrique
+	// quota_history ; nil : courbes sans mesure (-1).
+	Samples func(provider string, from time.Time) []display.Sample
+	Now     time.Time
 }
 
 // Settings : ce qu'une liaison envoie. Sections : les rubriques envoyées
@@ -266,6 +279,10 @@ func build(in Input, s Settings, seq, seen uint64, started bool) Snapshot {
 	snap := Snapshot{
 		Type: TypeSnapshot, Seq: seq, Server: Fit(in.Server, MaxShort), Paused: in.Core.Paused, Message: Fit(in.Message, MaxMessage),
 		Quotas: []Quota{}, Agents: []Agent{}, Tools: []Tool{}, Sessions: []Session{}, Requests: []Request{}, Notifications: []Notice{},
+		ClockS: -1,
+	}
+	if !now.IsZero() {
+		snap.ClockS = display.ClockSeconds(now)
 	}
 	// detail : le texte si la rubrique session_details est envoyée.
 	detail := func(v string, max int) string {
@@ -300,6 +317,18 @@ func build(in Input, s Settings, seq, seen uint64, started bool) Snapshot {
 		for _, p := range others {
 			if q := quotas[p]; q != nil {
 				snap.Quotas = append(snap.Quotas, quota(display.Quota(p, q, now)))
+			}
+		}
+		if on[SectionQuotaHistory] {
+			for i := range snap.Quotas {
+				q := &snap.Quotas[i]
+				var samples []display.Sample
+				if in.Samples != nil {
+					samples = in.Samples(q.Provider, now.Add(-display.HistoryPoints*display.HistoryStep))
+				}
+				for j := range q.Windows {
+					q.Windows[j].History = display.History(samples, q.Windows[j].Name, now)
+				}
 			}
 		}
 	}
@@ -340,7 +369,7 @@ func build(in Input, s Settings, seq, seen uint64, started bool) Snapshot {
 				Project: detail(s.Project, MaxShort), Title: detail(s.Title, MaxName), Name: detail(s.Name, MaxName),
 				Model: detail(s.Model, MaxShort), Branch: detail(s.Branch, MaxBranch),
 				State: s.State, StateLabel: s.StateLabel, Autonomous: s.Autonomous,
-				Context: detail(s.Context, MaxShort), Duration: s.Duration, DurationS: s.DurationS,
+				Context: detail(s.Context, MaxShort), ContextPercent: pctIf(details, s.ContextPercent), Duration: s.Duration, DurationS: s.DurationS,
 				Via: Fit(display.Via(s.Tool, s.Provider), MaxShort),
 			})
 		}
@@ -439,7 +468,7 @@ func quota(v display.QuotaView) Quota {
 	for _, w := range v.Windows {
 		q.Windows = append(q.Windows, Window{
 			Name: w.Name, Caption: Fit(w.Caption, MaxShort), Level: w.Level, Percent: w.Percent, Arc: w.Arc,
-			Value: w.Value, Reset: Fit(w.Reset, MaxShort), ResetInS: w.ResetInS, Count: w.Count,
+			Value: w.Value, Reset: Fit(w.Reset, MaxShort), ResetInS: w.ResetInS, Count: w.Count, History: []int{},
 		})
 	}
 	return q
@@ -515,6 +544,10 @@ func squeeze(snap Snapshot, max int) Snapshot {
 			return snap
 		}
 	}
+	snap = withoutHistory(snap)
+	if fits(snap, max) {
+		return snap
+	}
 	for (len(snap.Quotas) > 0 || len(snap.Agents) > 0 || len(snap.Tools) > 0) && !fits(snap, max) {
 		if len(snap.Tools) > 0 {
 			snap.Tools = snap.Tools[:len(snap.Tools)-1]
@@ -581,6 +614,28 @@ func shorten(snap Snapshot, n int) Snapshot {
 		fit(&x.Project)
 		fit(&x.Label)
 		fit(&x.SinceText)
+	}
+	return snap
+}
+
+// pctIf : le pourcentage de contexte si la rubrique session_details est
+// envoyée, -1 sinon.
+func pctIf(details bool, pct int) int {
+	if !details {
+		return -1
+	}
+	return pct
+}
+
+// withoutHistory : une copie sans les courbes des quotas (les premières à
+// partir quand l'instantané ne tient pas, avant les onglets).
+func withoutHistory(snap Snapshot) Snapshot {
+	snap.Quotas = slices.Clone(snap.Quotas)
+	for i := range snap.Quotas {
+		snap.Quotas[i].Windows = slices.Clone(snap.Quotas[i].Windows)
+		for j := range snap.Quotas[i].Windows {
+			snap.Quotas[i].Windows[j].History = []int{}
+		}
 	}
 	return snap
 }

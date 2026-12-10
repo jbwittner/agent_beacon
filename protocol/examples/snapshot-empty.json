@@ -4,6 +4,7 @@
   "server": "2.0.0",
   "paused": false,
   "message": "",
+  "clock_s": 36000,
   "sound": "",
   "quotas": [
     {

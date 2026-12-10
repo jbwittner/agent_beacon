@@ -54,18 +54,18 @@ void same_json(const std::string& encoded, const std::string& example_name) {
 // Champs que protocol.cpp lit, par sorte d'objet : un exemple qui en porte
 // un autre veut dire que le serveur envoie un champ que les écrans ignorent
 // encore (à ajouter ici et dans protocol.cpp).
-const std::set<std::string> kSnapshotKeys = {"type", "seq", "server", "paused", "message", "sound", "quotas", "agents",
+const std::set<std::string> kSnapshotKeys = {"type", "seq", "server", "paused", "message", "clock_s", "sound", "quotas", "agents",
                                              "tools", "sessions", "sessions_more", "requests", "requests_more", "notifications",
                                              "notifications_more", "more"};
 const std::set<std::string> kQuotaKeys = {"provider", "name", "title", "detail", "windows", "refresh", "age_s",
                                           "next_in_s", "stale", "test"};
 const std::set<std::string> kWindowKeys = {"name", "caption", "level", "percent", "arc", "value", "reset",
-                                           "reset_in_s", "count"};
+                                           "reset_in_s", "count", "history"};
 const std::set<std::string> kAgentKeys = {"provider", "name", "count", "badge", "running", "waiting", "activity"};
 const std::set<std::string> kToolKeys = {"tool", "name", "providers", "running", "waiting"};
 const std::set<std::string> kSessionKeys = {"id", "tool", "label", "provider", "project", "title", "name", "model",
                                             "branch", "state", "state_label", "autonomous", "context", "duration",
-                                            "duration_s", "via"};
+                                            "duration_s", "via", "context_percent"};
 const std::set<std::string> kRequestKeys = {"id", "session_id", "kind", "title", "session", "project", "label", "text",
                                             "description", "answers", "since_text", "since_s", "remaining_s"};
 const std::set<std::string> kNotificationKeys = {"id", "seq", "kind", "title", "session", "project", "label", "tool",
@@ -176,7 +176,7 @@ TEST(protocole_messages_de_l_afficheur_valent_les_exemples) {
   Hello round{"rond-3c84a1f0", "round-s3", "2.0.0", false, true, {"quotas", "agents", "notifications"}, 16384};
   same_json(encode_hello(round), "hello-round-s3.json");
   Hello crow{"crowpanel-9f2e04b7", "crowpanel-p4", "1.0.0", true, true,
-             {"quotas", "agents", "tools", "notifications", "requests", "sessions"}, 32768};
+             {"quotas", "quota_history", "agents", "tools", "notifications", "requests", "sessions"}, 32768};
   same_json(encode_hello(crow), "hello-crowpanel-p4.json");
   same_json(encode_decision("claude-code/toolu_01ABCD", kAllowOnce), "decision-allow.json");
   same_json(encode_decision("claude-code/toolu_01ABCD", kDeny), "decision-deny.json");
@@ -273,4 +273,26 @@ TEST(protocole_sans_tools_vide) {
   CHECK(m.snapshot.tools.empty());
   CHECK_EQ(m.snapshot.agents[0].activity, std::string(""));
   CHECK_EQ(m.snapshot.agents[0].running, int64_t(0));
+}
+
+TEST(protocole_courbes_contexte_heure) {
+  Snapshot s = snapshot_of("snapshot-crowpanel-p4.json");
+  CHECK_EQ(s.clock_s, int64_t(36000));
+  const Window& five = s.quotas[0].windows[0];
+  CHECK_EQ(five.history.size(), size_t(20));
+  CHECK_EQ(five.history[0], int64_t(-1));
+  CHECK_EQ(five.history[19], int64_t(62));
+  CHECK_EQ(s.sessions[0].context_percent, int64_t(42));
+  CHECK_EQ(s.sessions[0].context, std::string("84 846 tokens \xC2\xB7 42 %"));
+  // Rond : ni la rubrique quota_history ni session_details pour les sessions.
+  Snapshot r = snapshot_of("snapshot-round-s3.json");
+  CHECK(r.quotas[0].windows[0].history.empty());
+  // Serveur plus ancien : valeurs par défaut.
+  ServerMessage m = decode(R"({"type":"snapshot","seq":1,"sessions":[{"id":"a"}]})");
+  CHECK(m.type == MessageType::Snapshot);
+  CHECK_EQ(m.snapshot.clock_s, int64_t(-1));
+  CHECK_EQ(m.snapshot.sessions[0].context_percent, int64_t(-1));
+  // Une courbe qui n'est pas une liste d'entiers : instantané invalide.
+  CHECK(decode(R"({"type":"snapshot","seq":1,"quotas":[{"provider":"c","windows":[{"history":[1,"x"]}]}]})").type ==
+        MessageType::Invalid);
 }

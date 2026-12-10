@@ -423,7 +423,13 @@ func span(d time.Duration) string {
 // Quotas : ceux du cœur (mesures des planificateurs, données de test avec -demo) ;
 // un fournisseur sans mesure est montré « en attente ».
 func (s *Server) protocolInput(snap core.Snapshot, now time.Time) protocol.Input {
-	return protocol.Input{Core: snap, Quotas: snap.Quotas, Server: s.Version, Now: now, ContextWindows: s.windows()}
+	in := protocol.Input{Core: snap, Quotas: snap.Quotas, Server: s.Version, Now: now, ContextWindows: s.windows()}
+	if s.Quotas != nil {
+		in.Samples = func(provider string, from time.Time) []display.Sample {
+			return quotas.Samples(s.Quotas.Since(provider, from))
+		}
+	}
+	return in
 }
 
 // settingsText : « rubriques quotas, agents, … · répond aux permissions ·

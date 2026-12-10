@@ -88,6 +88,18 @@ class Fields {
     if (!f->integer(out)) ok_ = false;
   }
 
+  // integers : tableau d'entiers.
+  void integers(const char* key, std::vector<int64_t>& out) {
+    const Value* f = v_.find(key);
+    if (!f) return;
+    if (f->type != Type::Array) { ok_ = false; return; }
+    for (const auto& item : f->items) {
+      int64_t n = 0;
+      if (!item.integer(n)) { ok_ = false; return; }
+      out.push_back(n);
+    }
+  }
+
   void counter(const char* key, uint64_t& out) {
     int64_t v = 0;
     const Value* f = v_.find(key);
@@ -136,6 +148,7 @@ void read_window(const Value& v, Window& w, bool& ok) {
   f.text("reset", w.reset);
   f.integer("reset_in_s", w.reset_in_s);
   f.text("count", w.count);
+  f.integers("history", w.history);
 }
 
 void read_quota(const Value& v, Quota& q, bool& ok) {
@@ -190,6 +203,7 @@ void read_session(const Value& v, Session& s, bool& ok) {
   f.text("duration", s.duration);
   f.integer("duration_s", s.duration_s);
   f.text("via", s.via);
+  f.integer("context_percent", s.context_percent);
 }
 
 void read_request(const Value& v, Request& r, bool& ok) {
@@ -234,6 +248,7 @@ bool read_snapshot(const Value& v, Snapshot& s) {
   f.text("server", s.server);
   f.boolean("paused", s.paused);
   f.text("message", s.message);
+  f.integer("clock_s", s.clock_s);
   f.text("sound", s.sound);
   f.list("quotas", s.quotas, read_quota);
   f.list("agents", s.agents, read_agent);
