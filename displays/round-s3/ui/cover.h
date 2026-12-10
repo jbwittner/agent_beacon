@@ -1,8 +1,8 @@
-// cover.h — un plein écran du rond, par-dessus les pages : mascottes en
+// cover.h — un plein écran du rond, par-dessus les pages : le hibou en
 // haut, un titre et un texte qui passe à la ligne au centre, les fonds des
 // anneaux au besoin, une indication en bas. Sert à l'écran de démarrage, au
 // message du serveur, à « Déconnecté » et au refus. Ne redessine que si son
-// contenu change (les mascottes ne repartent pas de zéro).
+// contenu change (le hibou ne repart pas de zéro).
 #pragma once
 
 #include <lvgl.h>
@@ -10,16 +10,14 @@
 #include <functional>
 #include <memory>
 #include <string>
-#include <utility>
-#include <vector>
 
-#include "mascot_pose.h"
-#include "ui/mascot.h"
+#include "owl_pose.h"
+#include "ui/owl.h"
 
 namespace beacon::round_s3 {
 
 struct CoverContent {
-  std::vector<std::pair<MascotKind, Mood>> mascots;
+  OwlMood owl = OwlMood::Awake;
   bool rings = false;  // fonds des deux anneaux (Déconnecté, refus : rien n'est mesuré)
   std::string title, text, hint;
 };
@@ -44,11 +42,10 @@ class Cover {
 
   lv_obj_t* root_ = nullptr;
   lv_obj_t* rings_[2] = {};
-  lv_obj_t* mascots_row_ = nullptr;
   lv_obj_t* title_ = nullptr;
   lv_obj_t* text_ = nullptr;
   lv_obj_t* hint_ = nullptr;
-  std::vector<std::unique_ptr<Mascot>> mascots_;
+  std::unique_ptr<Owl> owl_;
   std::string key_;  // contenu dessiné
 };
 

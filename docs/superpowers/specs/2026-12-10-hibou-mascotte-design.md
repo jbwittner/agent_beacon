@@ -94,7 +94,7 @@ Variantes de lignes, le reste de la grille inchangé :
 
 Trois humeurs du hibou (pas celles des fournisseurs) :
 
-- **veille** : cycle de 40 images à 150 ms — clignement 2 images (0–1),
+- **veille** : cycle de 40 images à 150 ms — clignement 2 images (38–39, yeux ouverts dès l’apparition),
   regard à gauche (14–19), à droite (26–31), ouvert ailleurs ;
 - **dort** : yeux fermés en permanence, et un petit « z » au-dessus de
   l'aigrette droite qui grandit d'une taille toutes les 5 images (trois

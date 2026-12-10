@@ -9,14 +9,11 @@ namespace beacon::round_s3 {
 
 namespace {
 
-constexpr int kMascotsY = -110;
+constexpr int kOwlY = -110;        // centre du hibou
+constexpr int kOwlPixel = 4;       // comme les mascottes des pages
 constexpr int kTextY = 40;         // centre du bloc titre + texte
 constexpr int kTextWidth = 340;    // le texte passe à la ligne au-delà
 constexpr int kHintY = 170;
-
-// Mascottes : mêmes tailles que les pages (Claude 4 × 8 px, Copilot 3 px).
-int pixel_w(MascotKind k) { return k == MascotKind::Copilot ? 3 : 4; }
-int pixel_h(MascotKind k) { return k == MascotKind::Copilot ? 3 : 8; }
 
 void track(lv_obj_t* arc, int size, int width) {
   lv_obj_set_size(arc, size, size);
@@ -42,8 +39,6 @@ Cover::Cover(lv_obj_t* parent) {
   track(rings_[0], kOuterRingSize, kOuterRingWidth);
   rings_[1] = lv_arc_create(root_);
   track(rings_[1], kInnerRingSize, kInnerRingWidth);
-  mascots_row_ = hrow(root_, 24);
-  lv_obj_align(mascots_row_, LV_ALIGN_CENTER, 0, kMascotsY);
 
   lv_obj_t* col = box(root_);
   lv_obj_set_size(col, kTextWidth, LV_SIZE_CONTENT);
@@ -64,14 +59,14 @@ Cover::Cover(lv_obj_t* parent) {
 
 void Cover::show(const CoverContent& c) {
   std::string key = std::to_string(c.rings) + '\x1f' + c.title + '\x1f' + c.text + '\x1f' + c.hint;
-  for (const auto& [kind, mood] : c.mascots) key += '\x1f' + std::to_string(int(kind)) + ':' + std::to_string(int(mood));
+  key += '\x1f' + std::to_string(int(c.owl));
   if (key != key_) {
     key_ = std::move(key);
-    mascots_.clear();
-    for (const auto& [kind, mood] : c.mascots) {
-      mascots_.push_back(std::make_unique<Mascot>(mascots_row_, kind, pixel_w(kind), pixel_h(kind)));
-      mascots_.back()->set_mood(mood);
+    if (!owl_) {
+      owl_ = std::make_unique<Owl>(root_, c.owl, kOwlPixel);
+      lv_obj_align(owl_->obj(), LV_ALIGN_CENTER, 0, kOwlY);
     }
+    owl_->set_mood(c.owl);
     for (lv_obj_t* r : rings_) {
       if (c.rings) lv_obj_remove_flag(r, LV_OBJ_FLAG_HIDDEN);
       else lv_obj_add_flag(r, LV_OBJ_FLAG_HIDDEN);
@@ -88,7 +83,7 @@ void Cover::show(const CoverContent& c) {
 void Cover::hide() {
   if (!shown()) return;
   lv_obj_add_flag(root_, LV_OBJ_FLAG_HIDDEN);
-  mascots_.clear();  // plus de minuteurs pour un écran caché
+  owl_.reset();  // plus de minuteur pour un écran caché
   key_.clear();
 }
 

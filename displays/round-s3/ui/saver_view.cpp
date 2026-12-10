@@ -14,6 +14,8 @@ namespace {
 const lv_color_t kSaverBackground = lv_color_hex(0x05070B);
 const lv_color_t kSaverClock = lv_color_hex(0x6B7385);
 const lv_color_t kSaverQuotas = lv_color_hex(0x4A5163);
+constexpr int kSaverOwlPixel = 4;  // le hibou qui dort, sous les quotas
+constexpr int kSaverOwlY = 110;
 
 // place : la mascotte (son conteneur) sur le cercle, à l'angle deg10
 // (dixièmes de degré, 0 en haut, sens horaire) plus son départ.
@@ -75,6 +77,8 @@ void SaverView::show(const Snapshot& s, int64_t clock_s) {
   if (!shown()) {
     walker(MascotKind::Claude, 3, 6, 0, claude_);
     walker(MascotKind::Copilot, 2, 2, 1800, copilot_);
+    owl_ = std::make_unique<Owl>(root_, OwlMood::Asleep, kSaverOwlPixel);
+    lv_obj_align(owl_->obj(), LV_ALIGN_CENTER, 0, kSaverOwlY);
     lv_obj_remove_flag(root_, LV_OBJ_FLAG_HIDDEN);
   }
   std::string text = clock_hm(clock_s);
@@ -87,6 +91,7 @@ void SaverView::hide() {
   if (!root_ || !shown()) return;
   claude_.reset();
   copilot_.reset();
+  owl_.reset();
   // Les conteneurs des mascottes (et leurs animations) partent ; l'heure et
   // les quotas restent.
   for (int32_t i = int32_t(lv_obj_get_child_count(root_)) - 1; i >= 0; --i) {

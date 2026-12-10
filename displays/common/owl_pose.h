@@ -42,7 +42,8 @@ struct OwlPose {
 };
 
 // owl_pose : la pose de l'image step. Veille : boucle de 40 images
-// (clignement 0–1, regard à gauche 14–19, à droite 26–31). Dort : « z » d'une
+// (regard à gauche 14–19, à droite 26–31, clignement 38–39 : yeux
+// ouverts dès l'apparition). Dort : « z » d'une
 // taille de plus toutes les 5 images, boucle de 15. Endormi gris : fixe.
 OwlPose owl_pose(uint32_t step, OwlMood mood);
 

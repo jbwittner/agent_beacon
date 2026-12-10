@@ -78,7 +78,6 @@ class Screen {
   std::unique_ptr<Cover> full_;
   bool message_tapped_ = false;
   std::string message_hidden_;      // message masqué par un appui (revient s'il change)
-  std::string provider_ = "claude";  // fournisseur de la dernière page montrée
   Saver saver_;
   bool saver_shown_ = false;
   PageQuota quota_;

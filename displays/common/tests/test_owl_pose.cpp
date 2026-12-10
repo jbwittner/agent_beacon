@@ -77,8 +77,11 @@ void check_against(const std::map<std::string, std::vector<std::string>>& s) {
 }  // namespace
 
 TEST(hibou_veille_cycle) {
-  CHECK(beacon::owl_pose(0, OwlMood::Awake).eyes == OwlEyes::Closed);
-  CHECK(beacon::owl_pose(1, OwlMood::Awake).eyes == OwlEyes::Closed);
+  // Yeux ouverts dès l'apparition ; clignement en fin de boucle (38–39).
+  CHECK(beacon::owl_pose(0, OwlMood::Awake).eyes == OwlEyes::Open);
+  CHECK(beacon::owl_pose(37, OwlMood::Awake).eyes == OwlEyes::Open);
+  CHECK(beacon::owl_pose(38, OwlMood::Awake).eyes == OwlEyes::Closed);
+  CHECK(beacon::owl_pose(39, OwlMood::Awake).eyes == OwlEyes::Closed);
   CHECK(beacon::owl_pose(2, OwlMood::Awake).eyes == OwlEyes::Open);
   CHECK(beacon::owl_pose(13, OwlMood::Awake).eyes == OwlEyes::Open);
   CHECK(beacon::owl_pose(14, OwlMood::Awake).eyes == OwlEyes::Left);
@@ -87,7 +90,7 @@ TEST(hibou_veille_cycle) {
   CHECK(beacon::owl_pose(26, OwlMood::Awake).eyes == OwlEyes::Right);
   CHECK(beacon::owl_pose(31, OwlMood::Awake).eyes == OwlEyes::Right);
   CHECK(beacon::owl_pose(32, OwlMood::Awake).eyes == OwlEyes::Open);
-  CHECK(beacon::owl_pose(40, OwlMood::Awake).eyes == OwlEyes::Closed);  // boucle
+  CHECK(beacon::owl_pose(78, OwlMood::Awake).eyes == OwlEyes::Closed);  // boucle
   CHECK_EQ(beacon::owl_pose(14, OwlMood::Awake).z, 0);
 }
 

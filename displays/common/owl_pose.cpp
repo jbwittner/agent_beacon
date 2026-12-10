@@ -35,7 +35,7 @@ OwlPose owl_pose(uint32_t step, OwlMood mood) {
   switch (mood) {
     case OwlMood::Awake: {
       uint32_t k = step % 40;
-      if (k < 2) p.eyes = OwlEyes::Closed;
+      if (k >= 38) p.eyes = OwlEyes::Closed;
       else if (k >= 14 && k < 20) p.eyes = OwlEyes::Left;
       else if (k >= 26 && k < 32) p.eyes = OwlEyes::Right;
       break;

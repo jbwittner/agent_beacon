@@ -1,8 +1,9 @@
 // saver_view.h — l'économiseur du rond (sur lv_layer_top, sous les
 // notifications) : cadran sombre, heure au centre, quotas en discret, les
 // mascottes de Claude et de Copilot qui font le tour du cadran, l'une en
-// face de l'autre. Il absorbe le toucher qui le réveille (rien dessous ne le
-// reçoit). Quand l'allumer : displays/common/saver.h.
+// face de l'autre, et le hibou qui dort sous l'heure. Il absorbe le toucher
+// qui le réveille (rien dessous ne le reçoit). Quand l'allumer :
+// displays/common/saver.h.
 #pragma once
 
 #include <lvgl.h>
@@ -13,6 +14,7 @@
 
 #include "protocol.h"
 #include "ui/mascot.h"
+#include "ui/owl.h"
 
 namespace beacon::round_s3 {
 
@@ -39,6 +41,7 @@ class SaverView {
   lv_obj_t* clock_ = nullptr;
   lv_obj_t* quotas_ = nullptr;
   std::unique_ptr<Mascot> claude_, copilot_;
+  std::unique_ptr<Owl> owl_;
 };
 
 // saver_quotas : « Claude 17 % · Copilot 86 % » (première fenêtre de chaque

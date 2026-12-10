@@ -148,26 +148,25 @@ void Screen::show(Link& link, uint64_t now_ms) {
 }
 
 // show_covers : les pleins écrans. Hors liaison : démarrage (jamais relié),
-// « Déconnecté » ou refus, avec la mascotte grise de la dernière page. Relié :
-// le message du serveur, jusqu'à ce qu'un appui le masque (il revient s'il
-// change).
+// « Déconnecté » (le hibou endormi gris, immobile) ou refus. Relié : le
+// message du serveur, jusqu'à ce qu'un appui le masque (il revient s'il
+// change). Le hibou veille partout ailleurs.
 void Screen::show_covers(const Link& link) {
-  const std::pair<MascotKind, Mood> grey{mascot_kind(provider_), Mood::Grey};
   switch (link.state()) {
     case Link::State::Disconnected:
       if (!ever_linked_) {
         const Hello& h = link.hello();
-        full_->show({{{MascotKind::Claude, Mood::Moving}, {MascotKind::Copilot, Mood::Moving}},
+        full_->show({OwlMood::Awake,
                      false,
                      "Agent Beacon",
                      "Firmware " + h.firmware + " · " + h.model + "\n" + h.id + "\n\nEn attente du serveur…",
                      ""});
       } else {
-        full_->show({{grey}, true, "Déconnecté", "Aucune information du serveur depuis 30 s.", ""});
+        full_->show({OwlMood::Off, true, "Déconnecté", "Aucune information du serveur depuis 30 s.", ""});
       }
       break;
     case Link::State::Refused:
-      full_->show({{grey}, true, "Refusé par le serveur", link.refusal(), ""});
+      full_->show({OwlMood::Awake, true, "Refusé par le serveur", link.refusal(), ""});
       break;
     case Link::State::Linked:
       full_->hide();
@@ -183,7 +182,7 @@ void Screen::show_covers(const Link& link) {
     if (text.empty()) message_hidden_.clear();
     return;
   }
-  message_->show({{{MascotKind::Claude, Mood::Moving}, {MascotKind::Copilot, Mood::Moving}},
+  message_->show({OwlMood::Awake,
                   false,
                   "Message du serveur",
                   text,
@@ -202,9 +201,6 @@ void Screen::draw(const Link& link) {
   for (const auto& q : s.quotas) pages.push_back(q.provider);
   pages.push_back(kAgents);
   pager_.set_pages(pages);
-  // Fournisseur de la page (la première si c'est Agents) : sa mascotte grise sur « Déconnecté ».
-  if (pager_.current() != kAgents) provider_ = pager_.current();
-  else if (!s.quotas.empty()) provider_ = s.quotas.front().provider;
 
   const Quota* q = pager_.current() == kAgents ? nullptr : quota_for(s, pager_.current());
   std::string d = pager_.current() + '\x1e' + std::to_string(pager_.pages().size()) + '\x1e' +
