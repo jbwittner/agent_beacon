@@ -169,6 +169,7 @@ Niveaux (`level`), dans cet ordre de priorité : `absent` (donnée manquante, ja
 | `context_percent` | part du contexte utilisée, en % arrondi (taille donnée par l'outil, sinon la table `context.windows` du serveur) ; -1 : inconnue, au-delà de 100 %, ou sans `session_details` |
 | `duration`, `duration_s` | depuis le début : « 1 h 05 » ; -1 : inconnue |
 | `via` | « via Copilot » quand la session passe par un autre fournisseur que celui que son outil évoque ; vide sinon |
+| `recent` | vrai pour une session au repos (`done`, `failed`) depuis moins de 10 min (fin de son dernier tour) : le CrowPanel la liste encore, en gris ; calculé par le serveur, ignoré par un écran qui ne le lit pas |
 
 **Demande** (`requests[]`), dans l'ordre d'apparition :
 

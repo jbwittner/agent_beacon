@@ -344,3 +344,29 @@ func TestIsStaleUsesQuotaThreshold(t *testing.T) {
 		}
 	}
 }
+
+func TestRecent(t *testing.T) {
+	for _, c := range []struct {
+		name     string
+		state    core.State
+		activity time.Duration // avant now ; -1 : activité inconnue
+		updated  time.Duration
+		want     bool
+	}{
+		{"en cours, récente", core.Running, time.Minute, time.Minute, false},
+		{"attend", core.Waiting, time.Minute, time.Minute, false},
+		{"finie il y a 9 min 59 s", core.Done, 9*time.Minute + 59*time.Second, time.Minute, true},
+		{"finie il y a 10 min", core.Done, 10 * time.Minute, time.Minute, false},
+		{"en échec il y a 1 min", core.Failed, time.Minute, time.Minute, true},
+		{"activité inconnue, mise à jour il y a 2 min", core.Done, -1, 2 * time.Minute, true},
+		{"activité inconnue, mise à jour il y a 1 h", core.Done, -1, time.Hour, false},
+	} {
+		s := core.Session{State: c.state, Updated: now.Add(-c.updated)}
+		if c.activity >= 0 {
+			s.Activity = now.Add(-c.activity)
+		}
+		if got := Recent(s, now); got != c.want {
+			t.Errorf("%s : Recent = %v, attendu %v", c.name, got, c.want)
+		}
+	}
+}

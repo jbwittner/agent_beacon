@@ -109,7 +109,8 @@
       "context_percent": 42,
       "duration": "1 h 05",
       "duration_s": 3900,
-      "via": ""
+      "via": "",
+      "recent": false
     },
     {
       "id": "opencode/ses_2",
@@ -128,7 +129,8 @@
       "context_percent": 6,
       "duration": "12 min",
       "duration_s": 720,
-      "via": ""
+      "via": "",
+      "recent": false
     },
     {
       "id": "claude-code/sess-4",
@@ -147,7 +149,8 @@
       "context_percent": -1,
       "duration": "2 min",
       "duration_s": 120,
-      "via": ""
+      "via": "",
+      "recent": false
     },
     {
       "id": "claude-code/sess-3",
@@ -166,7 +169,8 @@
       "context_percent": -1,
       "duration": "3 h 00",
       "duration_s": 10800,
-      "via": ""
+      "via": "",
+      "recent": false
     }
   ],
   "sessions_more": 0,

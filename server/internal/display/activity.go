@@ -235,3 +235,22 @@ func Badge(n int) string {
 	}
 	return strconv.Itoa(n)
 }
+
+// RecentRest : une session au repos reste « récente » ce temps après la fin
+// de son dernier tour. Le CrowPanel la liste alors en gris : une session
+// autonome, un tour interrompu ou une sorte de notification coupée n'ont pas
+// de notification de fin, et disparaîtraient sinon sans trace.
+const RecentRest = 10 * time.Minute
+
+// Recent : la session est au repos (done, failed) depuis moins de RecentRest ;
+// la fin du tour est sa dernière activité (Activity, sinon Updated).
+func Recent(s core.Session, now time.Time) bool {
+	if s.State != core.Done && s.State != core.Failed {
+		return false
+	}
+	at := s.Activity
+	if at.IsZero() {
+		at = s.Updated
+	}
+	return now.Sub(at) < RecentRest
+}

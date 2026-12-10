@@ -130,6 +130,9 @@ type Session struct {
 	// Via : « via Copilot » quand la session passe par un autre fournisseur
 	// que celui que son outil évoque ; vide sinon.
 	Via string `json:"via"`
+	// Recent : au repos depuis moins de 10 min (display.Recent) ; le CrowPanel
+	// la liste encore, en gris.
+	Recent bool `json:"recent"`
 }
 
 // Request : une demande en attente. Session et Project restent vides sans
@@ -372,7 +375,8 @@ func build(in Input, s Settings, seq, seen uint64, started bool) Snapshot {
 				Model: detail(s.Model, MaxShort), Branch: detail(s.Branch, MaxBranch),
 				State: s.State, StateLabel: s.StateLabel, Autonomous: s.Autonomous,
 				Context: detail(s.Context, MaxShort), ContextPercent: pctIf(details, s.ContextPercent), Duration: s.Duration, DurationS: s.DurationS,
-				Via: Fit(display.Via(s.Tool, s.Provider), MaxShort),
+				Via:    Fit(display.Via(s.Tool, s.Provider), MaxShort),
+				Recent: display.Recent(s.Session, in.Now),
 			})
 		}
 		// Retrait : au repos, puis actives, la plus ancienne d'abord.
