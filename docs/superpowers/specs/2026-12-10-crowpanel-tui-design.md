@@ -174,7 +174,7 @@ Plus de courbe 24 h sur le CrowPanel : les graphiques sous les barres de la page
 - `displays/common/protocol.*` : lecture de `recent` (absent = faux), tests C++ avec les exemples.
 - Doc : `docs/afficheurs/crowpanel-p4.md`, `docs/decisions.md`, `ROADMAP.md`, `CLAUDE.md` (description de `displays/crowpanel-p4`), la conception de mise en page S21 marquée remplacée pour l'allure.
 
-## Décisions à ajouter (`docs/decisions.md`, à partir de D75)
+## Décisions à ajouter (`docs/decisions.md`, à partir de D76 : D75 a été pris entre-temps par le jeton de Claude expiré)
 
 - CrowPanel en style terminal : chasse fixe 14 px, cadres fins, palette Sobre (remplace l'allure de la conception S21 ; la structure par onglets est gardée).
 - Sessions au repos sur le CrowPanel : listées en gris 10 min après la fin de leur dernier tour (champ `recent` calculé par le serveur), puis seulement comptées ; leur notification de fin reste jusqu'à l'acquittement.
@@ -186,8 +186,8 @@ Plus de courbe 24 h sur le CrowPanel : les graphiques sous les barres de la page
 
 | Session | Contenu | Terminé quand |
 | --- | --- | --- |
-| S31 | Police à chasse fixe (source épinglée, glyphes vérifiés), palette Sobre, primitives ; page la plus chargée sur la carte et mesure des performances | critères de performance tenus sur la carte, ou alternative tranchée avec l'auteur |
-| S32 | Champ `recent` côté serveur ; pages Tout et d'outil, barre d'état, sessions au repos, détail façon C avec fermeture immédiate | scénarios rejoués au simulateur, captures relues par l'auteur |
+| S31 | Police à chasse fixe (source épinglée, glyphes vérifiés), palette Sobre, primitives ; onglets, barre d'état et page Tout (la plus chargée : mesurée telle quelle, sans page de test jetable) ; mesure des performances sur la carte | critères de performance tenus sur la carte, ou alternative tranchée avec l'auteur |
+| S32 | Champ `recent` côté serveur ; page d'outil, sessions au repos récentes, détail façon C avec fermeture immédiate | scénarios rejoués au simulateur, captures relues par l'auteur |
 | S33 | Écrans secondaires (démarrage, Déconnecté, refus, pause, message, économiseur), sur la carte, doc et décisions | sur la carte : on voit ses agents, on autorise une vraie commande et le détail se ferme ; doc à jour |
 
 ## Laissé au constructeur

@@ -62,6 +62,9 @@ Une session = quelques heures de travail (Claude code, l'auteur relit et teste),
 | S28 | 7 | Import de l'état et de l'historique laissés par beacon-host dans le cache, vérification de la parité avec `v1.4.0` | premier démarrage après import sans requête en trop ; la liste de parité est cochée |
 | S29 | 7 | Doc finale (`decisions-v1.md` repris dans `decisions.md` puis supprimé, `installation.md`) | doc complète, `CLAUDE.md` à jour |
 | S30 | — | Marge générale (imprévus des essais, API opencode, firmwares) | — |
+| S31 | 8 | CrowPanel en style terminal ([conception](docs/superpowers/specs/2026-12-10-crowpanel-tui-design.md)) : police à chasse fixe, palette Sobre, primitives, onglets, barre d'état, page Tout ; performances mesurées sur la carte | page Tout au simulateur et sur la carte, mesures dans `docs/afficheurs/crowpanel-p4.md` |
+| S32 | 8 | Champ `recent` côté serveur ; page d'outil, sessions au repos récentes, détail façon boîte de permission qui se ferme dès l'appui | scénarios rejoués au simulateur, captures relues par l'auteur |
+| S33 | 8 | Écrans secondaires (démarrage, Déconnecté, refus, pause, message, économiseur), sur la carte, doc et décisions | sur la carte : on voit ses agents, on autorise une vraie commande et le détail se ferme ; doc à jour |
 
 S3–S4 peuvent attendre juste avant l'étape 4 si l'on veut d'abord un serveur utilisable avec l'interface seule (S5–S18).
 
@@ -178,11 +181,22 @@ Le passage sur la carte (S26) peut se faire dès que le simulateur est validé :
 
 **Terminé quand** : aucune requête de quota en trop au premier démarrage après import, les deux écrans et l'interface couvrent tout ce que faisait `v1.4.0`. Atteint en S29 : reprise de beacon-host (S28), parité cochée sur les cartes (S28), doc finale (S29). La refonte est terminée.
 
+## 8 · CrowPanel en style terminal
+
+L'allure du CrowPanel refaite dans le style de Claude Code dans le terminal, plus dense ([conception](docs/superpowers/specs/2026-12-10-crowpanel-tui-design.md), maquettes discutées en séance).
+
+- [x] Police à chasse fixe, palette Sobre, primitives ; onglets, horloge, barre d'état et page Tout dans ce style ; performances mesurées sur la carte. Fait en S31 ([plan](docs/superpowers/plans/2026-12-10-s31-crowpanel-tui.md)) : JetBrains Mono 14 px téléchargée et vérifiée par `./dev.sh fonts` (`⎿ ✻ ⏸` absents, remplacés), `displays/common/tui_text.*` (barre en caractères, glyphes, compteurs, testés), `ui/tui.*` (palette, cadre à légende, ligne placée par colonnes), page Tout (seules les sessions actives listées, « +N »), scénario de charge `crowpanel-charge.txt` ; firmware de mesure `BEACON_PERF=1` ; sur la carte, reconstruction de la page chargée 218 ms contre 271 ms avant S31 (mascotte Copilot qui recalculait tous les styles, lignes en flex, cadres qui repeignaient le fond), contour pulsé à l'arrivée d'une demande ramené de 150 à 5 ms par image ; le critère de 100 ms proposé n'est pas atteignable avec un rendu plein écran en PSRAM à 80 MHz ([mesures](docs/afficheurs/crowpanel-p4.md#performances)).
+- [ ] Champ `recent` (sessions au repos depuis moins de 10 min, calculé par le serveur), page d'outil, détail façon boîte de permission qui se ferme dès l'appui (S32).
+- [ ] Écrans secondaires, sur la carte, doc et décisions (S33).
+
+**Terminé quand** : sur la carte, toutes les pages en style terminal, on autorise une vraie commande et le détail se ferme aussitôt.
+
 ## Plus tard
 
 - [ ] Autre outil d'agent par une nouvelle source (F9)
 - [ ] Source **Hermes Agent** (F52), précédée d'un essai : hook shell `pre_tool_call` → binaire Go (le même que le plan B Claude) qui attend la décision du serveur, webhooks pour les états ; vérifier où tourne Hermes (local seulement, sinon liaison réseau sécurisée) et la cohabitation avec sa validation intégrée
 - [ ] Approuver un plan, répondre à une question depuis un afficheur (F13)
+- [ ] Détail d'une session façon transcript sur le CrowPanel : dernières actions (`⏺ Bash(…)`, `⎿ ✓ 0,2 s`), dernière phrase de l'agent ; nouveau champ de protocole et suivi des actions côté serveur (maquette E de la conception du style terminal)
 - [ ] Message libre ou réponse vocale vers une session opencode (F14)
 - [ ] Nouvelles sources de quotas, fenêtres du forfait Max (F27)
 - [ ] Fenêtre d'application native (F43)
