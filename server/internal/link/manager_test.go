@@ -584,3 +584,28 @@ func TestManagerOpenStuck(t *testing.T) {
 	d.send(hello("rond-1", true))
 	r.waitState(pathA, StateLinked)
 }
+
+// Reprise demandée pendant que la liaison libérée se ferme encore (drain du
+// port, jusqu'à 2 s ; ./dev.sh flash reprend dès qu'esptool échoue) : la
+// fin de la liaison ne doit pas rebloquer le port.
+func TestManagerResumePortWhileClosing(t *testing.T) {
+	r := newRig(t, "")
+	slow := make(chan struct{})
+	r.op.mu.Lock()
+	r.op.slow = map[string]chan struct{}{pathA: slow}
+	r.op.mu.Unlock()
+	r.linked(pathA, "rond-1")
+	if err := r.m.ReleasePort(pathA); err != nil {
+		t.Fatal(err)
+	}
+	if err := r.m.ResumePort(pathA); err != nil {
+		t.Fatal(err)
+	}
+	r.op.mu.Lock()
+	delete(r.op.slow, pathA)
+	r.op.mu.Unlock()
+	close(slow)
+	d := r.op.next(pathA)
+	d.send(hello("rond-1", true))
+	r.waitState(pathA, StateLinked)
+}

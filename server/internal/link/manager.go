@@ -487,6 +487,11 @@ func (m *Manager) ResumePort(path string) error {
 		return fmt.Errorf("%w : %s", ErrNotReleased, path)
 	}
 	ps.block = ""
+	// Liaison libérée encore en fermeture (drain du port) : sa fin ne doit
+	// pas reposer le blocage ; ended relancera la réconciliation.
+	if l := m.links[ps.usb.Path]; l != nil && l.req != nil {
+		l.req.block = ""
+	}
 	m.logf("afficheur %s : repris", ps.usb.Path)
 	m.reconcile()
 	return nil

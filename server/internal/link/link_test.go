@@ -157,6 +157,7 @@ type opener struct {
 	calls map[string]int
 	fail  map[string]error
 	hold  map[string]chan struct{} // ouverture bloquée jusqu'à la fermeture du canal (pilote coincé)
+	slow  map[string]chan struct{} // fermeture du port retenue jusqu'à la fermeture du canal
 	ready map[string]chan *display
 	t     *testing.T
 }
@@ -185,6 +186,9 @@ func (o *opener) open(path string) (serial.Port, error) {
 	d := &display{t: o.t, path: path, conn: cli, msgs: make(chan []byte, 64)}
 	o.t.Cleanup(func() { cli.Close() })
 	o.ch(path) <- d
+	if slow := o.slow[path]; slow != nil {
+		return slowClose{srv, slow}, nil
+	}
 	return srv, nil
 }
 
@@ -922,4 +926,16 @@ func TestLinkDecisionDroppedBySize(t *testing.T) {
 		t.Errorf("result : %+v", res)
 	}
 	r.noDecision()
+}
+
+// slowClose : un port dont la fermeture attend (drain du pilote, carte qui
+// ne lit plus) : la liaison n'a pas encore fini quand le test continue.
+type slowClose struct {
+	net.Conn
+	hold chan struct{}
+}
+
+func (s slowClose) Close() error {
+	<-s.hold
+	return s.Conn.Close()
 }

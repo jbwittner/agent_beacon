@@ -465,6 +465,9 @@ firmware_cmd() {
   esac
   build_server
   port="$(firmware_port "$screen" "$port_arg")" || exit 1
+  # /dev/tty.X est le jumeau de /dev/cu.X (macOS) : on travaille sur /dev/cu.X,
+  # celui que le serveur ouvre (lsof ne voit que le nom ouvert).
+  port="${port/#\/dev\/tty./\/dev\/cu.}"
   case "$what" in
     flash) with_port_released "$port" idf "$screen" -p "$port" -b 921600 flash ;;
     monitor) with_port_released "$port" idf "$screen" -p "$port" monitor ;;
