@@ -8,7 +8,6 @@
   "sounds": true,
   "sections": [
     "quotas",
-    "quota_history",
     "agents",
     "tools",
     "notifications",

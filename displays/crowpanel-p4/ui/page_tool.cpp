@@ -1,177 +1,186 @@
 #include "page_tool.h"
 
+#include <algorithm>
 #include <string>
 
-#include "fonts/fonts.h"
+#include "tui.h"
+#include "tui_text.h"
 #include "ui/palette.h"
 #include "ui/widgets.h"
 
 namespace beacon::crowpanel {
 
+using tui::chars;
+
 namespace {
 
-constexpr int kInnerWidth = 956;
-constexpr int kHeaderHeight = 142;  // barres et courbe 24 h
-constexpr int kCardWidth = 310;
-constexpr int kCardHeight = 150;
-// Hauteur utile de la page : 488 px ; en-tête (142) + trait et écart (22) +
-// deux rangées de cartes (2 × 150 + 13) = 477.
-constexpr int kCardGap = 13;
-constexpr size_t kMaxCards = 6;
-constexpr int kNoteWidth = 130;  // avertissement à côté des barres, sur deux lignes
+// Géométrie, dans la zone des pages (996 × 500, sans marge), placée sans
+// mise en page flex (mesuré en S31 sur la carte).
+constexpr int kWidth = 996;
+constexpr int kLegendRoom = 10;
+constexpr int kGap = 14;
+constexpr int kFrameChrome = 12 + 10 + 2;
+constexpr int kFrameSides = 14 * 2 + 2;
+constexpr int kMascotColumn = 104;          // grande mascotte Claude (80 px, « ! » compris) et une marge
+constexpr int kProviderGap = 10;
+constexpr int kBarCells = 40;               // barre d'une fenêtre : 320 px
+constexpr int kItemHeight = 3 * tui::kLine + 6;  // trois lignes : zone tactile de 69 px
+constexpr int kItemGap = 4;
 
-// history_chart : la courbe des 24 h sous la barre (rubrique quota_history),
-// couleur du niveau ; rien sans point mesuré.
-void history_chart(lv_obj_t* parent, const Window& w) {
-  bool any = false;
-  for (int64_t v : w.history) any = any || v >= 0;
-  if (!any) return;
-  lv_obj_t* chart = lv_chart_create(parent);
-  lv_obj_remove_flag(chart, LV_OBJ_FLAG_CLICKABLE);
-  lv_obj_set_pos(chart, 0, 86);
-  lv_obj_set_size(chart, LV_PCT(100), 36);
-  lv_chart_set_type(chart, LV_CHART_TYPE_LINE);
-  lv_chart_set_point_count(chart, uint32_t(w.history.size()));
-  lv_chart_set_axis_range(chart, LV_CHART_AXIS_PRIMARY_Y, 0, 100);
-  lv_chart_set_div_line_count(chart, 0, 0);
-  lv_obj_set_style_bg_opa(chart, LV_OPA_TRANSP, 0);
-  lv_obj_set_style_border_width(chart, 0, 0);
-  lv_obj_set_style_pad_all(chart, 2, 0);
-  lv_obj_set_style_line_width(chart, 2, LV_PART_ITEMS);
-  // Petits points : une mesure isolée (cases vides autour) reste visible.
-  lv_obj_set_style_size(chart, 4, 4, LV_PART_INDICATOR);
-  lv_chart_series_t* ser = lv_chart_add_series(chart, palette::level_color(w.level), LV_CHART_AXIS_PRIMARY_Y);
-  for (size_t i = 0; i < w.history.size(); ++i) {
-    int64_t v = w.history[i];
-    lv_chart_set_series_value_by_id(chart, ser, uint32_t(i), v < 0 ? LV_CHART_POINT_NONE : int32_t(v > 100 ? 100 : v));
-  }
-}
+std::string pad(const std::string& s, size_t width) { return s + std::string(width > chars(s) ? width - chars(s) : 0, ' '); }
 
-// window_block : une fenêtre de quota en barre : « légende   valeur », la
-// barre dans la couleur du niveau, puis le compteur et le reset.
-void window_block(lv_obj_t* parent, const Window& w) {
-  lv_obj_t* b = box(parent);
-  lv_obj_set_height(b, 124);
-  lv_obj_set_flex_grow(b, 1);
-  lv_obj_t* caption = label(b, &beacon_font_20, palette::kText, w.caption, 220);
-  lv_obj_set_pos(caption, 0, 4);
-  lv_obj_t* value = label(b, &beacon_font_28, palette::level_color(w.level), w.value);
-  lv_obj_align(value, LV_ALIGN_TOP_RIGHT, 0, 0);
-  lv_obj_t* bar = lv_bar_create(b);
-  lv_obj_set_size(bar, LV_PCT(100), 14);
-  lv_obj_set_pos(bar, 0, 38);
-  lv_bar_set_range(bar, 0, 100);
-  lv_bar_set_value(bar, int32_t(w.percent < 0 ? 0 : w.percent > 100 ? 100 : w.percent), LV_ANIM_OFF);
-  lv_obj_set_style_bg_color(bar, lv_color_hex(0x2A3242), 0);
-  lv_obj_set_style_bg_color(bar, palette::level_color(w.level), LV_PART_INDICATOR);
-  lv_obj_t* reset = label(b, &beacon_font_16, palette::kMuted, join({w.count, w.reset}));
-  lv_obj_set_pos(reset, 0, 60);
-  history_chart(b, w);
-}
+std::string pad_left(const std::string& s, size_t width) { return std::string(width > chars(s) ? width - chars(s) : 0, ' ') + s; }
 
-// card : une carte de session ; r : sa demande en attente (compte à rebours).
-lv_obj_t* card(lv_obj_t* parent, const Session& x, const Request* r, Countdowns& countdowns) {
-  lv_obj_t* c = box(parent);
-  lv_obj_set_size(c, kCardWidth, kCardHeight);
-  lv_obj_set_style_radius(c, 10, 0);
-  lv_obj_set_style_bg_opa(c, LV_OPA_COVER, 0);
-  lv_obj_set_style_pad_all(c, 14, 0);
-  bool waiting = x.state == "waiting";
-  lv_obj_set_style_bg_color(c, waiting ? lv_color_hex(0x2A2212) : palette::kRow, 0);
+lv_obj_t* item(lv_obj_t* parent, int y, int width, bool waiting) {
+  lv_obj_t* it = box(parent);
+  lv_obj_set_pos(it, 0, y);
+  lv_obj_set_size(it, width, kItemHeight);
+  lv_obj_set_style_pad_top(it, 1, 0);
+  lv_obj_set_style_pad_hor(it, 8, 0);
+  lv_obj_set_style_radius(it, 6, 0);
   if (waiting) {
-    lv_obj_set_style_outline_width(c, 2, 0);
-    lv_obj_set_style_outline_color(c, palette::kAmber, 0);
+    lv_obj_set_style_bg_opa(it, LV_OPA_COVER, 0);
+    lv_obj_set_style_bg_color(it, tui::kWaitBg, 0);
   }
-  if (x.state == "done" || x.state == "failed") lv_obj_set_style_opa(c, LV_OPA_60, 0);
-  lv_obj_set_flex_flow(c, LV_FLEX_FLOW_COLUMN);
-  lv_obj_set_style_pad_row(c, 5, 0);
+  return it;
+}
 
-  int w = kCardWidth - 28;
-  std::string state = x.state_label;
-  if (waiting) state = std::string(LV_SYMBOL_BELL " ") + state;
-  if (x.state == "running") state = "• " + state;
-  bool counting = waiting && r && r->remaining_s >= 0;
-  std::string prefix = state + " · ";
-  lv_obj_t* state_label = label(c, &beacon_font_16, state_color(x.state), counting ? prefix + clock_text(r->remaining_s) : state, w);
-  label(c, &beacon_font_20, palette::kText, session_title(x), w);
-  label(c, &beacon_font_16, palette::kMuted, join({x.project, x.branch}), w);
-  label(c, &beacon_font_16, palette::kMuted, join({x.label, x.model, x.context, x.via}), w);
-  label(c, &beacon_font_16, palette::kMuted, x.duration, w);
-  if (counting) {
-    lv_obj_t* bar = thin_bar(c, w, palette::kAmber);
-    lv_obj_add_flag(bar, LV_OBJ_FLAG_IGNORE_LAYOUT);
-    lv_obj_align(bar, LV_ALIGN_BOTTOM_LEFT, 0, 9);  // dans la marge du bas, sous la durée
-    countdowns.add(state_label, bar, prefix, x);
+size_t fit(int height, size_t count) {
+  auto n = size_t(std::max(0, (height + kItemGap) / (kItemHeight + kItemGap)));
+  if (n >= count) return count;
+  while (n > 0 && int(n) * (kItemHeight + kItemGap) + tui::kLine > height) --n;
+  return n;
+}
+
+// quotas : cadre des abonnements de l'outil, une rangée par fournisseur
+// (grande mascotte, une ligne par fenêtre, l'âge de la mesure, son
+// avertissement) ; renvoie sa hauteur.
+int quotas(lv_obj_t* parent, const Snapshot& s, const Tool& tool, std::vector<std::unique_ptr<Mascot>>& mascots) {
+  std::string legend = "abonnements";
+  if (tool.providers.size() == 1) {
+    const Quota* q = quota_for(s, tool.providers.front());
+    const Agent* a = agent_for(s, tool.providers.front());
+    legend = "abonnement " + (q && !q->name.empty() ? q->name : a && !a->name.empty() ? a->name : tool.providers.front());
   }
-  return c;
+  lv_obj_t* f = tui::frame(parent, legend, 0, kLegendRoom);
+  size_t caption = 0;
+  for (const auto& p : tool.providers) {
+    if (const Quota* q = quota_for(s, p)) {
+      for (const auto& w : q->windows) caption = std::max(caption, chars(w.caption));
+    }
+  }
+  int y = 0;
+  if (tool.providers.empty()) {
+    tui::line(f, {{"Aucun quota pour cet outil.", tui::kDim}}, LV_SIZE_CONTENT);
+    y = tui::kLine;
+  }
+  for (const auto& p : tool.providers) {
+    if (y > 0) y += kProviderGap;
+    const Quota* q = quota_for(s, p);
+    std::vector<std::vector<tui::Run>> rows;
+    if (!q) {
+      const Agent* a = agent_for(s, p);
+      rows.push_back({{(a && !a->name.empty() ? a->name : p) + " : pas de quota suivi", tui::kDim}});
+    } else if (!q->title.empty() || q->windows.empty()) {
+      rows.push_back({{q->name + "  ", palette::provider_color(p), true}, {q->title, tui::kDim}});
+      if (!q->detail.empty()) rows.push_back({{q->detail, tui::kDim}});
+    } else {
+      for (const auto& w : q->windows) {
+        lv_color_t c = tui::level_color(w.level);
+        bool loud = w.level == "warning" || w.level == "critical";
+        rows.push_back({{pad(w.caption, caption) + " ", tui::kDim},
+                        {text_bar(w.percent, kBarCells), c},
+                        {pad_left(w.value, 7), c, loud},
+                        {"   " + join({w.count, w.reset}), tui::kDim}});
+      }
+      std::string tail = join({q->refresh, q->test ? "données de test" : ""});
+      if (!tail.empty()) rows.push_back({{tail, tui::kDim}});
+      // Dernière mesure gardée (jeton expiré…) : l'avertissement du serveur.
+      if (!q->detail.empty()) rows.push_back({{"! " + q->detail, tui::kAmber}});
+    }
+    MascotKind kind = mascot_kind(p);
+    auto m = std::make_unique<Mascot>(f, kind, kind == MascotKind::Copilot ? 3 : 4, 8);
+    m->set_mood(mood_for(s, p));
+    lv_obj_t* m_obj = m->obj();
+    mascots.push_back(std::move(m));
+    int mh = int(lv_obj_get_style_height(m_obj, LV_PART_MAIN));
+    int lh = int(rows.size()) * tui::kLine;
+    int h = std::max(mh, lh);
+    lv_obj_set_pos(m_obj, 0, y + (h - mh) / 2);
+    int ly = y + (h - lh) / 2;
+    for (const auto& runs : rows) {
+      lv_obj_set_pos(tui::line(f, runs, kWidth - kFrameSides - kMascotColumn), kMascotColumn, ly);
+      ly += tui::kLine;
+    }
+    y += h;
+  }
+  int height = kFrameChrome + y;
+  lv_obj_set_size(f, kWidth, height);
+  return height;
+}
+
+// session : une session de l'outil sur trois lignes, en y : état, titre et
+// attente ou état ; projet · branche · origine · modèle et durée ; contexte
+// et demande en attente (r).
+lv_obj_t* session(lv_obj_t* parent, int y, int width, const Session& x, const Request* r, Countdowns& countdowns) {
+  bool waiting = x.state == "waiting";
+  bool resting = !is_active(x);
+  lv_obj_t* it = item(parent, y, width, waiting);
+  int inner = width - 16;
+  lv_color_t who = palette::provider_color(x.provider);
+  lv_color_t rest = x.state == "failed" ? tui::kRed : tui::kDim;
+  bool counting = waiting && r && r->remaining_s >= 0;
+  std::string right = counting ? "attend " + clock_text(r->remaining_s) : x.state_label;
+  lv_obj_t* first = tui::line(it,
+                              {{std::string(state_glyph(x.state)) + " ", waiting ? tui::kAmber : resting ? rest : who, waiting},
+                               {session_title(x), waiting ? tui::kAmber : resting ? tui::kDim : tui::kText, waiting, true},
+                               {"  " + right, waiting ? tui::kAmber : resting ? rest : tui::kDim, waiting}},
+                              inner);
+  std::vector<tui::Run> where{{"  " + join({x.project, x.branch, x.label, x.model}), tui::kDim, false, true}};
+  if (!x.via.empty()) where.push_back({"  " + x.via, who});
+  if (!x.duration.empty()) where.push_back({"  depuis " + x.duration, tui::kDim});
+  lv_obj_set_y(tui::line(it, where, inner), tui::kLine);
+  std::vector<tui::Run> third;
+  if (x.context_percent >= 0) {
+    third = {{"  contexte ", tui::kDim}, {text_bar(x.context_percent), tui::kNeutral}, {" " + std::to_string(x.context_percent) + " %", tui::kDim}};
+  }
+  if (r) third.push_back({"   └ " + join({r->title, r->text}), tui::kAmber, false, true});
+  if (!third.empty()) lv_obj_set_y(tui::line(it, third, inner), 2 * tui::kLine);
+  if (counting) {
+    lv_obj_t* bar = thin_bar(it, inner, tui::kAmber);
+    lv_obj_set_pos(bar, 0, 3 * tui::kLine + 1);
+    countdowns.add(lv_obj_get_child(first, -1), bar, "  attend ", x);
+  }
+  return it;
 }
 
 }  // namespace
 
 void PageTool::build(lv_obj_t* parent, const Snapshot& s, const Tool& tool, const Opener& open) {
   targets_.set(open);
-  lv_obj_t* head = box(parent);
-  lv_obj_set_size(head, kInnerWidth, kHeaderHeight);
-  lv_obj_set_flex_flow(head, LV_FLEX_FLOW_ROW);
-  lv_obj_set_flex_align(head, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
-  lv_obj_set_style_pad_column(head, 26, 0);
+  int top = kLegendRoom + quotas(parent, s, tool, mascots_) + kGap + kLegendRoom;
+  int height = int(lv_obj_get_style_height(parent, LV_PART_MAIN)) - top;
 
-  if (tool.providers.empty()) label(head, &beacon_font_20, palette::kMuted, "Aucun quota pour cet outil.");
-  for (size_t i = 0; i < tool.providers.size(); ++i) {
-    const std::string& p = tool.providers[i];
-    MascotKind kind = mascot_kind(p);
-    bool big = i == 0;  // la première mascotte en grand, les suivantes en petit
-    int pw = kind == MascotKind::Copilot ? (big ? 4 : 2) : (big ? 5 : 3);
-    auto m = std::make_unique<Mascot>(head, kind, pw, big ? 10 : 6);
-    m->set_mood(mood_for(s, p));
-    mascots_.push_back(std::move(m));
-    const Quota* q = quota_for(s, p);
-    if (!q) {
-      const Agent* a = agent_for(s, p);
-      label(head, &beacon_font_20, palette::kMuted, (a && !a->name.empty() ? a->name : p) + " : pas de quota suivi");
-      continue;
-    }
-    if (!q->title.empty() || q->windows.empty()) {
-      label(head, &beacon_font_20, palette::kMuted, join({q->name, q->title, q->detail}), 300);
-      continue;
-    }
-    for (const auto& w : q->windows) window_block(head, w);
-    if (!q->detail.empty()) {
-      // Dernière mesure gardée (jeton expiré) : l'avertissement après les barres.
-      // Deux lignes : coupé au « · » plutôt qu'au hasard du retour à la ligne.
-      std::string text = q->detail;
-      if (size_t at = text.find(" · "); at != std::string::npos) text.replace(at, 4, "\n");  // « · » : 2 octets
-      lv_obj_t* note = label(head, &beacon_font_16, palette::kAmber, std::string(LV_SYMBOL_WARNING " ") + text);
-      lv_obj_set_width(note, kNoteWidth);
-      lv_label_set_long_mode(note, LV_LABEL_LONG_WRAP);
-    }
-  }
-
-  lv_obj_t* line = box(parent);
-  lv_obj_set_size(line, kInnerWidth, 1);
-  lv_obj_set_pos(line, 0, kHeaderHeight + 8);
-  lv_obj_set_style_bg_opa(line, LV_OPA_COVER, 0);
-  lv_obj_set_style_bg_color(line, lv_color_hex(0x2A3242), 0);
-
-  lv_obj_t* grid = box(parent);
-  lv_obj_set_pos(grid, 0, kHeaderHeight + 22);
-  lv_obj_set_size(grid, kInnerWidth, 2 * kCardHeight + kCardGap);
-  lv_obj_set_flex_flow(grid, LV_FLEX_FLOW_ROW_WRAP);
-  lv_obj_set_style_pad_column(grid, kCardGap, 0);
-  lv_obj_set_style_pad_row(grid, kCardGap, 0);
-  size_t shown = 0, total = 0;
+  // Sessions de l'outil : actives (qui attend d'abord, ordre du serveur), puis
+  // au repos depuis peu (recent).
+  std::vector<const Session*> listed;
+  size_t running = 0;
   for (const auto& x : s.sessions) {
     if (x.tool != tool.tool) continue;
-    ++total;
-    if (shown < kMaxCards) {
-      targets_.attach(card(grid, x, request_for(s, x.id), countdowns_), x.id);
-      ++shown;
-    }
+    if (is_listed(x)) listed.push_back(&x);
+    if (is_active(x)) ++running;
   }
-  if (total == 0) label(grid, &beacon_font_20, palette::kMuted, "Aucune session de " + tool.name + ".");
-  if (total > shown) {
-    lv_obj_t* more = label(parent, &beacon_font_20, palette::kMuted, "+" + std::to_string(total - shown));
-    lv_obj_align(more, LV_ALIGN_BOTTOM_RIGHT, 0, 0);
+  lv_obj_t* f = tui::frame(parent, "sessions en cours · " + std::to_string(running), 0, top);
+  lv_obj_set_size(f, kWidth, height);
+  int inner = kWidth - kFrameSides;
+  if (listed.empty()) tui::line(f, {{"Aucune session en cours de " + tool.name + ".", tui::kDim}}, inner);
+  size_t shown = fit(height - kFrameChrome, listed.size());
+  for (size_t i = 0; i < shown; ++i) {
+    int y = int(i) * (kItemHeight + kItemGap);
+    targets_.attach(session(f, y, inner, *listed[i], request_for(s, listed[i]->id), countdowns_), listed[i]->id);
+  }
+  if (shown < listed.size()) {
+    lv_obj_set_y(tui::line(f, {{"+" + std::to_string(listed.size() - shown), tui::kDim}}, inner), int(shown) * (kItemHeight + kItemGap));
   }
 }
 

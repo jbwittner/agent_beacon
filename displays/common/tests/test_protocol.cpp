@@ -284,10 +284,17 @@ TEST(protocole_sans_tools_vide) {
 TEST(protocole_courbes_contexte_heure) {
   Snapshot s = snapshot_of("snapshot-crowpanel-p4.json");
   CHECK_EQ(s.clock_s, int64_t(36000));
-  const Window& five = s.quotas[0].windows[0];
-  CHECK_EQ(five.history.size(), size_t(20));
-  CHECK_EQ(five.history[0], int64_t(-1));
-  CHECK_EQ(five.history[19], int64_t(62));
+  // Le CrowPanel ne demande plus quota_history (S32) : pas de courbe.
+  CHECK(s.quotas[0].windows[0].history.empty());
+  // Les courbes restent lues pour qui les demande.
+  ServerMessage h = decode(R"({"type":"snapshot","seq":1,"quotas":[{"provider":"claude","name":"Claude","title":"","detail":"","windows":[{"name":"five_hour","caption":"Session 5 h","level":"normal","percent":62,"arc":62,"value":"62 %","reset":"","reset_in_s":-1,"count":"","history":[-1,5,62]}],"refresh":"","age_s":0,"next_in_s":0,"stale":false,"test":false}]})");
+  CHECK(h.type == MessageType::Snapshot);
+  CHECK(!h.snapshot.quotas.empty() && h.snapshot.quotas[0].windows.size() == 1);
+  if (!h.snapshot.quotas.empty() && !h.snapshot.quotas[0].windows.empty()) {
+    const Window& five = h.snapshot.quotas[0].windows[0];
+    CHECK_EQ(five.history.size(), size_t(3));
+    if (five.history.size() == 3) CHECK_EQ(five.history[2], int64_t(62));
+  }
   CHECK_EQ(s.sessions[0].context_percent, int64_t(42));
   CHECK_EQ(s.notifications[0].session_id, std::string("claude-code/sess-1"));
   CHECK_EQ(s.sessions[0].context, std::string("84 846 tokens \xC2\xB7 42 %"));

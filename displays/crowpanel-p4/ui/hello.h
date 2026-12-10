@@ -1,7 +1,8 @@
 // hello.h — ce que le CrowPanel annonce au serveur dans son hello, le même
 // sur la carte et dans le simulateur fenêtre : rubriques qu'il sait
-// afficher, 32 768 octets par instantané (≈ 2,8 s à 115 200 bauds), peut
-// répondre aux permissions, joue des sons. Seuls l'identifiant (tiré de
+// afficher (pas quota_history depuis S32 : les courbes restent sur le Mac),
+// 32 768 octets par instantané (≈ 2,8 s à 115 200 bauds), peut répondre aux
+// permissions, joue des sons. Seuls l'identifiant (tiré de
 // l'adresse MAC sur la carte) et la version du firmware changent.
 #pragma once
 
@@ -20,7 +21,7 @@ inline Hello hello(std::string id, std::string firmware) {
                std::move(firmware),
                true,
                true,
-               {"quotas", "quota_history", "agents", "tools", "notifications", "requests", "sessions"},
+               {"quotas", "agents", "tools", "notifications", "requests", "sessions"},
                kMaxBytes};
 }
 

@@ -103,7 +103,7 @@ Le catalogue est côté serveur : y ajouter une rubrique est du code serveur ; a
 | Rubrique | Ce qu'elle remplit dans l'instantané |
 | --- | --- |
 | `quotas` | `quotas` |
-| `quota_history` | `history` de chaque fenêtre de quota (courbe des 24 h, pages d'outil du CrowPanel), avec `quotas` |
+| `quota_history` | `history` de chaque fenêtre de quota (courbe des 24 h), avec `quotas` ; aucun écran ne la demande depuis S32 (le CrowPanel montre ses courbes sur le Mac seulement) |
 | `agents` | `agents` (pastilles, mascottes) |
 | `tools` | `tools` (onglets du CrowPanel) |
 | `notifications` | `notifications`, `notifications_more`, `more`, et `sound` |

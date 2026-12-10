@@ -82,13 +82,10 @@ Screen::Screen() {
   tabs_ = box(scr);
   lv_obj_set_size(tabs_, kWidth, kTabTop + kTabHeight);
 
-  // Zone des pages : nue pour la page Tout (ses cadres), panneau arrondi pour
-  // les pages d'outil (ancienne allure jusqu'à leur refonte), voir draw_page.
+  // Zone des pages, nue : chaque page dessine ses cadres.
   content_ = box(scr);
   lv_obj_set_pos(content_, tui::kPad, kContentTop);
   lv_obj_set_size(content_, kWidth - 2 * tui::kPad, kContentHeight);
-  lv_obj_set_style_bg_color(content_, palette::kPanel, 0);
-  lv_obj_set_style_radius(content_, 10, 0);
   lv_obj_add_flag(content_, LV_OBJ_FLAG_GESTURE_BUBBLE);
 
   // « ● relié · HH:MM:SS », à droite des onglets ; seule l'heure change.
@@ -388,10 +385,7 @@ void Screen::draw_page(const Snapshot& s) {
   }
   PERF_SPAN("page");
   page_ = pager_.current();
-  bool home = pager_.index() == 0;
-  lv_obj_set_style_bg_opa(content_, home ? LV_OPA_TRANSP : LV_OPA_COVER, 0);
-  lv_obj_set_style_pad_all(content_, home ? 0 : 16, 0);
-  if (home) {
+  if (pager_.index() == 0) {
     all_.build(content_, s, [this](const std::string& sid, const std::string& nid) { open(sid, nid); });
     return;
   }

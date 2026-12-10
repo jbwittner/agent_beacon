@@ -1,6 +1,8 @@
-// page_tool.h — page d'un outil (Claude Code, opencode…) : mascotte en grand
-// et quotas en barres des fournisseurs de l'outil (tools[].providers), puis
-// les cartes de ses sessions, trois colonnes, au plus six et « +N ».
+// page_tool.h — page d'un outil (Claude Code, opencode…), en style terminal
+// (S32) : cadre des abonnements de l'outil (tools[].providers : grande
+// mascotte, une barre en caractères par fenêtre, âge de la mesure,
+// avertissement), puis cadre « sessions en cours · N » : trois lignes par
+// session listée (actives, puis au repos depuis peu), « +N ». Pas de courbes.
 #pragma once
 
 #include <lvgl.h>
