@@ -1,8 +1,9 @@
 // saver_view.h — l'économiseur du CrowPanel (sur lv_layer_top), en style
 // terminal (S33) : fond Sobre, heure HH:MM à chasse fixe en 48 px, « Claude
-// 62 % · Copilot 40 % » en discret, les mascottes de Claude et de
-// Copilot qui traversent l'écran lentement. Il absorbe le toucher qui le
-// réveille (rien dessous ne le reçoit). Quand l'allumer : displays/common/saver.h.
+// 62 % · Copilot 40 % » en discret, le hibou qui dort à gauche de l'heure,
+// les mascottes de Claude et de Copilot qui traversent l'écran lentement. Il
+// absorbe le toucher qui le réveille (rien dessous ne le reçoit). Quand
+// l'allumer : displays/common/saver.h.
 #pragma once
 
 #include <lvgl.h>
@@ -13,6 +14,7 @@
 
 #include "protocol.h"
 #include "ui/mascot.h"
+#include "ui/owl.h"
 
 namespace beacon::crowpanel {
 
@@ -36,6 +38,7 @@ class SaverView {
   lv_obj_t* clock_ = nullptr;
   lv_obj_t* quotas_ = nullptr;
   std::unique_ptr<Mascot> claude_, copilot_;
+  std::unique_ptr<Owl> owl_;
 };
 
 }  // namespace beacon::crowpanel

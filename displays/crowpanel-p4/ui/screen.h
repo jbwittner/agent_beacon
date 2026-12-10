@@ -27,6 +27,7 @@
 #include "pager.h"
 #include "saver.h"
 #include "saver_view.h"
+#include "ui/owl.h"
 
 namespace beacon::crowpanel {
 
@@ -104,7 +105,7 @@ class Screen {
   lv_obj_t* content_ = nullptr;
   lv_obj_t* overlay_ = nullptr;
   std::string overlay_key_;  // ce que montre le plein écran : refait seulement s'il change
-  std::vector<std::unique_ptr<Mascot>> overlay_mascots_;
+  std::unique_ptr<Owl> overlay_owl_;  // le hibou du plein écran
   lv_obj_t* pulse_ = nullptr;         // bord pulsé de l'alerte (lv_layer_top), non cliquable
   Alert alert_;                      // demandes et notifications nouvelles, à voir
   std::string pulse_kind_;           // sorte montrée par le bord ; vide : caché

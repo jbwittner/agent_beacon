@@ -66,6 +66,9 @@ void SaverView::show(const Snapshot& s, int64_t clock_s) {
   if (!shown()) {
     walker(MascotKind::Claude, 4, 8, 120, 24000, claude_);
     walker(MascotKind::Copilot, 3, 3, 430, 31000, copilot_);
+    // Le hibou dort à gauche de l'heure, hors des allées des marcheurs.
+    owl_ = std::make_unique<Owl>(root_, OwlMood::Asleep, 5);
+    lv_obj_align(owl_->obj(), LV_ALIGN_CENTER, -160, -30);
     lv_obj_remove_flag(root_, LV_OBJ_FLAG_HIDDEN);
   }
   std::string text = clock_hm(clock_s);
@@ -78,6 +81,7 @@ void SaverView::hide() {
   if (!root_ || !shown()) return;
   claude_.reset();
   copilot_.reset();
+  owl_.reset();
   // Les conteneurs des mascottes (et leurs animations) partent ; l'heure et
   // les quotas restent.
   for (int32_t i = int32_t(lv_obj_get_child_count(root_)) - 1; i >= 0; --i) {

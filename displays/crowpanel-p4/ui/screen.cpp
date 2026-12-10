@@ -17,6 +17,10 @@ namespace beacon::crowpanel {
 namespace {
 
 const char* const kHome = "tout";
+// Hibou du plein écran : colonne de gauche du cadre, le texte à sa droite.
+constexpr int kOwlPixel = 5;
+constexpr int kOwlTop = 20;
+constexpr int kOwlTextX = 110;
 const lv_color_t kTabOn = lv_color_hex(0x1C1410);  // fond de l'onglet choisi
 
 // digest : ce que la page montre, sans ce qui change à chaque instantané
@@ -269,7 +273,7 @@ void Screen::draw(const Link& link) {
       return;
     case Link::State::Linked:
       if (!lv_obj_has_flag(overlay_, LV_OBJ_FLAG_HIDDEN)) {
-        overlay_mascots_.clear();
+        overlay_owl_.reset();
         lv_obj_clean(overlay_);
         overlay_key_.clear();
         lv_obj_add_flag(overlay_, LV_OBJ_FLAG_HIDDEN);
@@ -313,16 +317,17 @@ void Screen::boot_screen(const Hello& h) {
 
 // full_screen : un cadre centré par-dessus tout (720 × 200) ; refait
 // seulement quand ce qu'il montre change (sinon LVGL redessinerait à chaque
-// tour de boucle). Démarrage : les deux mascottes, le modèle et la version,
-// l'identifiant, « * en attente du serveur… », sur fond opaque (pas encore de
-// page). Déconnecté, refus : cadre rouge, la raison, sur le même fond uni
-// (la page derrière est périmée).
+// tour de boucle). Le hibou à gauche : il veille au démarrage et sur le
+// refus, il dort gris et immobile sur « Déconnecté ». Démarrage : le modèle
+// et la version, l'identifiant, « * en attente du serveur… », sur fond opaque
+// (pas encore de page). Déconnecté, refus : cadre rouge, la raison, sur le
+// même fond uni (la page derrière est périmée).
 void Screen::full_screen(Cover kind, const std::string& title, const std::string& text, const std::string& detail) {
   dirty_ = false;
   std::string key = std::to_string(int(kind)) + '\x1f' + title + '\x1f' + text + '\x1f' + detail;
   if (key == overlay_key_ && !lv_obj_has_flag(overlay_, LV_OBJ_FLAG_HIDDEN)) return;
   overlay_key_ = key;
-  overlay_mascots_.clear();
+  overlay_owl_.reset();
   lv_obj_clean(overlay_);
   bool boot = kind == Cover::Boot;
   lv_obj_set_style_bg_opa(overlay_, LV_OPA_COVER, 0);  // fond uni : rien de la page périmée ne reste visible
@@ -335,27 +340,22 @@ void Screen::full_screen(Cover kind, const std::string& title, const std::string
   lv_obj_set_style_bg_opa(f, LV_OPA_COVER, 0);  // opaque : la page ne transparaît pas sous le texte
   lv_obj_set_style_bg_color(f, tui::kBg, 0);
   lv_obj_set_style_border_color(f, boot ? tui::kBlue : tui::kRed, 0);
-  const int inner = kW - 30;
+  overlay_owl_ = std::make_unique<Owl>(f, kind == Cover::Disconnected ? OwlMood::Off : OwlMood::Awake, kOwlPixel);
+  lv_obj_set_pos(overlay_owl_->obj(), 0, kOwlTop);
+  const int inner = kW - 30 - kOwlTextX;
   int ty = 20;
+  auto at = [](lv_obj_t* o, int y) { lv_obj_set_pos(o, kOwlTextX, y); };
   if (boot) {
-    // Les deux mascottes, côte à côte, qui bougent : l'écran est vivant.
-    for (MascotKind m : {MascotKind::Claude, MascotKind::Copilot}) {
-      auto mascot = std::make_unique<Mascot>(f, m, m == MascotKind::Copilot ? 2 : 3, 6);
-      mascot->set_mood(Mood::Moving);
-      lv_obj_set_pos(mascot->obj(), m == MascotKind::Claude ? 0 : 80, 0);
-      overlay_mascots_.push_back(std::move(mascot));
-    }
-    ty = 52;
-    lv_obj_set_y(tui::line(f, {{title, tui::kText, true}}, inner), ty);
-    lv_obj_set_y(tui::line(f, {{text, tui::kDim, false, true}}, inner), ty + tui::kLine);
-    lv_obj_set_y(tui::line(f, {{detail, tui::kDim, false, true}}, inner), ty + 2 * tui::kLine);
-    lv_obj_set_y(tui::line(f, {{"* ", palette::kClaude}, {"en attente du serveur… (le serveur agent-beacon ouvre ce port tout seul)", tui::kDim, false, true}}, inner),
-                 ty + 4 * tui::kLine);
+    at(tui::line(f, {{title, tui::kText, true}}, inner), ty);
+    at(tui::line(f, {{text, tui::kDim, false, true}}, inner), ty + tui::kLine);
+    at(tui::line(f, {{detail, tui::kDim, false, true}}, inner), ty + 2 * tui::kLine);
+    at(tui::line(f, {{"* ", palette::kClaude}, {"en attente du serveur… (agent-beacon ouvre ce port tout seul)", tui::kDim, false, true}}, inner),
+       ty + 4 * tui::kLine);
     return;
   }
-  lv_obj_set_y(tui::line(f, {{title, tui::kRed, true}}, inner), ty);
+  at(tui::line(f, {{title, tui::kRed, true}}, inner), ty);
   lv_obj_t* body = label(f, &beacon_mono_14, tui::kDim, text);
-  lv_obj_set_pos(body, 0, ty + 2 * tui::kLine);
+  lv_obj_set_pos(body, kOwlTextX, ty + 2 * tui::kLine);
   lv_obj_set_size(body, inner, 5 * tui::kLine);
   lv_label_set_long_mode(body, LV_LABEL_LONG_DOT);  // retour à la ligne, coupé par « … » au-delà
 }
