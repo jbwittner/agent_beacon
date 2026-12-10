@@ -92,6 +92,9 @@ type Manager struct {
 	// Expected donne le firmware compilé sur ce poste pour un modèle d'écran
 	// (displays.ReadExpected) ; vide ou nil : pas de comparaison.
 	Expected func(model string) string
+	// Detail donne le détail d'une session (core.Detail) pour le focus d'un
+	// écran ; nil : message focus ignoré.
+	Detail func(ctx context.Context, id string) (core.SessionDetail, error)
 
 	writeDelay time.Duration // tests ; zéro : serial.WriteTimeoutFor
 

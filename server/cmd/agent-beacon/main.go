@@ -300,6 +300,9 @@ func serve(args []string) error {
 		return err
 	}
 	links := &link.Manager{Core: c, Store: displays.Open(filepath.Join(cfgDir, displays.FileName)), Version: version, Log: logger}
+	// Détail de la session qu'un écran ouvre (message focus) : demandé à sa
+	// source seulement tant que le focus est posé.
+	links.Detail = c.Detail
 	// Firmware compilé sur ce poste pour chaque modèle (./dev.sh firmware),
 	// relu à chaque comparaison : un écran qui en tourne un autre est signalé.
 	expectedPath := filepath.Join(cache, displays.ExpectedFile)

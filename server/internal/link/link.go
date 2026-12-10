@@ -29,6 +29,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"reflect"
 	"slices"
 	"sync"
 	"time"
@@ -56,6 +57,12 @@ const (
 	RetryDelay = 30 * time.Second
 	// Tick : rythme auquel le gestionnaire vérifie les délais.
 	Tick = time.Second
+	// FocusEvery : le détail de la session ouverte par un écran est recalculé
+	// à ce rythme, et un instantané dû à son changement ne part pas plus
+	// souvent (D82).
+	FocusEvery = 2 * time.Second
+	// FocusTimeout : attente maximale du détail d'une source.
+	FocusTimeout = time.Second
 )
 
 // Textes des refus envoyés à l'écran.
@@ -109,6 +116,18 @@ type link struct {
 	lastSent  time.Time
 	pending   int  // décisions en cours d'exécution
 	dirty     bool // changement du cœur pendant une décision : instantané après le result
+
+	// Focus (S35) : session ouverte par l'écran (vide : aucune), dernier
+	// détail connu, génération (un résultat d'un focus passé est jeté), un
+	// calcul à la fois hors de la boucle, résultat par detailCh.
+	focusID        string
+	focusIn        *protocol.FocusInput
+	focusGen       uint64
+	fetching       bool
+	lastFetch      time.Time
+	lastDetailSend time.Time
+	detailDirty    bool // détail changé, pas encore envoyé (FocusEvery)
+	detailCh       chan focusResult
 }
 
 func signal(ch chan struct{}) {
@@ -159,6 +178,7 @@ func (l *link) serve(ctx context.Context) end {
 	l.quit = make(chan struct{})
 	defer close(l.quit)
 	l.results = make(chan result)
+	l.detailCh = make(chan focusResult, 1)
 	lines := make(chan []byte)
 	readErr := make(chan error, 1)
 	go readLines(port, lines, readErr, l.quit)
@@ -176,11 +196,14 @@ func (l *link) serve(ctx context.Context) end {
 		case line := <-lines:
 			e = l.handle(ctx, line)
 		case <-l.changes:
+			l.fetch()
 			if l.pending > 0 {
 				l.dirty = true
 			} else {
 				e = l.send()
 			}
+		case fr := <-l.detailCh:
+			e = l.onDetail(fr)
 		case r := <-l.results:
 			l.pending--
 			e = l.writeMsg(protocol.Result{Type: protocol.TypeResult, For: protocol.TypeDecision, ID: r.id, OK: r.err == nil, Text: protocol.ResultText(r.err)})
@@ -253,6 +276,15 @@ func (l *link) check() *end {
 	if now.Sub(l.lastValid) >= protocol.LinkTimeout {
 		return &end{block: StateLost, reason: fmt.Sprintf("aucun message valide depuis %s", protocol.LinkTimeout)}
 	}
+	if l.focusID != "" {
+		if !l.fetching && now.Sub(l.lastFetch) >= FocusEvery {
+			l.fetch()
+		}
+		if l.detailDirty && now.Sub(l.lastDetailSend) >= FocusEvery {
+			l.detailDirty, l.lastDetailSend = false, now
+			return l.send()
+		}
+	}
 	if now.Sub(l.lastSent) >= protocol.Heartbeat {
 		return l.send()
 	}
@@ -278,6 +310,8 @@ func (l *link) handle(ctx context.Context, line []byte) *end {
 		return l.onDecision(ctx, msg)
 	case protocol.Dismiss:
 		return l.onDismiss(msg)
+	case protocol.FocusRequest:
+		return l.onFocus(msg)
 	}
 	return nil // ping
 }
@@ -304,6 +338,8 @@ func (l *link) onHello(h protocol.Hello) *end {
 		card.Name = h.ID
 	}
 	l.hello, l.helloed, l.name, l.dirty = h, true, card.Name, false
+	l.focusID, l.focusIn, l.detailDirty = "", nil, false // l'écran renvoie son focus après le hello
+	l.focusGen++
 	l.settings = l.m.Store.Settings(h.ID, h)
 	l.stream = protocol.NewStream(l.settings)
 	if l.changes == nil {
@@ -385,7 +421,12 @@ func (l *link) onDismiss(d protocol.Dismiss) *end {
 
 // send : l'instantané suivant.
 func (l *link) send() *end {
-	snap := l.stream.Next(l.m.input())
+	in := l.m.input()
+	if l.focusIn != nil {
+		f := *l.focusIn
+		in.Focus = &f
+	}
+	snap := l.stream.Next(in)
 	data, err := protocol.Encode(snap)
 	if err != nil {
 		l.m.logf("afficheur %s : instantané non encodé : %v", l.path, err)
@@ -436,4 +477,70 @@ func (l *link) write(data []byte) *end {
 		return &end{block: StateLost, reason: "écriture : " + err.Error()}
 	}
 	return nil
+}
+
+// focusResult : le détail calculé pour une génération de focus.
+type focusResult struct {
+	gen uint64
+	in  protocol.FocusInput
+}
+
+// onFocus : l'écran ouvre (ou ferme, id vide) le détail d'une session.
+// Ignoré sans Manager.Detail ou si la rubrique session_focus n'est pas
+// envoyée à cet écran. Un instantané part tout de suite (« chargement… »),
+// le détail suit.
+func (l *link) onFocus(f protocol.FocusRequest) *end {
+	if l.m.Detail == nil || !l.settings.Sections[protocol.SectionSessionFocus] {
+		return nil
+	}
+	l.focusID, l.detailDirty = f.SessionID, false
+	l.focusGen++
+	l.focusIn = nil
+	if f.SessionID != "" {
+		l.focusIn = &protocol.FocusInput{SessionID: f.SessionID, Loading: true}
+		l.fetch()
+	}
+	return l.send()
+}
+
+// fetch lance le calcul du détail de la session ouverte, hors de la
+// boucle (un seul à la fois, FocusTimeout au plus) ; son résultat revient
+// par detailCh. Sans focus, ou calcul déjà en cours : rien.
+func (l *link) fetch() {
+	if l.focusID == "" || l.fetching {
+		return
+	}
+	l.fetching, l.lastFetch = true, l.m.now()
+	gen, id, ch, quit := l.focusGen, l.focusID, l.detailCh, l.quit
+	go func() {
+		ctx, cancel := context.WithTimeout(context.Background(), FocusTimeout)
+		d, err := l.m.Detail(ctx, id)
+		cancel()
+		select {
+		case ch <- focusResult{gen: gen, in: protocol.FocusInput{SessionID: id, Detail: d, Err: err}}:
+		case <-quit:
+		}
+	}()
+}
+
+// onDetail : un détail calculé. D'un focus passé : jeté, et le calcul du
+// focus courant lancé. Inchangé : rien. Changé : envoyé, au plus un
+// instantané dû au détail par FocusEvery (sinon au prochain check).
+func (l *link) onDetail(fr focusResult) *end {
+	l.fetching = false
+	if fr.gen != l.focusGen {
+		l.fetch()
+		return nil
+	}
+	if l.focusIn != nil && !l.focusIn.Loading && reflect.DeepEqual(*l.focusIn, fr.in) {
+		return nil
+	}
+	l.focusIn = &fr.in
+	now := l.m.now()
+	if now.Sub(l.lastDetailSend) < FocusEvery {
+		l.detailDirty = true
+		return nil
+	}
+	l.lastDetailSend = now
+	return l.send()
 }
