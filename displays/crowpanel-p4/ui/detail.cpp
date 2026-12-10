@@ -25,6 +25,18 @@ constexpr int kSessionY = 236;
 constexpr int kCountdownY = 404;
 constexpr int kBarCells = 100;            // barre du délai : 800 px
 constexpr int kDimHeight = 568;           // fond du détail : tout sauf la barre d'état (y 572)
+// Transcript (S36), sous la session (titre 112, méta 133, via 154).
+constexpr int kPromptY = 178;             // « ❯ prompt », deux lignes
+constexpr int kSaidY = kPromptY + 2 * tui::kLine;
+constexpr int kColumnsY = 256;            // actions | tâches, 5 lignes
+constexpr int kLowerY = 376;              // sous-agents | fichiers, 3 lignes au plus
+constexpr int kColW = 440;
+constexpr int kRightX = 520;
+constexpr int kTimeW = 64;                // durée ou +/- à droite d'une colonne
+constexpr int kActionRows = 5;
+constexpr int kTaskRows = 5;
+constexpr int kAgentRows = 2;
+constexpr int kFileRows = 3;
 constexpr int kHintX = kAllowX + kButtonW + 12;
 constexpr int kHintW = kDenyX - 12 - kHintX;
 
@@ -103,6 +115,23 @@ void DetailView::show(DetailState& state, Link& link, uint64_t now_ms) {
       add(d, *x);
     }
   }
+  // Le détail de la session (champ focus), sans les secondes qui courent
+  // (avancées sur place par update).
+  add(d, s.has_focus ? "focus:" + s.focus.session_id : "");
+  if (s.has_focus) {
+    const Focus& f = s.focus;
+    for (const auto* x : {&f.reason, &f.mode, &f.prompt, &f.said, &f.tasks_progress}) add(d, *x);
+    add(d, f.available ? "1" : "0");
+    add(d, f.mode_alert ? "1" : "0");
+    for (const auto& a : f.actions) {
+      add(d, a.tool + "(" + a.arg + ")" + a.status + a.duration + (a.since_s >= 0 ? "~" : ""));
+    }
+    for (const auto& t : f.tasks) add(d, t.status + t.text);
+    add(d, std::to_string(f.tasks_more));
+    for (const auto& a : f.agents) add(d, a.description + a.kind);
+    add(d, std::to_string(f.files_count));
+    for (const auto& x : f.files) add(d, x.path + x.change);
+  }
   add(d, s.paused ? "pause" : "");
   add(d, state.busy() ? "busy" : "");
   add(d, v.request && state.decided(*v.request) ? "decided" : "");
@@ -124,6 +153,10 @@ void DetailView::update(const DetailState::View& v) {
       std::string bar = text_bar(left * 100 / total_s_, kBarCells);
       if (bar != lv_label_get_text(bar_)) lv_label_set_text(bar_, bar.c_str());
     }
+  }
+  for (const auto& [lbl, since] : running_) {
+    std::string text = clock_text(link_->count_up(since, now_));
+    if (text != lv_label_get_text(lbl)) lv_label_set_text(lbl, text.c_str());
   }
   if (feedback_) {
     std::string reason = state_->feedback(now_, subject_);
@@ -158,6 +191,7 @@ void DetailView::build(const DetailState::View& v, const Snapshot& s, bool busy)
   bool decided = v.request && state_->decided(*v.request);
   if (panel_) lv_obj_delete(panel_);
   countdown_ = bar_ = feedback_ = nullptr;
+  running_.clear();
   hint_.clear();
   total_s_ = 0;
   subject_ = v.request ? v.request->id : (v.notice ? v.notice->id : "");
@@ -251,11 +285,22 @@ void DetailView::build(const DetailState::View& v, const Snapshot& s, bool busy)
     } else if (s.paused) {
       hint_ = "En pause : le serveur refusera.";
     }
-  } else if (n && (n->kind == "done" || n->kind == "failed")) {
-    button("", "Acquitter", tui::kNeutral, kAckX, on_ack, !busy);
-    if (busy) hint_ = "Décision précédente en cours.";
   } else {
-    place(tui::line(panel_, {{"Rien en attente pour cette session.", tui::kDim}}, kTextW), kLeft, 300);
+    // Sans demande : le transcript de la session (champ focus, S36) ; focus
+    // d'une autre session ou pas encore reçu : « chargement… » ; pas de focus
+    // du tout (serveur ancien, rubrique non cochée) : comme avant.
+    bool ended = n && (n->kind == "done" || n->kind == "failed");
+    if (v.session && s.has_focus && s.focus.session_id == v.session->id) {
+      transcript(s.focus);
+    } else if (v.session && s.has_focus) {
+      place(tui::line(panel_, {{"* chargement…", tui::kDim}}, kTextW), kLeft, kPromptY);
+    } else if (!ended) {
+      place(tui::line(panel_, {{"Rien en attente pour cette session.", tui::kDim}}, kTextW), kLeft, 300);
+    }
+    if (ended) {
+      button("", "Acquitter", tui::kNeutral, kAckX, on_ack, !busy);
+      if (busy) hint_ = "Décision précédente en cours.";
+    }
   }
 
   // Rangée des boutons : raison d'un geste qui n'est pas parti, sinon indice.
@@ -264,6 +309,90 @@ void DetailView::build(const DetailState::View& v, const Snapshot& s, bool busy)
   lv_obj_set_width(feedback_, kHintW);
   lv_label_set_long_mode(feedback_, LV_LABEL_LONG_WRAP);
   lv_obj_set_style_text_align(feedback_, LV_TEXT_ALIGN_CENTER, 0);
+}
+
+// column : la légende d'une colonne du transcript (« actions », « tâches · 3/7 »).
+lv_obj_t* DetailView::column(int x, int y, const std::string& legend, lv_color_t color) {
+  lv_obj_t* l = tui::line(panel_, {{legend, color, true, true}}, kColW);
+  place(l, x, y);
+  return l;
+}
+
+// transcript : prompt, dernière phrase, actions, tâches, sous-agents, fichiers ;
+// un cadre vide n'est pas dessiné ; available faux : la raison seule.
+void DetailView::transcript(const Focus& f) {
+  if (!f.available) {
+    place(tui::line(panel_, {{"* " + f.reason, tui::kDim, false, true}}, kTextW), kLeft, kPromptY);
+    return;
+  }
+  if (!f.prompt.empty()) {
+    lv_obj_t* p = label(panel_, &beacon_mono_14, tui::kText, "❯ " + f.prompt);
+    place(p, kLeft, kPromptY);
+    lv_obj_set_size(p, kTextW, 2 * tui::kLine);
+    lv_label_set_long_mode(p, LV_LABEL_LONG_DOT);
+  }
+  if (!f.said.empty()) place(tui::line(panel_, {{"● ", tui::kText}, {f.said, tui::kText, false, true}}, kTextW), kLeft, kSaidY);
+
+  // right : texte à droite d'une rangée (durée, +/-), gardé pour update s'il court.
+  auto right = [&](int x, int y, const std::string& text, int64_t since_s) {
+    lv_obj_t* t = label(panel_, &beacon_mono_14, tui::kDim, since_s >= 0 ? clock_text(since_s) : text);
+    place(t, x + kColW - kTimeW, y);
+    lv_obj_set_width(t, kTimeW);
+    lv_obj_set_style_text_align(t, LV_TEXT_ALIGN_RIGHT, 0);
+    if (since_s >= 0) running_.emplace_back(t, since_s);
+  };
+
+  if (!f.actions.empty()) {
+    column(kLeft, kColumnsY, "actions", tui::kDim);
+    size_t first = f.actions.size() > size_t(kActionRows) ? f.actions.size() - kActionRows : 0;
+    int y = kColumnsY + tui::kLine;
+    for (size_t i = first; i < f.actions.size(); ++i, y += tui::kLine) {
+      const FocusAction& a = f.actions[i];
+      std::string mark = a.status == "ok" ? "✓ " : a.status == "error" ? "✗ " : a.status == "unknown" ? "? " : "● ";
+      lv_color_t color = a.status == "ok" ? tui::kAllow : a.status == "error" ? tui::kRed : a.status == "unknown" ? tui::kDim : tui::kAmber;
+      std::string call = a.arg.empty() ? a.tool : a.tool + "(" + a.arg + ")";
+      place(tui::line(panel_, {{mark, color}, {call, tui::kText, false, true}}, kColW - kTimeW - 8), kLeft, y);
+      right(kLeft, y, a.status == "unknown" ? "inachevée" : a.duration, a.status == "running" ? a.since_s : -1);
+    }
+  }
+  if (f.tasks_listed && !f.tasks.empty()) {
+    column(kRightX, kColumnsY, f.tasks_progress.empty() ? "tâches" : "tâches · " + f.tasks_progress, tui::kDim);
+    int y = kColumnsY + tui::kLine;
+    size_t shown = std::min(f.tasks.size(), size_t(kTaskRows));
+    int64_t more = f.tasks_more + int64_t(f.tasks.size() - shown);
+    if (more > 0 && shown == size_t(kTaskRows)) {
+      --shown;  // la dernière rangée dit « +N »
+      ++more;
+    }
+    for (size_t i = 0; i < shown; ++i, y += tui::kLine) {
+      const FocusTask& t = f.tasks[i];
+      bool done = t.status == "done", active = t.status == "active";
+      place(tui::line(panel_, {{done ? "✓ " : active ? "● " : "○ ", done ? tui::kAllow : active ? tui::kAmber : tui::kDim},
+                               {t.text, done ? tui::kDim : tui::kText, false, true}},
+                      kColW),
+            kRightX, y);
+    }
+    if (more > 0) place(tui::line(panel_, {{"+" + std::to_string(more), tui::kDim}}, kColW), kRightX, y);
+  }
+  if (!f.agents.empty()) {
+    column(kLeft, kLowerY, "sous-agents · " + std::to_string(f.agents.size()), tui::kDim);
+    int y = kLowerY + tui::kLine;
+    for (size_t i = 0; i < f.agents.size() && i < size_t(kAgentRows); ++i, y += tui::kLine) {
+      const FocusAgent& a = f.agents[i];
+      std::string text = a.kind.empty() ? a.description : a.description + " · " + a.kind;
+      place(tui::line(panel_, {{"● ", tui::kAmber}, {text, tui::kText, false, true}}, kColW - kTimeW - 8), kLeft, y);
+      right(kLeft, y, "", a.since_s);
+    }
+  }
+  if (f.files_count > 0) {
+    column(kRightX, kLowerY, "fichiers · " + std::to_string(f.files_count), tui::kDim);
+    int y = kLowerY + tui::kLine;
+    for (size_t i = 0; i < f.files.size() && i < size_t(kFileRows); ++i, y += tui::kLine) {
+      const FocusFile& x = f.files[i];
+      place(tui::line(panel_, {{x.path, tui::kText, false, true}}, kColW - kTimeW - 8), kRightX, y);
+      right(kRightX, y, x.change, -1);
+    }
+  }
 }
 
 // sent : un geste parti ferme le détail (le résultat va dans la barre

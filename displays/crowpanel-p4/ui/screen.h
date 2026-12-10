@@ -126,6 +126,7 @@ class Screen {
   PageAll all_;
   PageTool tool_;
   DetailState detail_;
+  FocusSync focus_;  // session dont le détail demande le transcript (message focus)
   std::unique_ptr<DetailView> detail_view_;  // sur lv_layer_top, sous overlay_
   Saver saver_;
   std::unique_ptr<SaverView> saver_view_;  // sur lv_layer_top, entre le détail et le bord pulsé

@@ -21,7 +21,7 @@ inline Hello hello(std::string id, std::string firmware) {
                std::move(firmware),
                true,
                true,
-               {"quotas", "agents", "tools", "notifications", "requests", "sessions"},
+               {"quotas", "agents", "tools", "notifications", "requests", "sessions", "session_focus"},
                kMaxBytes};
 }
 

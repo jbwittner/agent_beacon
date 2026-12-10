@@ -16,6 +16,8 @@
 
 #include <cstdint>
 #include <string>
+#include <utility>
+#include <vector>
 
 #include "detail_state.h"
 #include "link.h"
@@ -58,6 +60,8 @@ class DetailView {
   void build(const DetailState::View& v, const Snapshot& s, bool busy);
   lv_obj_t* button(const std::string& number, const std::string& text, lv_color_t color, int x, lv_event_cb_t cb, bool enabled);
   void update(const DetailState::View& v);
+  void transcript(const Focus& f);  // le détail de la session (champ focus), à la place de « Rien en attente »
+  lv_obj_t* column(int x, int y, const std::string& legend, lv_color_t color);
   void sent(Link::Gesture g);
 
   DetailState* state_ = nullptr;
@@ -73,6 +77,9 @@ class DetailView {
   std::string hint_;               // texte de la rangée des boutons quand rien d'autre
   int64_t total_s_ = 0;            // durée totale de la demande (barre)
   std::string subject_;  // demande (ou notification) dessinée : les gestes la visent
+  // Durées qui courent (actions en cours, sous-agents) : étiquette et
+  // secondes annoncées par l'instantané, avancées sur place par update.
+  std::vector<std::pair<lv_obj_t*, int64_t>> running_;
 };
 
 }  // namespace beacon::crowpanel

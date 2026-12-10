@@ -12,7 +12,8 @@
     "tools",
     "notifications",
     "requests",
-    "sessions"
+    "sessions",
+    "session_focus"
   ],
   "max_bytes": 32768
 }

@@ -112,7 +112,7 @@ func TestDisplayExamples(t *testing.T) {
 		t.Errorf("rond : %+v", round)
 	}
 	// Depuis S32 le CrowPanel n'annonce plus quota_history (plus de courbes).
-	if panel.Model != ModelCrowPanel || !panel.CanReply || !slices.Equal(panel.Sections, []Section{SectionQuotas, SectionAgents, SectionTools, SectionNotifications, SectionRequests, SectionSessions}) {
+	if panel.Model != ModelCrowPanel || !panel.CanReply || !slices.Equal(panel.Sections, []Section{SectionQuotas, SectionAgents, SectionTools, SectionNotifications, SectionRequests, SectionSessions, SectionSessionFocus}) {
 		t.Errorf("CrowPanel : %+v", panel)
 	}
 }

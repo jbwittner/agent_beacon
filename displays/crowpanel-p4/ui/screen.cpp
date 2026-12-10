@@ -252,9 +252,11 @@ void Screen::show(Link& link, uint64_t now_ms) {
   }
   if (linked) {
     detail_view_->show(detail_, link, now_ms);
+    focus_.sync(link, detail_.focus_target(link.snapshot()));  // transcript demandé tant qu'il est montré
     refresh_status(now_ms);
   } else {
     detail_.reset();  // liaison perdue : le geste en cours et son retour sont oubliés
+    focus_.sync(link, "");
     detail_view_->hide();
   }
 }
