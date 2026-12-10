@@ -35,7 +35,7 @@ lv_color_t level_color(std::string_view level);
 // notice_color : couleur d'une sorte de notification.
 lv_color_t notice_color(std::string_view kind);
 
-// frame : cadre (bordure 1 px, rayon 8, fond kBg) en (x, y) de parent, avec
+// frame : cadre (bordure 1 px, rayon 8, sans fond : celui de l'écran) en (x, y) de parent, avec
 // legend posée sur sa bordure haute (une étiquette sœur dessinée par-dessus :
 // enfant du cadre, LVGL la rognerait) ; on y met les lignes (disposition au
 // choix de l'appelant). Prévoir kLine / 2 px au-dessus de y pour la légende.
@@ -50,8 +50,13 @@ struct Run {
   bool fill = false;
 };
 
-// line : rangée de kLine px de haut et width px de large, un texte à chasse
-// fixe par morceau, sans écart.
+// line : rangée de kLine px de haut et width px de large (LV_SIZE_CONTENT :
+// la largeur des morceaux), un texte à chasse fixe par morceau, sans écart,
+// placés par colonnes (pas de mise en page flex).
 lv_obj_t* line(lv_obj_t* parent, const std::vector<Run>& runs, int width);
+
+// chars : nombre de caractères (UTF-8) d'un texte, pour aligner les
+// colonnes à chasse fixe.
+size_t chars(const std::string& s);
 
 }  // namespace beacon::crowpanel::tui

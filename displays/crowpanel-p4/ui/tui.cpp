@@ -1,5 +1,7 @@
 #include "tui.h"
 
+#include <algorithm>
+
 #include "fonts/fonts.h"
 #include "ui/widgets.h"
 
@@ -23,8 +25,8 @@ lv_color_t notice_color(std::string_view kind) {
 lv_obj_t* frame(lv_obj_t* parent, const std::string& legend, int x, int y) {
   lv_obj_t* f = box(parent);
   lv_obj_set_pos(f, x, y);
-  lv_obj_set_style_bg_opa(f, LV_OPA_COVER, 0);
-  lv_obj_set_style_bg_color(f, kBg, 0);
+  // Pas de fond : l'écran est déjà de cette couleur, et le repeindre doublait
+  // le remplissage (mesuré sur la carte, PSRAM à 80 MHz).
   lv_obj_set_style_border_width(f, 1, 0);
   lv_obj_set_style_border_color(f, kFrame, 0);
   lv_obj_set_style_radius(f, 8, 0);
@@ -44,19 +46,38 @@ lv_obj_t* frame(lv_obj_t* parent, const std::string& legend, int x, int y) {
   return f;
 }
 
+size_t chars(const std::string& s) {
+  size_t n = 0;
+  for (unsigned char c : s) n += (c & 0xC0) != 0x80;
+  return n;
+}
+
+int char_width() {
+  // Chasse fixe : même avance pour tous les caractères, et pour le gras
+  // (JetBrains Mono garde la largeur d'une graisse à l'autre).
+  static const int w = int(lv_font_get_glyph_width(&beacon_mono_14, 'M', 0));
+  return w;
+}
+
 lv_obj_t* line(lv_obj_t* parent, const std::vector<Run>& runs, int width) {
-  lv_obj_t* row = box(parent);
-  lv_obj_set_size(row, width, kLine);
-  lv_obj_set_flex_flow(row, LV_FLEX_FLOW_ROW);
-  lv_obj_set_flex_align(row, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
+  // Placement direct par colonnes, sans flex : chaque morceau est à
+  // « caractères avant lui × largeur d'un caractère » ; le morceau fill prend
+  // ce qui reste. Une mise en page flex recalculait les textes coupés à chaque
+  // passe (mesuré sur la carte).
+  const int cw = char_width();
+  int fixed = 0;
   for (const auto& r : runs) {
-    lv_obj_t* l = label(row, r.bold ? &beacon_mono_14_bold : &beacon_mono_14, r.color, r.text);
-    if (r.fill) {
-      lv_obj_set_width(l, 1);  // part de rien : la croissance flex lui donne le reste
-      lv_obj_set_flex_grow(l, 1);
-      lv_obj_set_height(l, kLine);
-      lv_label_set_long_mode(l, LV_LABEL_LONG_DOT);
-    }
+    if (!r.fill) fixed += int(chars(r.text)) * cw;
+  }
+  int total = width > 0 && width != LV_SIZE_CONTENT ? width : fixed;
+  int fill = std::max(0, total - fixed);
+  lv_obj_t* row = box(parent);
+  lv_obj_set_size(row, total, kLine);
+  int x = 0;
+  for (const auto& r : runs) {
+    lv_obj_t* l = label(row, r.bold ? &beacon_mono_14_bold : &beacon_mono_14, r.color, r.text, r.fill ? std::max(1, fill) : 0);
+    lv_obj_set_pos(l, x, 0);
+    x += r.fill ? fill : int(chars(r.text)) * cw;
   }
   return row;
 }

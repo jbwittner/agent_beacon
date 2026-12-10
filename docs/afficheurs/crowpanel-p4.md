@@ -197,17 +197,28 @@ Un point vert pulse chaque seconde en haut à droite, par-dessus tout (plein éc
 
 ### Performances
 
-`BEACON_PERF=1 ./dev.sh flash crowpanel-p4` compile un firmware de mesure : moniteur de LVGL en mode journal (`lv_conf.h`, une ligne `# sysmon: … FPS …, refr …ms (render …ms | flush …ms), CPU …%` par seconde sur la liaison) et durée de chaque mise à jour de l'écran de plus de 5 ms (`# mise a jour de l'ecran : N ms` : la construction des objets, que le moniteur ne voit pas). Mesure : libérer le port (`.build/agent-beacon afficheur liberer <port>`), rejouer `displays/scenarios/crowpanel-charge.txt` avec `.build/agent-beacon scenario -port <port> -pause 10s`, lire les lignes `#`, reprendre le port (`afficheur reprendre`), reflasher le firmware normal (`./dev.sh flash crowpanel-p4`).
+`BEACON_PERF=1 ./dev.sh flash crowpanel-p4` compile un firmware de mesure, qui écrit sur la liaison (lignes `#`) :
 
-Mesures du style terminal (S31, 10 décembre 2026, page Tout du scénario de charge, PSRAM 80 MHz) :
+- le moniteur de LVGL en mode journal (`lv_conf.h`) : `sysmon: … FPS …, refr …ms (render …ms | flush …ms), CPU …%` chaque seconde — moyennes de la seconde, qui noient un rendu plein écran parmi les petites images ;
+- chaque mise à jour de l'écran de plus de 5 ms, suivie d'un rendu forcé (`lv_refr_now`) : `mise a jour de l'ecran : objets ms + rendu ms = total ms` ;
+- la raison d'une reconstruction (`chrono contenu|geste|page <page>`) et les chronomètres de la mise en page (`PERF_SPAN` de `ui/perf.h` : onglets, quotas, mascotte, agents et notifications, barre).
 
-| Mesure | Valeur | Critère |
+Mesure : libérer le port (`.build/agent-beacon afficheur liberer <port>`), rejouer `displays/scenarios/crowpanel-charge.txt` avec `.build/agent-beacon scenario -port <port> -pause 10s`, lire les lignes `#`, reprendre le port (`afficheur reprendre`), reflasher le firmware normal (`./dev.sh flash crowpanel-p4`).
+
+Mesures de S31 (10 décembre 2026, scénario de charge, PSRAM 80 MHz), même instrumentation sur l'ancienne mise en page :
+
+| Reconstruction (objets + rendu) | Avant S31 | Style terminal |
 | --- | --- | --- |
-| Rendu d'une page entière après un instantané | 16 à 23 ms | — |
-| Construction des objets d'une page (deux quotas) | 105 à 116 ms | reconstruction < 100 ms, rendu compris : **non tenu** |
-| Construction, page vide (un quota) | 27 ms | — |
-| Processeur en régime établi (mascottes, compte à rebours, secondes) | 0 à 4 % | < 20 % : tenu |
-| Contour ambre pulsé (6 s à l'arrivée d'une demande) | 5 ms par image, 15 % | avant : 150 ms par image, 100 % (un objet plein écran, remplacé par quatre bandes) |
+| Page Tout chargée (10 agents, 9 notifications) | 112 + 159 = 271 ms | 82 + 136 = 218 ms |
+| Page Tout vide (un quota illisible) | 12 + 94 = 107 ms | 21 + 81 = 102 ms |
+| Quota dépassé (3 agents, contour pulsé) | 90 + 143 = 234 ms | 65 + 122 = 187 ms |
+
+| Autre mesure | Style terminal |
+| --- | --- |
+| Processeur en régime établi (mascottes, compte à rebours, secondes) | 0 à 4 % |
+| Contour ambre pulsé (6 s à l'arrivée d'une demande) | 5 ms par image, 15 % (avant : 150 ms et 100 %, un objet plein écran) |
+
+Ce qui a compté : la mascotte Copilot signalait un changement de tous les styles de l'écran (`lv_obj_report_style_change(nullptr)`, 30 ms par mascotte) ; les lignes en flex faisaient recalculer les textes coupés (placement par colonnes, la police étant à chasse fixe) ; les cadres repeignaient le fond de l'écran (transparents). Le reste est le rendu plein écran lui-même, 80 ms au moins en PSRAM à 80 MHz : le critère de 100 ms proposé par la conception n'est pas atteignable ainsi ; pistes si besoin, PSRAM à 200 MHz ou ne reconstruire que ce qui change.
 
 ### Pièges
 

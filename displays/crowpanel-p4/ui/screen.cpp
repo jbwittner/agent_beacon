@@ -6,6 +6,7 @@
 
 #include "clock.h"
 #include "fonts/fonts.h"
+#include "perf.h"
 #include "tui.h"
 #include "tui_text.h"
 #include "ui/palette.h"
@@ -91,9 +92,14 @@ Screen::Screen() {
   lv_obj_add_flag(content_, LV_OBJ_FLAG_GESTURE_BUBBLE);
 
   // « ● relié · HH:MM:SS », à droite des onglets ; seule l'heure change.
+  // L'heure a toujours 8 caractères à chasse fixe : « relié » se pose à sa
+  // gauche une fois pour toutes.
+  clock_ = label(scr, &beacon_mono_14, tui::kText, "00:00:00");
+  lv_obj_align(clock_, LV_ALIGN_TOP_RIGHT, -tui::kPad - 8, kTabTop + (kTabHeight - tui::kLine) / 2);
+  lv_obj_update_layout(clock_);
   lv_obj_t* linked = tui::line(scr, {{"● ", tui::kNeutral}, {"relié · ", tui::kDim}}, LV_SIZE_CONTENT);
-  clock_ = label(linked, &beacon_mono_14, tui::kText, "");
-  lv_obj_align(linked, LV_ALIGN_TOP_RIGHT, -tui::kPad - 8, kTabTop + (kTabHeight - tui::kLine) / 2);
+  lv_obj_align_to(linked, clock_, LV_ALIGN_OUT_LEFT_MID, 0, 0);
+  lv_label_set_text(clock_, "");
 
   // Barre d'état, en bas : compteurs à gauche, aide à droite.
   status_ = box(scr);
@@ -260,11 +266,24 @@ void Screen::draw(const Link& link) {
 
   std::string d = digest(s);
   if (!dirty_ && d == digest_ && pager_.current() == page_) return;
+#ifdef BEACON_PERF
+  if (perf::log) {
+    std::string why = std::string(dirty_ ? "geste " : "") + (d != digest_ ? "contenu " : "") + (pager_.current() != page_ ? "page " : "") + pager_.current();
+    perf::log(why.c_str(), 1000);
+  }
+#endif
   digest_ = std::move(d);
   dirty_ = false;
-  draw_tabs(s);
+  PERF_SPAN("dessin total");
+  {
+    PERF_SPAN("onglets");
+    draw_tabs(s);
+  }
   draw_page(s);
-  draw_status(s);
+  {
+    PERF_SPAN("barre");
+    draw_status(s);
+  }
   draw_banners(s);
 }
 
@@ -337,9 +356,13 @@ void Screen::draw_status(const Snapshot& s) {
 }
 
 void Screen::draw_page(const Snapshot& s) {
-  all_.clear();
-  tool_.clear();
-  lv_obj_clean(content_);
+  {
+    PERF_SPAN("nettoyage");
+    all_.clear();
+    tool_.clear();
+    lv_obj_clean(content_);
+  }
+  PERF_SPAN("page");
   page_ = pager_.current();
   bool home = pager_.index() == 0;
   lv_obj_set_style_bg_opa(content_, home ? LV_OPA_TRANSP : LV_OPA_COVER, 0);

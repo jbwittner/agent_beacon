@@ -171,7 +171,9 @@ void Mascot::recolor() {
       set_color(&eyes_style_, grey                    ? palette::kInactive
                               : mood_ == Mood::Critical ? palette::kRed
                                                         : palette::kCopilotEyes);
-      lv_obj_report_style_change(nullptr);
+      // Un style à la fois : nullptr ferait recalculer le style de tous les
+      // objets de l'écran (mesuré sur le CrowPanel : 30 ms par mascotte).
+      for (lv_style_t* s : {&head_style_, &goggles_style_, &eyes_style_}) lv_obj_report_style_change(s);
       break;
     case MascotKind::Other:
       break;

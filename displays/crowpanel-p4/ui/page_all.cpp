@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <string>
 
+#include "perf.h"
 #include "tui.h"
 #include "tui_text.h"
 #include "ui/palette.h"
@@ -10,46 +11,42 @@
 
 namespace beacon::crowpanel {
 
+using tui::chars;
+
 namespace {
 
 // Géométrie, dans la zone des pages (996 × 500, sans marge) : chaque cadre
-// laisse 10 px au-dessus de lui pour la moitié haute de sa légende.
+// laisse 10 px au-dessus de lui pour la moitié haute de sa légende. Tout est
+// placé à des positions calculées, sans mise en page flex : sur la carte,
+// la mise en page de LVGL coûtait autant que la création des objets.
 constexpr int kWidth = 996;
 constexpr int kLegendRoom = 10;
-constexpr int kGap = 14;               // entre les cadres
-constexpr int kAgentsWidth = 590;      // 3/5 de la largeur
-constexpr int kFrameChrome = 12 + 10 + 2;  // marges haute et basse, bordures
+constexpr int kGap = 14;                    // entre les cadres
+constexpr int kAgentsWidth = 590;           // 3/5 de la largeur
+constexpr int kFrameChrome = 12 + 10 + 2;   // marges haute et basse, bordures
 constexpr int kFrameSides = 14 * 2 + 2;
-constexpr int kMascotColumn = 76;  // mascotte Claude (60 px, « ! » compris) et une marge
+constexpr int kMascotColumn = 76;           // mascotte Claude (60 px, « ! » compris) et une marge
+constexpr int kProviderGap = 8;             // entre deux fournisseurs du cadre des quotas
 constexpr int kItemHeight = 2 * tui::kLine + 6;  // deux lignes : zone tactile de 48 px
 constexpr int kItemGap = 4;
-constexpr size_t kNameColumn = 8;      // nom du fournisseur
-
-// chars : nombre de caractères (UTF-8) d'un texte, pour aligner les colonnes
-// à chasse fixe.
-size_t chars(const std::string& s) {
-  size_t n = 0;
-  for (unsigned char c : s) n += (c & 0xC0) != 0x80;
-  return n;
-}
+constexpr size_t kNameColumn = 8;           // nom du fournisseur
 
 std::string pad(const std::string& s, size_t width) { return s + std::string(width > chars(s) ? width - chars(s) : 0, ' '); }
 
 std::string pad_left(const std::string& s, size_t width) { return std::string(width > chars(s) ? width - chars(s) : 0, ' ') + s; }
 
-// item : un élément de deux lignes d'une liste (agent, notification).
-lv_obj_t* item(lv_obj_t* parent, int width, bool waiting) {
+// item : un élément de deux lignes d'une liste (agent, notification), en y.
+lv_obj_t* item(lv_obj_t* parent, int y, int width, bool waiting) {
   lv_obj_t* it = box(parent);
+  lv_obj_set_pos(it, 0, y);
   lv_obj_set_size(it, width, kItemHeight);
   lv_obj_set_style_pad_top(it, 1, 0);
-  lv_obj_set_style_pad_bottom(it, 5, 0);
   lv_obj_set_style_pad_hor(it, 8, 0);
   lv_obj_set_style_radius(it, 6, 0);
   if (waiting) {
     lv_obj_set_style_bg_opa(it, LV_OPA_COVER, 0);
     lv_obj_set_style_bg_color(it, tui::kWaitBg, 0);
   }
-  lv_obj_set_flex_flow(it, LV_FLEX_FLOW_COLUMN);
   return it;
 }
 
@@ -63,76 +60,83 @@ size_t fit(int height, size_t count) {
   return n;
 }
 
-// list_frame : cadre d'une liste en colonne, à (x, y), de width × height.
-lv_obj_t* list_frame(lv_obj_t* parent, const std::string& legend, int x, int y, int width, int height) {
-  lv_obj_t* f = tui::frame(parent, legend, x, y);
-  lv_obj_set_size(f, width, height);
-  lv_obj_set_flex_flow(f, LV_FLEX_FLOW_COLUMN);
-  lv_obj_set_style_pad_row(f, kItemGap, 0);
-  return f;
+// below : la ligne « +M » ou le texte d'une liste vide, en y.
+void below(lv_obj_t* frame, int y, int width, const std::string& text) {
+  lv_obj_set_y(tui::line(frame, {{text, tui::kDim}}, width), y);
 }
 
 // quotas : cadre des quotas, une rangée par fournisseur (mascotte puis une
-// ligne par fenêtre) ; renvoie le cadre.
-lv_obj_t* quotas(lv_obj_t* parent, const Snapshot& s, std::vector<std::unique_ptr<Mascot>>& mascots) {
+// ligne par fenêtre) ; renvoie sa hauteur.
+int quotas(lv_obj_t* parent, const Snapshot& s, std::vector<std::unique_ptr<Mascot>>& mascots) {
   lv_obj_t* f = tui::frame(parent, "quotas", 0, kLegendRoom);
-  lv_obj_set_size(f, kWidth, LV_SIZE_CONTENT);
-  lv_obj_set_flex_flow(f, LV_FLEX_FLOW_COLUMN);
-  lv_obj_set_style_pad_row(f, 8, 0);
   size_t caption = 0;
   for (const auto& q : s.quotas) {
     for (const auto& w : q.windows) caption = std::max(caption, chars(w.caption));
   }
-  if (s.quotas.empty()) tui::line(f, {{"Aucun quota mesuré.", tui::kDim}}, LV_SIZE_CONTENT);
+  int y = 0;
+  if (s.quotas.empty()) {
+    tui::line(f, {{"Aucun quota mesuré.", tui::kDim}}, LV_SIZE_CONTENT);
+    y = tui::kLine;
+  }
   for (const auto& q : s.quotas) {
-    lv_obj_t* row = box(f);
-    lv_obj_set_size(row, LV_SIZE_CONTENT, LV_SIZE_CONTENT);
-    lv_obj_set_flex_flow(row, LV_FLEX_FLOW_ROW);
-    lv_obj_set_flex_align(row, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
-
-    lv_obj_t* col = box(row);
-    lv_obj_set_size(col, kMascotColumn, LV_SIZE_CONTENT);
-    MascotKind kind = mascot_kind(q.provider);
-    auto m = std::make_unique<Mascot>(col, kind, kind == MascotKind::Copilot ? 2 : 3, 6);
-    m->set_mood(mood_for(s, q.provider));
-    mascots.push_back(std::move(m));
-
-    lv_obj_t* lines = box(row);
-    lv_obj_set_size(lines, LV_SIZE_CONTENT, LV_SIZE_CONTENT);
-    lv_obj_set_flex_flow(lines, LV_FLEX_FLOW_COLUMN);
+    if (y > 0) y += kProviderGap;
+    // Les lignes du fournisseur, à droite de la colonne de la mascotte.
     lv_color_t who = palette::provider_color(q.provider);
     std::string name = pad(q.name, kNameColumn);
     std::string tail = q.test ? "   données de test" : "";
-    // Quota illisible (titre du serveur) ou sans fenêtre : une ligne.
+    std::vector<std::vector<tui::Run>> rows;
     if (!q.title.empty() || q.windows.empty()) {
-      tui::line(lines, {{name, who, true}, {q.title, tui::kDim}, {tail, tui::kDim}}, LV_SIZE_CONTENT);
-      continue;
+      // Quota illisible (titre du serveur) ou sans fenêtre : une ligne.
+      rows.push_back({{name, who, true}, {q.title, tui::kDim}, {tail, tui::kDim}});
+    } else {
+      for (const auto& w : q.windows) {
+        bool first = rows.empty();
+        lv_color_t c = tui::level_color(w.level);
+        bool loud = w.level == "warning" || w.level == "critical";
+        std::string after = w.count.empty() ? w.reset : w.count;
+        std::vector<tui::Run> runs{{first ? name : std::string(kNameColumn, ' '), who, true},
+                                   {pad(w.caption, caption) + " ", tui::kDim},
+                                   {text_bar(w.percent), c},
+                                   {pad_left(w.value, 7), c, loud},
+                                   {"   " + after, tui::kDim}};
+        // Dernière mesure gardée (jeton expiré…) : « ! » ; le texte sur la
+        // page de l'outil.
+        if (first && !q.detail.empty()) runs.push_back({"  !", tui::kAmber, true});
+        if (first && !tail.empty()) runs.push_back({tail, tui::kDim});
+        rows.push_back(std::move(runs));
+      }
     }
-    bool first = true;
-    for (const auto& w : q.windows) {
-      lv_color_t c = tui::level_color(w.level);
-      bool loud = w.level == "warning" || w.level == "critical";
-      std::string after = w.count.empty() ? w.reset : w.count;
-      std::vector<tui::Run> runs{{first ? name : std::string(kNameColumn, ' '), who, true},
-                                 {pad(w.caption, caption) + " ", tui::kDim},
-                                 {text_bar(w.percent), c},
-                                 {pad_left(w.value, 7), c, loud},
-                                 {"   " + after, tui::kDim}};
-      // Dernière mesure gardée (jeton expiré…) : « ! » ; le texte sur la page
-      // de l'outil.
-      if (first && !q.detail.empty()) runs.push_back({"  !", tui::kAmber, true});
-      if (first && !tail.empty()) runs.push_back({tail, tui::kDim});
-      tui::line(lines, runs, LV_SIZE_CONTENT);
-      first = false;
+    MascotKind kind = mascot_kind(q.provider);
+    lv_obj_t* m_obj;
+    {
+      PERF_SPAN("mascotte");
+      auto m = std::make_unique<Mascot>(f, kind, kind == MascotKind::Copilot ? 2 : 3, 6);
+      m->set_mood(mood_for(s, q.provider));
+      m_obj = m->obj();
+      mascots.push_back(std::move(m));
     }
+    // Hauteur de la rangée : la mascotte (taille fixée par Mascot) ou les
+    // lignes, la plus haute ; l'autre centrée.
+    int mh = int(lv_obj_get_style_height(m_obj, LV_PART_MAIN));
+    int lh = int(rows.size()) * tui::kLine;
+    int h = std::max(mh, lh);
+    lv_obj_set_pos(m_obj, 0, y + (h - mh) / 2);
+    int ly = y + (h - lh) / 2;
+    for (const auto& runs : rows) {
+      lv_obj_set_pos(tui::line(f, runs, LV_SIZE_CONTENT), kMascotColumn, ly);
+      ly += tui::kLine;
+    }
+    y += h;
   }
-  return f;
+  int height = kFrameChrome + y;
+  lv_obj_set_size(f, kWidth, height);
+  return height;
 }
 
-// agent : un agent qui travaille ou attend ; r : sa demande en attente.
-lv_obj_t* agent(lv_obj_t* parent, int width, const Session& x, const Request* r, Countdowns& countdowns) {
+// agent : un agent qui travaille ou attend, en y ; r : sa demande en attente.
+lv_obj_t* agent(lv_obj_t* parent, int y, int width, const Session& x, const Request* r, Countdowns& countdowns) {
   bool waiting = x.state == "waiting";
-  lv_obj_t* it = item(parent, width, waiting);
+  lv_obj_t* it = item(parent, y, width, waiting);
   int inner = width - 16;
   lv_color_t who = palette::provider_color(x.provider);
   bool counting = waiting && r && r->remaining_s >= 0;
@@ -144,24 +148,23 @@ lv_obj_t* agent(lv_obj_t* parent, int width, const Session& x, const Request* r,
                               inner);
   std::vector<tui::Run> sub{{"  " + join({x.label, x.project, x.model, x.context}), tui::kDim, false, true}};
   if (!x.via.empty()) sub.push_back({"  " + x.via, who});
-  tui::line(it, sub, inner);
+  lv_obj_set_y(tui::line(it, sub, inner), tui::kLine);
   if (counting) {
     lv_obj_t* bar = thin_bar(it, inner, tui::kAmber);
-    lv_obj_add_flag(bar, LV_OBJ_FLAG_IGNORE_LAYOUT);
     lv_obj_set_pos(bar, 0, 2 * tui::kLine + 1);
     countdowns.add(lv_obj_get_child(first, -1), bar, "  ", x);
   }
   return it;
 }
 
-lv_obj_t* notice(lv_obj_t* parent, int width, const Notification& n) {
-  lv_obj_t* it = item(parent, width, false);
+lv_obj_t* notice(lv_obj_t* parent, int y, int width, const Notification& n) {
+  lv_obj_t* it = item(parent, y, width, false);
   int inner = width - 16;
   tui::line(it,
             {{std::string(notice_glyph(n.kind)) + " " + n.title, tui::notice_color(n.kind), true, true},
              {"  " + n.since_text, tui::kDim}},
             inner);
-  tui::line(it, {{"  " + (n.session.empty() ? n.label : n.session), tui::kDim, false, true}}, inner);
+  lv_obj_set_y(tui::line(it, {{"  " + (n.session.empty() ? n.label : n.session), tui::kDim, false, true}}, inner), tui::kLine);
   return it;
 }
 
@@ -169,10 +172,14 @@ lv_obj_t* notice(lv_obj_t* parent, int width, const Notification& n) {
 
 void PageAll::build(lv_obj_t* parent, const Snapshot& s, const Opener& open) {
   targets_.set(open);
-  lv_obj_t* q = quotas(parent, s, mascots_);
-  lv_obj_update_layout(q);
-  int top = kLegendRoom + int(lv_obj_get_height(q)) + kGap + kLegendRoom;
-  int height = int(lv_obj_get_height(parent)) - top;
+  int quotas_height;
+  {
+    PERF_SPAN("quotas");
+    quotas_height = quotas(parent, s, mascots_);
+  }
+  PERF_SPAN("agents et notifications");
+  int top = kLegendRoom + quotas_height + kGap + kLegendRoom;
+  int height = int(lv_obj_get_style_height(parent, LV_PART_MAIN)) - top;
   int inner = height - kFrameChrome;
 
   // Agents en cours (qui attend d'abord : ordre du serveur) ; les sessions au
@@ -181,27 +188,30 @@ void PageAll::build(lv_obj_t* parent, const Snapshot& s, const Opener& open) {
   for (const auto& x : s.sessions) {
     if (is_active(x)) active.push_back(&x);
   }
-  lv_obj_t* agents = list_frame(parent, "agents en cours · " + std::to_string(active.size()), 0, top, kAgentsWidth, height);
+  lv_obj_t* agents = tui::frame(parent, "agents en cours · " + std::to_string(active.size()), 0, top);
+  lv_obj_set_size(agents, kAgentsWidth, height);
   int agents_inner = kAgentsWidth - kFrameSides;
-  if (active.empty()) tui::line(agents, {{"Aucun agent en cours.", tui::kDim}}, agents_inner);
+  if (active.empty()) below(agents, 0, agents_inner, "Aucun agent en cours.");
   size_t shown = fit(inner, active.size());
   for (size_t i = 0; i < shown; ++i) {
-    targets_.attach(agent(agents, agents_inner, *active[i], request_for(s, active[i]->id), countdowns_), active[i]->id);
+    int y = int(i) * (kItemHeight + kItemGap);
+    targets_.attach(agent(agents, y, agents_inner, *active[i], request_for(s, active[i]->id), countdowns_), active[i]->id);
   }
-  if (shown < active.size()) tui::line(agents, {{"+" + std::to_string(active.size() - shown), tui::kDim}}, agents_inner);
+  if (shown < active.size()) below(agents, int(shown) * (kItemHeight + kItemGap), agents_inner, "+" + std::to_string(active.size() - shown));
 
   // Notifications, la plus urgente d'abord (ordre du serveur).
   int64_t count = int64_t(s.notifications.size()) + s.notifications_more;
   int notices_width = kWidth - kAgentsWidth - kGap;
-  lv_obj_t* notices = list_frame(parent, "notifications · " + std::to_string(count), kAgentsWidth + kGap, top, notices_width, height);
+  lv_obj_t* notices = tui::frame(parent, "notifications · " + std::to_string(count), kAgentsWidth + kGap, top);
+  lv_obj_set_size(notices, notices_width, height);
   int notices_inner = notices_width - kFrameSides;
-  if (count == 0) tui::line(notices, {{"Rien à signaler.", tui::kDim}}, notices_inner);
-  size_t room = fit(inner, size_t(count));
-  size_t n = std::min(room, s.notifications.size());
+  if (count == 0) below(notices, 0, notices_inner, "Rien à signaler.");
+  size_t n = std::min(fit(inner, size_t(count)), s.notifications.size());
   for (size_t i = 0; i < n; ++i) {
-    targets_.attach(notice(notices, notices_inner, s.notifications[i]), s.notifications[i].session_id, s.notifications[i].id);
+    int y = int(i) * (kItemHeight + kItemGap);
+    targets_.attach(notice(notices, y, notices_inner, s.notifications[i]), s.notifications[i].session_id, s.notifications[i].id);
   }
-  if (int64_t(n) < count) tui::line(notices, {{"+" + std::to_string(count - int64_t(n)), tui::kDim}}, notices_inner);
+  if (int64_t(n) < count) below(notices, int(n) * (kItemHeight + kItemGap), notices_inner, "+" + std::to_string(count - int64_t(n)));
 }
 
 }  // namespace beacon::crowpanel

@@ -16,6 +16,7 @@
 #include "link.h"
 #include "serial.h"
 #include "ui/hello.h"
+#include "ui/perf.h"
 #include "ui/screen.h"
 #include "version.h"
 
@@ -42,6 +43,9 @@ extern "C" void app_main() {
     while (!line.empty() && (line.back() == '\n' || line.back() == '\r')) line.pop_back();
     serial::log("%s", line.c_str());
   });
+  beacon::crowpanel::perf::log = [](const char* name, long us) {
+    if (us >= 1000) serial::log("chrono %s : %ld ms", name, us / 1000);
+  };
   serial::log("mesure des performances active (BEACON_PERF)");
 #endif
   serial::log("pret (agent-beacon crowpanel-p4, firmware %s, id %s)", BEACON_VERSION, id.c_str());
@@ -77,7 +81,15 @@ extern "C" void app_main() {
     // Construction d'une page (objets LVGL, hors rendu) : le moniteur de LVGL
     // ne la voit pas, elle se fait ici sous le verrou.
     int64_t built_us = esp_timer_get_time() - shown_at;
-    if (built_us >= 5000) serial::log("mise a jour de l'ecran : %d ms", int(built_us / 1000));
+    if (built_us >= 5000) {
+      // Rendu forcé tout de suite (sinon fait par la tâche de LVGL) : la
+      // reconstruction entière, objets et pixels.
+      int64_t render_at = esp_timer_get_time();
+      lv_refr_now(nullptr);
+      int64_t render_us = esp_timer_get_time() - render_at;
+      serial::log("mise a jour de l'ecran : %d ms + rendu %d ms = %d ms", int(built_us / 1000), int(render_us / 1000),
+                  int((built_us + render_us) / 1000));
+    }
 #else
     screen->show(link, now);
 #endif
