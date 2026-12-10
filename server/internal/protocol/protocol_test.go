@@ -200,6 +200,7 @@ func TestSnapshotExamples(t *testing.T) {
 		{"snapshot-round-s3.json", fixture(), round},
 		{"snapshot-crowpanel-p4.json", fixture(), panel},
 		{"snapshot-empty.json", Input{Server: "2.0.0", Now: now}, panel},
+		{"snapshot-focus.json", focusFixture(), focusPanel(panel)},
 	}
 	for _, c := range cases {
 		snap := Preview(c.in, c.s)
@@ -228,6 +229,7 @@ func TestExamplesListed(t *testing.T) {
 	tested := []string{
 		"hello-round-s3.json", "hello-crowpanel-p4.json", "decision-allow.json", "decision-deny.json", "dismiss.json", "ping.json",
 		"result-ok.json", "result-paused.json", "error-protocol.json",
+		"focus.json", "focus-close.json", "snapshot-focus.json",
 		"snapshot-round-s3.json", "snapshot-crowpanel-p4.json", "snapshot-empty.json",
 	}
 	entries, err := os.ReadDir(examples)
@@ -356,7 +358,7 @@ func TestOffered(t *testing.T) {
 			t.Errorf("Offered(%v) = %v, attendu %v", c.in, got, c.want)
 		}
 	}
-	if Catalog[len(Catalog)-1] != SectionSessionDetails || len(Catalog) != 8 {
+	if Catalog[len(Catalog)-1] != SectionSessionDetails || Catalog[len(Catalog)-2] != SectionSessionFocus || len(Catalog) != 9 {
 		t.Errorf("catalogue : %v", Catalog)
 	}
 }

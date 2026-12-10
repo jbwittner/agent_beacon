@@ -50,6 +50,9 @@ type Snapshot struct {
 	Notifications     []Notice `json:"notifications"`
 	NotificationsMore int      `json:"notifications_more"`
 	More              string   `json:"more"`
+	// Focus : rubrique session_focus, le détail de la session que l'écran a
+	// ouverte (message focus) ; absent sans focus.
+	Focus *Focus `json:"focus,omitempty"`
 }
 
 // Quota : quotas d'un fournisseur prêts à afficher (voir display.QuotaView).
@@ -189,6 +192,8 @@ type Input struct {
 	// quota_history ; nil : courbes sans mesure (-1).
 	Samples func(provider string, from time.Time) []display.Sample
 	Now     time.Time
+	// Focus : détail de la session ouverte par l'écran ; nil : aucune.
+	Focus *FocusInput
 }
 
 // Settings : ce qu'une liaison envoie. Sections : les rubriques envoyées
@@ -270,6 +275,7 @@ const (
 	listSessions = iota
 	listRequests
 	listNotices
+	listFocus // pas de réduction du focus (index : le pas)
 )
 
 // removal : un élément que la réduction peut retirer, par sa place dans la
@@ -359,7 +365,23 @@ func build(in Input, s Settings, seq, seen uint64, started bool) Snapshot {
 		}
 	}
 
+	// Détail de la session ouverte : réduit avant de retirer la moindre
+	// session, et sa session n'est jamais retirée (D81).
 	var plan []removal
+	pinned := ""
+	if on[SectionSessionFocus] && in.Focus != nil {
+		active := false
+		for _, x := range in.Core.Sessions {
+			if x.ID == in.Focus.SessionID {
+				active = x.State == core.Running || x.State == core.Waiting
+			}
+		}
+		snap.Focus = buildFocus(*in.Focus, active, now)
+		pinned = in.Focus.SessionID
+		for step := range focusSteps {
+			plan = append(plan, removal{listFocus, step})
+		}
+	}
 	if on[SectionSessions] {
 		// Qui attend, puis qui travaille, puis les fins ; à rang égal, la plus
 		// ancienne d'abord (les cartes ne sautent pas d'une place à l'autre à
@@ -388,7 +410,9 @@ func build(in Input, s Settings, seq, seen uint64, started bool) Snapshot {
 			return cmp.Or(cmp.Compare(resting(sessions[j].State), resting(sessions[i].State)), sessions[i].Session.Started.Compare(sessions[j].Session.Started))
 		})
 		for _, i := range order {
-			plan = append(plan, removal{listSessions, i})
+			if sessions[i].ID != pinned {
+				plan = append(plan, removal{listSessions, i})
+			}
 		}
 	}
 
@@ -520,10 +544,16 @@ func reduce(full Snapshot, max int, plan []removal) Snapshot {
 // apply : l'instantané complet sans les k premiers éléments du plan.
 func apply(full Snapshot, plan []removal, k int) Snapshot {
 	drop := [3][]bool{make([]bool, len(full.Sessions)), make([]bool, len(full.Requests)), make([]bool, len(full.Notifications))}
+	steps := 0
 	for _, r := range plan[:k] {
+		if r.list == listFocus {
+			steps++
+			continue
+		}
 		drop[r.list][r.index] = true
 	}
 	out := full
+	out.Focus = reduceFocus(full.Focus, steps)
 	var n [3]int
 	out.Sessions, n[listSessions] = keep(full.Sessions, drop[listSessions])
 	out.Requests, n[listRequests] = keep(full.Requests, drop[listRequests])
@@ -577,6 +607,7 @@ func squeeze(snap Snapshot, max int) Snapshot {
 		Quotas: []Quota{}, Agents: []Agent{}, Tools: []Tool{}, Sessions: []Session{}, Requests: []Request{}, Notifications: []Notice{},
 		SessionsMore: snap.SessionsMore + len(snap.Sessions), RequestsMore: snap.RequestsMore + len(snap.Requests),
 		NotificationsMore: snap.NotificationsMore + len(snap.Notifications),
+		Focus:             tooBig(snap.Focus),
 	}
 }
 
@@ -586,6 +617,7 @@ func shorten(snap Snapshot, n int) Snapshot {
 	fit := func(s *string) { *s = Fit(*s, n) }
 	fit(&snap.Server)
 	fit(&snap.Message)
+	snap.Focus = shortenFocus(snap.Focus, n)
 	snap.Quotas = slices.Clone(snap.Quotas)
 	for i := range snap.Quotas {
 		q := &snap.Quotas[i]

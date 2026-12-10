@@ -92,6 +92,16 @@ Acquitte une notification (appui sur le rond, bouton du CrowPanel), seulement un
 
 Une fin (terminé, échec) acquittée disparaît. Une permission ou une question acquittée disparaît des afficheurs **sans être refusée** : la demande reste ouverte, sur le PC et dans la page, jusqu'à sa réponse ou son délai.
 
+### `focus`
+
+Ouvre le détail d'une session sur cet écran (S35), ou le ferme. Exemples : [`examples/focus.json`](examples/focus.json) (ouvre), [`examples/focus-close.json`](examples/focus-close.json) (ferme).
+
+| Champ | Type | Sens |
+| --- | --- | --- |
+| `session_id` | texte | `id` d'une session de l'instantané ; vide : fermer. 256 octets au plus, sans caractère de contrôle |
+
+Ignoré avant le `hello` et si la rubrique `session_focus` n'est pas envoyée à cet écran. Une seule session à la fois : un nouveau `focus` remplace le précédent. Le serveur oublie le focus à la perte de liaison et à chaque `hello` : l'écran le renvoie après chaque `hello` s'il a encore un détail ouvert. Le détail n'est demandé à l'outil que tant qu'un focus est posé.
+
 ### `ping`
 
 Battement, sans autre champ. Exemple : [`examples/ping.json`](examples/ping.json).
@@ -109,6 +119,7 @@ Le catalogue est côté serveur : y ajouter une rubrique est du code serveur ; a
 | `notifications` | `notifications`, `notifications_more`, `more`, et `sound` |
 | `requests` | `requests`, `requests_more` |
 | `sessions` | `sessions`, `sessions_more`, sans détails : `id`, `tool`, `label`, `provider`, `via`, `state`, `state_label`, `autonomous`, `duration`, `duration_s` |
+| `session_focus` | `focus`, le détail de la session ouverte par l'écran (message `focus`) ; absent tant qu'aucun focus n'est posé. Une fiche existante ne la coche pas d'office : la cocher dans l'onglet Afficheurs |
 | `session_details` | ajoute aux sessions `project`, `title`, `name`, `model`, `branch`, `context`, `context_percent`, et aux demandes et notifications `session` et `project` (vides sinon). **Réglage du serveur seulement** : le firmware ne l'annonce pas ; proposé dès que l'écran annonce `sessions`, `requests` ou `notifications` ; on le décoche pour un écran visible par d'autres |
 
 `seq`, `server`, `paused`, `message` et `clock_s` sont toujours envoyés. Une rubrique non envoyée garde ses listes vides (`[]`) et ses compteurs à 0.
@@ -198,6 +209,21 @@ Niveaux (`level`), dans cet ordre de priorité : `absent` (donnée manquante, ja
 | `since_text`, `since_s` | « depuis 3 min » pour ce qui attend, « il y a 5 min » pour une fin |
 | `new` | apparue depuis l'instantané précédent |
 
+**Focus** (`focus`, rubrique `session_focus`), le détail de la session ouverte par l'écran, absent sans focus ; exemple : [`examples/snapshot-focus.json`](examples/snapshot-focus.json). Les listes ne sont jamais `null`.
+
+| Champ | Sens |
+| --- | --- |
+| `session_id` | la session ouverte (celle du message `focus`) ; sa ligne `sessions[]` est toujours envoyée |
+| `available`, `reason` | faux : rien d'autre que `reason` (« chargement… », « session fermée », « pas de détail pour cette source », « détail indisponible », « trop grand ») |
+| `mode`, `mode_alert` | mode de permission en clair (« plan », « éditions acceptées », « auto », « sans permission »), vide s'il n'y a rien à signaler ; `mode_alert` : à montrer en alerte |
+| `prompt`, `said` | dernier prompt de l'utilisateur, dernière phrase de l'agent (300 caractères au plus) |
+| `actions[]` | 5 dernières actions, de la plus ancienne à la plus récente : `tool`, `arg` (argument court), `status` (`running`, `ok`, `error`, `unknown` = jamais terminée dans une session au repos), `duration` (« 2,1 s », « 1:20 » d'une action finie), `since_s` (secondes écoulées d'une action en cours, que l'écran fait avancer ; -1 sinon) |
+| `tasks` | `listed` (l'agent a une liste), `progress` (« 3/7 »), `items[]` (`text`, `status` : `todo`, `active`, `done` ; 10 au plus), `more` (tâches non envoyées) |
+| `agents[]` | sous-agents en cours (4 au plus) : `description`, `kind`, `since_s` |
+| `files` | `count` (fichiers touchés en tout), `items[]` (5 derniers : `path` coupé par le début, `change` « +12 −3 » ou vide) |
+
+Le détail se rafraîchit au rythme de la liaison : un instantané part quand il change, au plus toutes les 2 s, et jamais en attendant l'outil (D82).
+
 Les textes changent avec le temps (« depuis 3 min ») : l'instantané suivant, au plus tard 10 s après, les met à jour.
 
 ### `result`
@@ -219,8 +245,9 @@ Poignée de main refusée : version du protocole différente, ou `id` déjà rel
 
 Un instantané encodé ne dépasse **jamais** `max_bytes` (saut de ligne compris). S'il dépasse, le serveur retire d'abord les **courbes des quotas** (`history` vidé dans toutes les fenêtres, rubrique `quota_history`) ; si cela ne suffit pas, il retire, dans cet ordre, en comptant chaque élément retiré dans le champ `…_more` de sa liste :
 
-1. les sessions au repos (`done`, `failed`), la plus ancienne d'abord ;
-2. les sessions actives (`running`, `waiting`), la plus ancienne d'abord ;
+0. le **focus** est réduit, sans être retiré : ses fichiers (`count` gardé), puis ses tâches au-delà de 3 (comptées dans `more`), puis ses actions au-delà des 2 dernières, puis `prompt` et `said` coupés à 60 caractères (D81) ;
+1. les sessions au repos (`done`, `failed`), la plus ancienne d'abord, sauf celle du focus (jamais retirée) ;
+2. les sessions actives (`running`, `waiting`), la plus ancienne d'abord, sauf celle du focus ;
 3. les demandes, la plus ancienne d'abord ;
 4. les notifications, la moins prioritaire d'abord.
 

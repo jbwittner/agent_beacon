@@ -15,6 +15,7 @@ import (
 	"errors"
 	"fmt"
 	"slices"
+	"strings"
 	"time"
 	"unicode"
 
@@ -63,6 +64,7 @@ const (
 	TypeDecision = "decision" // afficheur → serveur
 	TypeDismiss  = "dismiss"  // afficheur → serveur
 	TypePing     = "ping"     // afficheur → serveur, battement
+	TypeFocus    = "focus"    // afficheur → serveur, détail d'une session ouvert ou fermé
 	TypeSnapshot = "snapshot" // serveur → afficheur
 	TypeResult   = "result"   // serveur → afficheur, suite d'une decision ou d'un dismiss
 	TypeError    = "error"    // serveur → afficheur, poignée de main refusée
@@ -89,11 +91,14 @@ const (
 	// branche et contexte, et aux demandes et notifications la session et le
 	// projet. Interrupteur du serveur seulement : jamais lu dans un Hello,
 	// proposé dès que l'écran annonce sessions, requests ou notifications.
+	// SectionSessionFocus : le détail de la session que l'écran a ouverte
+	// (message focus), champ focus de l'instantané.
+	SectionSessionFocus   Section = "session_focus"
 	SectionSessionDetails Section = "session_details"
 )
 
 // Catalog : toutes les rubriques, dans l'ordre de la page.
-var Catalog = []Section{SectionQuotas, SectionQuotaHistory, SectionAgents, SectionTools, SectionNotifications, SectionRequests, SectionSessions, SectionSessionDetails}
+var Catalog = []Section{SectionQuotas, SectionQuotaHistory, SectionAgents, SectionTools, SectionNotifications, SectionRequests, SectionSessions, SectionSessionFocus, SectionSessionDetails}
 
 // Modèles d'afficheurs connus (des exemples ; tout autre nom est accepté).
 const (
@@ -195,6 +200,17 @@ type Dismiss struct {
 	NotificationID string `json:"notification_id"`
 }
 
+// FocusRequest : l'écran ouvre le détail d'une session (session_id de
+// l'instantané) ou le ferme (session_id vide). Une seule session à la fois
+// par liaison ; le serveur l'oublie à la perte de liaison et à chaque hello.
+type FocusRequest struct {
+	Type      string `json:"type"`
+	SessionID string `json:"session_id"`
+}
+
+// MaxFocusID : longueur maximale d'un session_id de focus, en octets.
+const MaxFocusID = 256
+
 // Ping : battement de l'afficheur, sans contenu.
 type Ping struct {
 	Type string `json:"type"`
@@ -283,6 +299,15 @@ func Decode(line []byte) (any, error) {
 		}
 		if m.NotificationID == "" {
 			return nil, fmt.Errorf("%w : notification_id absent", ErrInvalid)
+		}
+		return m, nil
+	case TypeFocus:
+		var m FocusRequest
+		if err := json.Unmarshal(line, &m); err != nil {
+			return nil, fmt.Errorf("%w : %v", ErrUnreadable, err)
+		}
+		if len(m.SessionID) > MaxFocusID || strings.ContainsFunc(m.SessionID, unicode.IsControl) {
+			return nil, fmt.Errorf("%w : session_id du focus", ErrInvalid)
 		}
 		return m, nil
 	case TypePing:
