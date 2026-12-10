@@ -16,6 +16,12 @@ constexpr int kAgentsWidth = 540;   // colonne des agents
 constexpr int kNoticesWidth = 400;  // colonne des notifications
 constexpr size_t kMaxAgents = 6;
 constexpr size_t kMaxNotices = 4;
+// Hauteurs : les colonnes font 416 px ; en-tête (21) + éléments + « +N » (21)
+// + écarts doivent y tenir : 21 + 6 × 54 + 21 + 7 × 6 = 408 pour les agents,
+// 21 + 4 × 80 + 21 + 5 × 6 = 392 pour les notifications.
+constexpr int kRowHeight = 54;
+constexpr int kNoticeHeight = 80;
+constexpr int kGap = 6;
 
 lv_color_t notice_color(const std::string& kind) {
   if (kind == "permission") return palette::kAmber;
@@ -34,7 +40,7 @@ std::string state_text(const Session& x) {
 
 void agent_row(lv_obj_t* parent, const Session& x) {
   lv_obj_t* row = box(parent);
-  lv_obj_set_size(row, kAgentsWidth, 56);
+  lv_obj_set_size(row, kAgentsWidth, kRowHeight);
   lv_obj_set_style_radius(row, 8, 0);
   lv_obj_set_style_bg_opa(row, LV_OPA_COVER, 0);
   bool waiting = x.state == "waiting";
@@ -48,7 +54,7 @@ void agent_row(lv_obj_t* parent, const Session& x) {
 
   lv_obj_t* dot = box(row);
   lv_obj_set_size(dot, 12, 12);
-  lv_obj_set_pos(dot, 12, 22);
+  lv_obj_set_pos(dot, 12, 21);
   lv_obj_set_style_radius(dot, LV_RADIUS_CIRCLE, 0);
   lv_obj_set_style_bg_opa(dot, LV_OPA_COVER, 0);
   lv_obj_set_style_bg_color(dot, palette::provider_color(x.provider), 0);
@@ -65,14 +71,14 @@ void agent_row(lv_obj_t* parent, const Session& x) {
   lv_obj_update_layout(state);
   int text_width = kAgentsWidth - 34 - 12 - 12 - int(lv_obj_get_width(state));
   lv_obj_t* title = label(row, &beacon_font_20, palette::kText, session_title(x), text_width);
-  lv_obj_set_pos(title, 34, 6);
+  lv_obj_set_pos(title, 34, 5);
   lv_obj_t* sub = label(row, &beacon_font_16, palette::kMuted, join({x.label, x.project, x.model, x.via}), text_width);
-  lv_obj_set_pos(sub, 34, 31);
+  lv_obj_set_pos(sub, 34, 30);
 }
 
 void notice_item(lv_obj_t* parent, const Notification& n) {
   lv_obj_t* item = box(parent);
-  lv_obj_set_size(item, kNoticesWidth, 88);
+  lv_obj_set_size(item, kNoticesWidth, kNoticeHeight);
   lv_obj_set_style_radius(item, 8, 0);
   lv_obj_set_style_bg_opa(item, LV_OPA_COVER, 0);
   lv_obj_set_style_bg_color(item, palette::kRow, 0);
@@ -88,9 +94,9 @@ void notice_item(lv_obj_t* parent, const Notification& n) {
   lv_obj_t* title = label(item, &beacon_font_20, palette::kText, n.title, title_width);
   lv_obj_set_pos(title, 16, 6);
   lv_obj_t* session = label(item, &beacon_font_16, palette::kMuted, n.session, kNoticesWidth - 32);
-  lv_obj_set_pos(session, 16, 36);
+  lv_obj_set_pos(session, 16, 32);
   lv_obj_t* who = label(item, &beacon_font_16, palette::kMuted, n.label, kNoticesWidth - 32);
-  lv_obj_set_pos(who, 16, 60);
+  lv_obj_set_pos(who, 16, 54);
 }
 
 }  // namespace
@@ -130,7 +136,7 @@ void PageAll::build(lv_obj_t* parent, const Snapshot& s) {
   lv_obj_set_pos(agents, 0, 72);
   lv_obj_set_size(agents, kAgentsWidth, 416);
   lv_obj_set_flex_flow(agents, LV_FLEX_FLOW_COLUMN);
-  lv_obj_set_style_pad_row(agents, 6, 0);
+  lv_obj_set_style_pad_row(agents, kGap, 0);
   int64_t total = int64_t(s.sessions.size()) + s.sessions_more;
   label(agents, &beacon_font_16, palette::kMuted, "Agents · " + std::to_string(total));
   if (s.sessions.empty()) label(agents, &beacon_font_20, palette::kMuted, "Aucune session suivie.");
@@ -143,7 +149,7 @@ void PageAll::build(lv_obj_t* parent, const Snapshot& s) {
   lv_obj_set_pos(notices, kInnerWidth - kNoticesWidth, 72);
   lv_obj_set_size(notices, kNoticesWidth, 416);
   lv_obj_set_flex_flow(notices, LV_FLEX_FLOW_COLUMN);
-  lv_obj_set_style_pad_row(notices, 8, 0);
+  lv_obj_set_style_pad_row(notices, kGap, 0);
   int64_t count = int64_t(s.notifications.size()) + s.notifications_more;
   std::string head = "Notifications · " + std::to_string(count);
   label(notices, &beacon_font_16, palette::kMuted, head);

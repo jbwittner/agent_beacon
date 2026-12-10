@@ -87,6 +87,7 @@ Screen::Screen() {
 
   // Plein écran par-dessus tout : « Déconnecté », refus du serveur.
   overlay_ = box(lv_layer_top());
+  lv_obj_add_flag(overlay_, LV_OBJ_FLAG_CLICKABLE);  // absorbe les touchers : rien ne change dessous
   lv_obj_set_size(overlay_, kWidth, kHeight);
   lv_obj_set_style_bg_color(overlay_, palette::kBackground, 0);
   lv_obj_set_style_bg_opa(overlay_, LV_OPA_COVER, 0);
@@ -118,14 +119,10 @@ void Screen::show(const Link& link, uint64_t now_ms) {
 void Screen::draw(const Link& link) {
   switch (link.state()) {
     case Link::State::Disconnected:
-      lv_label_set_text(overlay_title_, "Déconnecté");
-      lv_label_set_text(overlay_text_, "En attente du serveur Agent Beacon sur le port USB.");
-      lv_obj_remove_flag(overlay_, LV_OBJ_FLAG_HIDDEN);
+      full_screen("Déconnecté", "En attente du serveur Agent Beacon sur le port USB.");
       return;
     case Link::State::Refused:
-      lv_label_set_text(overlay_title_, "Refusé par le serveur");
-      lv_label_set_text(overlay_text_, link.refusal().c_str());
-      lv_obj_remove_flag(overlay_, LV_OBJ_FLAG_HIDDEN);
+      full_screen("Refusé par le serveur", link.refusal());
       return;
     case Link::State::Linked:
       lv_obj_add_flag(overlay_, LV_OBJ_FLAG_HIDDEN);
@@ -143,6 +140,15 @@ void Screen::draw(const Link& link) {
   dirty_ = false;
   draw_tabs(s);
   draw_page(s);
+}
+
+// full_screen : plein écran par-dessus tout ; les textes ne sont réécrits que
+// s'ils changent (sinon LVGL redessinerait à chaque tour de boucle).
+void Screen::full_screen(const char* title, const std::string& text) {
+  dirty_ = false;
+  if (std::string(lv_label_get_text(overlay_title_)) != title) lv_label_set_text(overlay_title_, title);
+  if (text != lv_label_get_text(overlay_text_)) lv_label_set_text(overlay_text_, text.c_str());
+  lv_obj_remove_flag(overlay_, LV_OBJ_FLAG_HIDDEN);
 }
 
 void Screen::draw_tabs(const Snapshot& s) {

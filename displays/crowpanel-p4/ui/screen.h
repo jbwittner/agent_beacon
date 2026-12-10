@@ -52,6 +52,7 @@ class Screen {
   void draw(const Link& link);
   void draw_tabs(const Snapshot& s);
   void draw_page(const Snapshot& s);
+  void full_screen(const char* title, const std::string& text);
 
   Pager pager_{kHomeAfterMs};
   uint64_t now_ = 0;
