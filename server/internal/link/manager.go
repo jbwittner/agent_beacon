@@ -22,6 +22,8 @@ import (
 // États d'un port (Status.State), en français, montrés tels quels.
 const (
 	StateLinked     = "relié"
+	StateOpening    = "ouverture du port"
+	StateOpenStuck  = "ouverture bloquée"
 	StateWaitHello  = "attente du hello"
 	StateNoHello    = "aucun afficheur (pas de hello)"
 	StateProtocol   = "refusé (protocole)"
@@ -97,6 +99,14 @@ type Manager struct {
 	changed  chan struct{} // un état a changé : OnChange à appeler
 	shown    string        // empreinte des états à la dernière annonce
 }
+
+// OpenStuckAfter : une ouverture qui n'a pas rendu la main après ce délai est
+// montrée « ouverture bloquée » : le pilote USB-série est coincé (vu avec le
+// CH340K du CrowPanel sous macOS), seul un rebranchement le débloque.
+const OpenStuckAfter = 5 * time.Second
+
+// ReasonOpenStuck : raison montrée pour une ouverture bloquée.
+const ReasonOpenStuck = "le pilote ne rend pas la main : débrancher et rebrancher la carte"
 
 // portState : un port du relevé et ce qu'on a le droit d'en faire.
 type portState struct {
@@ -219,6 +229,14 @@ func (m *Manager) Run(ctx context.Context) {
 func (m *Manager) tick() {
 	m.mu.Lock()
 	defer m.mu.Unlock()
+	now := m.now()
+	for path := range m.links {
+		ps := m.seen[path]
+		if ps != nil && ps.st.State == StateOpening && now.Sub(ps.st.Since) >= OpenStuckAfter {
+			ps.st.set(StateOpenStuck, ReasonOpenStuck, now)
+			m.logf("afficheur %s : ouverture bloquée depuis %s, %s", path, OpenStuckAfter, ReasonOpenStuck)
+		}
+	}
 	for _, l := range m.links {
 		signal(l.wake)
 	}
@@ -562,13 +580,27 @@ func (m *Manager) start(ps *portState, now time.Time) {
 	m.links[l.path] = l
 	ps.retryAt = time.Time{}
 	ps.st = Status{Port: l.path}
-	ps.st.set(StateWaitHello, "", now)
+	ps.st.set(StateOpening, "", now)
 	ctx := m.ctx
 	m.wg.Add(1)
 	go func() {
 		defer m.wg.Done()
 		l.run(ctx)
 	}()
+}
+
+// opened : le port de la liaison l est ouvert ; il attend son hello.
+func (m *Manager) opened(l *link) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	ps := m.seen[l.path]
+	if ps == nil || m.links[l.path] != l {
+		return
+	}
+	if ps.st.State == StateOpening || ps.st.State == StateOpenStuck {
+		ps.st.set(StateWaitHello, "", m.now())
+		m.publish()
+	}
 }
 
 // stopLink (verrou tenu) : demande la fermeture ; la première fin demandée

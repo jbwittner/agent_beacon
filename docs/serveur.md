@@ -173,7 +173,11 @@ Les tests ouvrent le côté esclave d'un pseudo-terminal (`pty.Pair`), jamais un
 
 ```mermaid
 stateDiagram-v2
-    [*] --> attente : port ouvert (lecture seule)
+    [*] --> ouverture : candidat
+    ouverture --> attente : port ouvert (lecture seule)
+    ouverture --> bloquée : 5 s sans retour du pilote
+    bloquée --> attente : port enfin ouvert
+    bloquée --> [*] : débranché (rebrancher la carte)
     attente --> relié : hello valide
     attente --> aucun_hello : 45 s sans hello
     attente --> refusé : protocole différent / id déjà relié (error envoyé)
@@ -189,6 +193,7 @@ stateDiagram-v2
     libéré --> [*] : Resume, ResumePort ou rebranchement
 ```
 
+- **Ouverture** : un port candidat est « ouverture du port » jusqu'au retour de l'ouverture, puis « attente du hello ». Une ouverture qui ne rend pas la main en 5 s (`OpenStuckAfter`) est montrée « ouverture bloquée » avec la consigne « débrancher et rebrancher la carte », et le journal le dit : un pilote USB-série coincé ne se débloque qu'au rebranchement (vu avec le CH340K du CrowPanel sous macOS, plus rien ne passait dans aucun sens et l'ouverture attendait indéfiniment).
 - **Rien n'est écrit avant un `hello` valide** : la liaison lit seulement ; le journal de démarrage de la carte (lignes non JSON, lignes de plus de 1 Kio) et tout autre message sont ignorés. Un `hello` à l'`id` invalide est ignoré comme tout message invalide.
 - `hello` accepté : fiche enregistrée (`Store.Hello` : créée au premier, modèle, firmware et dernière vue mis à jour), réglages tirés de la fiche (`Store.Settings`), `protocol.Stream` neuf, instantané `seq` 1 aussitôt (rien ne sonne), puis à chaque changement du cœur et toutes les 10 s. Un nouveau `hello` recommence la liaison. Deux ports qui annoncent le même `id` : le second reçoit `error` (« Identifiant déjà relié par un autre port : … ») et est fermé ; si la liaison qui tient l'`id` est déjà en fermeture (écran passé d'un port à l'autre, carte figée rouverte), le `hello` est seulement ignoré et le suivant relie.
 - **Qui peut décider** : une `decision` n'est transmise au cœur que si l'écran a annoncé `can_reply`, reçoit la rubrique `requests`, et que la demande figurait avec cette réponse dans le **dernier instantané envoyé à cet écran** ; sinon `result` refusé (« Cet écran ne peut pas répondre à cette demande »), rien n'est décidé. Le cœur applique ensuite ses propres règles (pause, première décision gagne) ; l'origine dans le journal est « afficheur <nom> ». La décision s'exécute hors de la boucle de la liaison (qui continue de lire et de battre) ; l'instantané qu'elle provoque part après le `result`. Un `dismiss` n'est accepté que pour une notification du dernier instantané (« Cette notification n'est pas sur cet écran » sinon).

@@ -66,3 +66,17 @@ func TestDisplayReleasedPortRow(t *testing.T) {
 		t.Errorf("non demandé : %v", links.Calls())
 	}
 }
+
+// Ouverture bloquée dans le pilote : badge d'erreur et consigne de
+// rebrancher ; ouverture en cours : badge d'attente.
+func TestDisplayOpenStuckRow(t *testing.T) {
+	s, _, links, _ := displaySetup(t)
+	links.mu.Lock()
+	links.status[3] = link.Status{Port: portD, State: link.StateOpenStuck, Reason: link.ReasonOpenStuck}
+	links.mu.Unlock()
+	wantIn(t, "ouverture bloquée", portRow(t, displaysPage(t, s), portD), `badge error">ouverture bloquée`, "débrancher et rebrancher")
+	links.mu.Lock()
+	links.status[3] = link.Status{Port: portD, State: link.StateOpening}
+	links.mu.Unlock()
+	wantIn(t, "ouverture", portRow(t, displaysPage(t, s), portD), `badge starting">ouverture du port`)
+}

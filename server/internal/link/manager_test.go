@@ -557,3 +557,30 @@ func TestManagerResumePortNotReleased(t *testing.T) {
 	d.send(hello("rond-1", true))
 	r.waitState(pathA, StateLinked)
 }
+
+// Ouverture qui ne rend pas la main (pilote USB-série coincé, vu avec le
+// CH340K du CrowPanel) : « ouverture du port », puis « ouverture bloquée »
+// avec la consigne de rebrancher ; jamais « attente du hello » tant que le
+// port n'est pas ouvert.
+func TestManagerOpenStuck(t *testing.T) {
+	r := newRig(t, "")
+	hold := make(chan struct{})
+	r.op.mu.Lock()
+	r.op.hold = map[string]chan struct{}{pathA: hold}
+	r.op.mu.Unlock()
+	r.m.Ports([]usb.Port{round(pathA)})
+	r.waitState(pathA, StateOpening)
+	r.advance(OpenStuckAfter - time.Second)
+	if s := r.status(pathA); s.State != StateOpening {
+		t.Errorf("trop tôt : %+v", s)
+	}
+	r.advance(2 * time.Second)
+	if s := r.waitState(pathA, StateOpenStuck); !strings.Contains(s.Reason, "rebrancher") {
+		t.Errorf("raison : %+v", s)
+	}
+	close(hold)
+	d := r.op.next(pathA)
+	r.waitState(pathA, StateWaitHello)
+	d.send(hello("rond-1", true))
+	r.waitState(pathA, StateLinked)
+}

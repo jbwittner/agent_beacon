@@ -156,6 +156,7 @@ type opener struct {
 	mu    sync.Mutex
 	calls map[string]int
 	fail  map[string]error
+	hold  map[string]chan struct{} // ouverture bloquée jusqu'à la fermeture du canal (pilote coincé)
 	ready map[string]chan *display
 	t     *testing.T
 }
@@ -168,6 +169,12 @@ func (o *opener) ch(path string) chan *display {
 }
 
 func (o *opener) open(path string) (serial.Port, error) {
+	o.mu.Lock()
+	hold := o.hold[path]
+	o.mu.Unlock()
+	if hold != nil {
+		<-hold
+	}
 	o.mu.Lock()
 	defer o.mu.Unlock()
 	o.calls[path]++

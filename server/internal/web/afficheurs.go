@@ -314,9 +314,9 @@ func portClass(state string) string {
 	switch {
 	case state == link.StateLinked:
 		return "ok"
-	case state == link.StateWaitHello, state == link.StateCandidate, state == link.StateReleased:
+	case state == link.StateWaitHello, state == link.StateCandidate, state == link.StateReleased, state == link.StateOpening:
 		return "starting"
-	case state == link.StateBroken, blocked(state):
+	case state == link.StateBroken, state == link.StateOpenStuck, blocked(state):
 		return "error"
 	}
 	return "stopped"
