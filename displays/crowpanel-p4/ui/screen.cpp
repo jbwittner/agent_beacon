@@ -133,6 +133,21 @@ Screen::Screen() {
   lv_label_set_long_mode(message_text_, LV_LABEL_LONG_DOT);
   lv_obj_add_flag(message_, LV_OBJ_FLAG_HIDDEN);
 
+  // Qui est en cause dans l'alerte : bande de la couleur de sa sorte, à la
+  // place du message (au-dessus quand il y en a un), sur toutes les pages,
+  // tant que l'alerte n'est pas vue. La toucher ouvre le détail : à l'appui,
+  // car le toucher marque aussi l'alerte vue et cache la bande avant le
+  // relâcher.
+  alert_band_ = box(scr);
+  lv_obj_set_size(alert_band_, kWidth - 2 * tui::kPad, 52);
+  lv_obj_set_style_radius(alert_band_, 8, 0);
+  lv_obj_set_style_border_width(alert_band_, 1, 0);
+  lv_obj_set_style_bg_opa(alert_band_, LV_OPA_COVER, 0);
+  lv_obj_set_style_bg_color(alert_band_, tui::kBg, 0);
+  lv_obj_add_flag(alert_band_, LV_OBJ_FLAG_CLICKABLE);
+  lv_obj_add_event_cb(alert_band_, on_alert, LV_EVENT_PRESSED, this);
+  lv_obj_add_flag(alert_band_, LV_OBJ_FLAG_HIDDEN);
+
   // Détail d'une session, par-dessus la page, sous le plein écran.
   detail_view_ = std::make_unique<DetailView>(lv_layer_top());
 
@@ -213,6 +228,7 @@ void Screen::show(Link& link, uint64_t now_ms) {
   pager_.tick(now_ms);
   if (pager_.index() != before) dirty_ = true;
   watch_alert(link, now_ms);
+  draw_alert(link);
   if (!drawn_ || link.revision() != revision_ || dirty_) {
     drawn_ = true;
     revision_ = link.revision();
@@ -482,6 +498,44 @@ void Screen::watch_alert(const Link& link, uint64_t now_ms) {
     }
   }
   pulse_kind_ = kind;
+}
+
+// draw_alert : le bandeau de l'alerte, refait seulement quand ce qu'il dit
+// change. Ligne 1 : sorte, titre, depuis, « +N à voir » ; ligne 2 : la
+// session.
+void Screen::draw_alert(const Link& link) {
+  AlertItem it;
+  bool on = link.state() == Link::State::Linked && alert_.top(link.snapshot(), it);
+  bool message = on && !link.snapshot().message.empty();
+  std::string key;
+  if (on) {
+    key = it.kind + '\n' + it.title + '\n' + it.session + '\n' + it.since_text + '\n' + std::to_string(it.more) + (message ? "\nm" : "");
+  }
+  if (key == alert_key_) return;
+  alert_key_ = key;
+  alert_item_ = it;
+  if (!on) {
+    lv_obj_add_flag(alert_band_, LV_OBJ_FLAG_HIDDEN);
+    return;
+  }
+  lv_obj_clean(alert_band_);
+  lv_color_t color = pulse_color(it.kind);
+  lv_obj_set_style_border_color(alert_band_, color, 0);
+  lv_obj_set_pos(alert_band_, tui::kPad, kStatusTop - 4 - 52 - (message ? 56 : 0));
+  int inner = kWidth - 2 * tui::kPad - 28;
+  std::vector<tui::Run> first = {{std::string(notice_glyph(it.kind)) + " " + it.title, color, true},
+                                 {"  " + it.since_text, tui::kDim, false, true}};
+  if (it.more > 0) first.push_back({"  +" + std::to_string(it.more) + " à voir", color});
+  lv_obj_set_pos(tui::line(alert_band_, first, inner), 14, 4);
+  lv_obj_set_pos(tui::line(alert_band_, {{"  " + it.session, tui::kText, false, true}, {"  toucher : détail", tui::kDim}}, inner), 14,
+                 4 + tui::kLine);
+  lv_obj_remove_flag(alert_band_, LV_OBJ_FLAG_HIDDEN);
+}
+
+void Screen::on_alert(lv_event_t* e) {
+  auto* self = static_cast<Screen*>(lv_event_get_user_data(e));
+  if (self->alert_item_.session_id.empty() && self->alert_item_.notice_id.empty()) return;
+  self->open(self->alert_item_.session_id, self->alert_item_.notice_id);
 }
 
 // draw_banners : pause (dans la rangée des onglets) et message du serveur.

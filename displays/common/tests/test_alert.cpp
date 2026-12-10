@@ -107,3 +107,83 @@ TEST(alert_liaison_perdue_oublie_tout) {
   a.seen(s);  // premier instantané de la nouvelle liaison
   CHECK(a.kind().empty());
 }
+
+TEST(alert_top_dit_qui) {
+  Alert a;
+  Snapshot s;
+  beacon::AlertItem it;
+  a.seen(s);
+  CHECK(!a.top(s, it));
+  Notification n = notice("claude-code/sess-5#1", "done");
+  n.title = "Terminé";
+  n.session = "agent_beacon · Corriger les tests e2e";
+  n.since_text = "à l’instant";
+  n.session_id = "claude-code/sess-5";
+  s.notifications.push_back(n);
+  a.seen(s);
+  CHECK(a.top(s, it));
+  CHECK_EQ(it.kind, std::string("done"));
+  CHECK_EQ(it.title, std::string("Terminé"));
+  CHECK_EQ(it.session, std::string("agent_beacon · Corriger les tests e2e"));
+  CHECK_EQ(it.since_text, std::string("à l’instant"));
+  CHECK_EQ(it.session_id, std::string("claude-code/sess-5"));
+  CHECK_EQ(it.notice_id, std::string("claude-code/sess-5#1"));
+  CHECK_EQ(it.more, size_t(0));
+  a.touch();
+  CHECK(!a.top(s, it));
+}
+
+TEST(alert_top_ordre_de_l_instantane_et_autres) {
+  // L'instantané range la plus urgente d'abord : top suit cet ordre et ne
+  // montre que ce qui est à voir ; more compte le reste.
+  Alert a;
+  Snapshot s;
+  s.notifications.push_back(notice("vieille", "done"));  // déjà là : vue
+  a.seen(s);
+  s.notifications.insert(s.notifications.begin(), notice("echec", "failed"));
+  s.notifications.push_back(notice("fin", "done"));
+  a.seen(s);
+  beacon::AlertItem it;
+  CHECK(a.top(s, it));
+  CHECK_EQ(it.notice_id, std::string("echec"));
+  CHECK_EQ(it.more, size_t(1));
+  s.notifications.erase(s.notifications.begin());  // échec acquitté ailleurs
+  a.seen(s);
+  CHECK(a.top(s, it));
+  CHECK_EQ(it.notice_id, std::string("fin"));
+  CHECK_EQ(it.more, size_t(0));
+}
+
+TEST(alert_top_la_plus_urgente_comme_kind) {
+  // Instantané où une fin précède un échec : le bandeau montre l'échec,
+  // comme la couleur du bord.
+  Alert a;
+  Snapshot s;
+  a.seen(s);
+  s.notifications.push_back(notice("fin", "done"));
+  s.notifications.push_back(notice("echec", "failed"));
+  a.seen(s);
+  beacon::AlertItem it;
+  CHECK(a.top(s, it));
+  CHECK_EQ(it.notice_id, std::string("echec"));
+  CHECK_EQ(it.kind, a.kind());
+  CHECK_EQ(it.more, size_t(1));
+}
+
+TEST(alert_top_demande_seule) {
+  Alert a;
+  Snapshot s;
+  a.seen(s);
+  Request r = request("r1", "permission");
+  r.title = "Autorisation demandée";
+  r.session = "agent_beacon · Revue nocturne";
+  r.session_id = "claude-code/sess-4";
+  s.requests.push_back(r);
+  a.seen(s);
+  beacon::AlertItem it;
+  CHECK(a.top(s, it));
+  CHECK_EQ(it.kind, std::string("permission"));
+  CHECK_EQ(it.session, std::string("agent_beacon · Revue nocturne"));
+  CHECK_EQ(it.session_id, std::string("claude-code/sess-4"));
+  CHECK(it.notice_id.empty());
+}

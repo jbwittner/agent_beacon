@@ -111,7 +111,8 @@ func TestDisplayExamples(t *testing.T) {
 	if round.Model != ModelRound || round.CanReply || !slices.Equal(round.Sections, []Section{SectionQuotas, SectionAgents, SectionNotifications, SectionRequests, SectionSessions}) {
 		t.Errorf("rond : %+v", round)
 	}
-	if panel.Model != ModelCrowPanel || !panel.CanReply || !slices.Equal(panel.Sections, Catalog[:len(Catalog)-1]) {
+	// Depuis S32 le CrowPanel n'annonce plus quota_history (plus de courbes).
+	if panel.Model != ModelCrowPanel || !panel.CanReply || !slices.Equal(panel.Sections, []Section{SectionQuotas, SectionAgents, SectionTools, SectionNotifications, SectionRequests, SectionSessions}) {
 		t.Errorf("CrowPanel : %+v", panel)
 	}
 }

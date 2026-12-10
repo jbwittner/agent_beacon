@@ -106,7 +106,7 @@ Captures : `./dev.sh captures crowpanel-p4 -o docs/afficheurs/crowpanel-p4 displ
 ### Alertes, pause, heure
 
 - **Comptes à rebours** : une ligne d'agent ou une session qui attend une permission montre « ◆ … 3:25 » (« attend 3:25 » sur la page d'outil), le temps avant que le serveur rende la main à l'outil sans décision, et une fine barre qui se vide. Ils avancent sur place chaque seconde (l'écran décompte `remaining_s` du dernier instantané) sans redessiner la page.
-- **Alerte** : une demande ou une notification jamais vue sur la liaison (`displays/common/alert.*`) fait pulser le bord de l'écran dans la couleur de la plus urgente — ambre pour une permission, bleu pour une question, rouge pour un échec, vert quand un agent a terminé —, par-dessus tout sauf « Déconnecté », **jusqu'à ce qu'on touche l'écran** ou que la notification disparaisse (acquittée ailleurs, session reprise) ; pas au premier instantané après la connexion (rien n'est neuf). Tant qu'elle est à voir, l'économiseur reste éteint. Elle ne dépend pas du son : un écran muet (case « Son » décochée dans sa fiche) avertit quand même. Le son est demandé en même temps quand il n'est pas coupé (`sound` ; « ♪ son : permission » sur la sortie du simulateur, haut-parleur de la carte en S23).
+- **Alerte** : une demande ou une notification jamais vue sur la liaison (`displays/common/alert.*`) fait pulser le bord de l'écran dans la couleur de la plus urgente — ambre pour une permission, bleu pour une question, rouge pour un échec, vert quand un agent a terminé —, par-dessus tout sauf « Déconnecté », **jusqu'à ce qu'on touche l'écran** ou que la notification disparaisse (acquittée ailleurs, session reprise) ; pas au premier instantané après la connexion (rien n'est neuf). Pendant ce temps, un **bandeau** de la même couleur, juste au-dessus de la barre d'état (au-dessus du message du serveur s'il y en a un), sur toutes les pages, dit qui est en cause : « ✓ Terminé · à l'instant · +2 à voir » puis la session (« agent_beacon · Corriger les tests e2e ») ; il montre la plus urgente, la même que la couleur du bord. Le toucher ouvre le détail de cette notification (à l'appui : le toucher marque aussi l'alerte vue) ; toucher ailleurs la marque vue sans rien ouvrir. Tant qu'elle est à voir, l'économiseur reste éteint. Elle ne dépend pas du son : un écran muet (case « Son » décochée dans sa fiche) avertit quand même. Le son est demandé en même temps quand il n'est pas coupé (`sound` ; « ♪ son : permission » sur la sortie du simulateur, haut-parleur de la carte en S23).
 - **Pause** (`paused`, S33) : « ‖ EN PAUSE » ambre dans la rangée des onglets, après le dernier, et « pause : aucune décision acceptée » à la place de l'aide dans la barre d'état ; on peut encore ouvrir le détail, le serveur refuse les décisions.
 - **Message du serveur** (`message`, S33) : bande ambre de deux lignes au plus (coupée par « … ») juste au-dessus de la barre d'état, qu'elle ne cache pas.
 - **Heure** : à droite des onglets, celle du serveur (`clock_s`) que l'écran fait avancer entre deux instantanés ; rien si elle est inconnue.
@@ -115,6 +115,10 @@ Captures : `./dev.sh captures crowpanel-p4 -o docs/afficheurs/crowpanel-p4 displ
 | Comptes à rebours | Alerte : demande | Alerte : agent terminé |
 | --- | --- | --- |
 | ![Comptes à rebours](crowpanel-p4/rebours.png) | ![Alerte, demande](crowpanel-p4/alerte.png) | ![Alerte, agent terminé](crowpanel-p4/alerte-fin.png) |
+
+| Bandeau touché : détail de la fin | Plusieurs à voir : la plus urgente |
+| --- | --- |
+| ![Détail ouvert depuis le bandeau](crowpanel-p4/alerte-detail.png) | ![Échec montré avant les fins, +2 à voir](crowpanel-p4/tout-notifications.png) |
 
 | Pause | Message du serveur |
 | --- | --- |

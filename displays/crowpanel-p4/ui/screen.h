@@ -78,6 +78,8 @@ class Screen {
   void draw_page(const Snapshot& s);
   void open(const std::string& session_id, const std::string& notice_id);
   void watch_alert(const Link& link, uint64_t now_ms);
+  void draw_alert(const Link& link);
+  static void on_alert(lv_event_t* e);
   void draw_banners(const Snapshot& s);
   void draw_clock(const Link& link, uint64_t now_ms);
   void draw_status(const Snapshot& s);
@@ -106,6 +108,9 @@ class Screen {
   lv_obj_t* pulse_ = nullptr;         // bord pulsé de l'alerte (lv_layer_top), non cliquable
   Alert alert_;                      // demandes et notifications nouvelles, à voir
   std::string pulse_kind_;           // sorte montrée par le bord ; vide : caché
+  lv_obj_t* alert_band_ = nullptr;   // qui est en cause : bandeau au-dessus de la barre d'état
+  AlertItem alert_item_;             // ce qu'il montre (ouvert en le touchant)
+  std::string alert_key_;            // contenu dessiné : refait seulement s'il change
   uint32_t watched_revision_ = 0;
   lv_obj_t* pause_ = nullptr;        // pause : « ‖ EN PAUSE » dans la rangée des onglets
   lv_obj_t* message_ = nullptr;      // message du serveur : bande au-dessus de la barre d'état
