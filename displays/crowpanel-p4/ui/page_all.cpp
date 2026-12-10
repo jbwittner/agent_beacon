@@ -133,18 +133,24 @@ int quotas(lv_obj_t* parent, const Snapshot& s, std::vector<std::unique_ptr<Masc
   return height;
 }
 
-// agent : un agent qui travaille ou attend, en y ; r : sa demande en attente.
+// agent : une session listée, en y : qui travaille, qui attend (r : sa
+// demande en attente), ou au repos depuis peu (en gris, rouge pour un échec).
 lv_obj_t* agent(lv_obj_t* parent, int y, int width, const Session& x, const Request* r, Countdowns& countdowns) {
   bool waiting = x.state == "waiting";
+  bool resting = !is_active(x);
   lv_obj_t* it = item(parent, y, width, waiting);
   int inner = width - 16;
   lv_color_t who = palette::provider_color(x.provider);
   bool counting = waiting && r && r->remaining_s >= 0;
-  std::string right = waiting ? (counting ? clock_text(r->remaining_s) : x.state_label) : x.duration;
+  std::string right = waiting || resting ? (counting ? clock_text(r->remaining_s) : x.state_label) : x.duration;
+  lv_color_t rest = x.state == "failed" ? tui::kRed : tui::kDim;
+  lv_color_t glyph = waiting ? tui::kAmber : resting ? rest : who;
+  lv_color_t title = waiting ? tui::kAmber : resting ? tui::kDim : tui::kText;
+  lv_color_t side = waiting ? tui::kAmber : resting ? rest : tui::kDim;
   lv_obj_t* first = tui::line(it,
-                              {{std::string(state_glyph(x.state)) + " ", waiting ? tui::kAmber : who, waiting},
-                               {session_title(x), waiting ? tui::kAmber : tui::kText, waiting, true},
-                               {"  " + right, waiting ? tui::kAmber : tui::kDim, waiting}},
+                              {{std::string(state_glyph(x.state)) + " ", glyph, waiting},
+                               {session_title(x), title, waiting, true},
+                               {"  " + right, side, waiting}},
                               inner);
   std::vector<tui::Run> sub{{"  " + join({x.label, x.project, x.model, x.context}), tui::kDim, false, true}};
   if (!x.via.empty()) sub.push_back({"  " + x.via, who});
@@ -182,13 +188,16 @@ void PageAll::build(lv_obj_t* parent, const Snapshot& s, const Opener& open) {
   int height = int(lv_obj_get_style_height(parent, LV_PART_MAIN)) - top;
   int inner = height - kFrameChrome;
 
-  // Agents en cours (qui attend d'abord : ordre du serveur) ; les sessions au
-  // repos ne sont que comptées dans la barre d'état.
+  // Agents en cours (qui attend d'abord : ordre du serveur), puis les sessions
+  // au repos depuis peu (recent, serveur) ; les autres ne sont que comptées
+  // dans la barre d'état.
   std::vector<const Session*> active;
+  size_t running = 0;
   for (const auto& x : s.sessions) {
-    if (is_active(x)) active.push_back(&x);
+    if (is_listed(x)) active.push_back(&x);
+    if (is_active(x)) ++running;
   }
-  lv_obj_t* agents = tui::frame(parent, "agents en cours · " + std::to_string(active.size()), 0, top);
+  lv_obj_t* agents = tui::frame(parent, "agents en cours · " + std::to_string(running), 0, top);
   lv_obj_set_size(agents, kAgentsWidth, height);
   int agents_inner = kAgentsWidth - kFrameSides;
   if (active.empty()) below(agents, 0, agents_inner, "Aucun agent en cours.");
