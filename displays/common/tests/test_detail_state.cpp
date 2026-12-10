@@ -94,24 +94,70 @@ TEST(detail_demande_disparue_plus_de_boutons) {
   CHECK_EQ(b.d.feedback(b.now), std::string("Demande d\xC3\xA9j\xC3\xA0 trait\xC3\xA9""e."));
 }
 
+// Titre de la session de la demande de l'exemple (sess-1).
+const std::string kTitle = "Protocole des afficheurs";
+
 TEST(detail_un_seul_envoi_puis_resultat) {
   Bench b;
   b.d.open_session("claude-code/sess-1");
   CHECK(b.d.decide(b.link, kAllowOnce, b.now) == Link::Gesture::Sent);
   CHECK_EQ(b.sent.size(), size_t(1));
   CHECK(b.d.busy());
-  CHECK_EQ(b.d.feedback(b.now), std::string("Envoy\xC3\xA9\xE2\x80\xA6"));
-  // Appuis répétés pendant l'attente : rien de plus.
-  b.d.decide(b.link, kAllowOnce, b.now);
-  b.d.decide(b.link, kDeny, b.now);
+  CHECK_EQ(b.d.status(b.now), "envoi\xE2\x80\xA6 · " + kTitle);
+  CHECK(b.d.tone(b.now) == DetailState::Tone::Neutral);
+  // Appuis répétés pendant l'attente : rien de plus, et ce n'est pas « parti ».
+  CHECK(b.d.decide(b.link, kAllowOnce, b.now) == Link::Gesture::NotSent);
+  CHECK(b.d.decide(b.link, kDeny, b.now) == Link::Gesture::NotSent);
   CHECK_EQ(b.sent.size(), size_t(1));
   b.receive(kResultOk);
   Result r;
   CHECK(b.link.take_result(r));
   b.d.on_result(r, b.now);
   CHECK(!b.d.busy());
-  CHECK_EQ(b.d.feedback(b.now), std::string("Autoris\xC3\xA9"));
-  CHECK_EQ(b.d.feedback(b.now + 3000), std::string(""));
+  CHECK_EQ(b.d.status(b.now), "\xE2\x9C\x93 Autoris\xC3\xA9""e · " + kTitle);
+  CHECK(b.d.tone(b.now) == DetailState::Tone::Ok);
+  CHECK_EQ(b.d.status(b.now + 3000), std::string(""));
+}
+
+// Le détail se ferme dès que le geste part : le résultat arrive détail
+// fermé et s'affiche dans la barre d'état.
+TEST(detail_ferme_le_geste_continue) {
+  Bench b;
+  b.d.open_session("claude-code/sess-1");
+  CHECK(b.d.decide(b.link, kDeny, b.now) == Link::Gesture::Sent);
+  b.d.close();
+  CHECK(!b.d.is_open());
+  CHECK(b.d.busy());
+  CHECK_EQ(b.d.status(b.now), "envoi\xE2\x80\xA6 · " + kTitle);
+  b.d.on_result(Result{"decision", "claude-code/toolu_01ABCD", true, ""}, b.now + 200);
+  CHECK_EQ(b.d.status(b.now + 200), "\xE2\x9C\x97 Refus\xC3\xA9""e · " + kTitle);
+}
+
+// Un geste à la fois : pendant l'attente du résultat de A, le détail de B ne
+// fait rien partir et dit pourquoi ; le résultat de A ne s'affiche pas dans
+// le détail de B.
+TEST(detail_un_geste_a_la_fois) {
+  Bench b;
+  b.d.open_session("claude-code/sess-1");
+  b.d.decide(b.link, kAllowOnce, b.now);
+  b.d.close();
+  b.d.open_notice("claude-code/sess-3#1796810400");
+  CHECK(b.d.dismiss(b.link, b.now + 100) == Link::Gesture::NotSent);
+  CHECK_EQ(b.sent.size(), size_t(1));
+  CHECK_EQ(b.d.feedback(b.now + 100), std::string("D\xC3\xA9""cision pr\xC3\xA9""c\xC3\xA9""dente en cours."));
+  b.d.on_result(Result{"decision", "claude-code/toolu_01ABCD", true, ""}, b.now + 200);
+  CHECK(b.d.is_open());
+  CHECK_EQ(b.d.feedback(b.now + 200, "claude-code/sess-3#1796810400"), std::string(""));
+  CHECK_EQ(b.d.status(b.now + 200), "\xE2\x9C\x93 Autoris\xC3\xA9""e · " + kTitle);
+}
+
+TEST(detail_lien_perdu_oublie_tout) {
+  Bench b;
+  b.d.open_session("claude-code/sess-1");
+  b.d.decide(b.link, kAllowOnce, b.now);
+  b.d.reset();
+  CHECK(!b.d.is_open() && !b.d.busy());
+  CHECK_EQ(b.d.status(b.now), std::string(""));
 }
 
 TEST(detail_refus_du_serveur_en_pause) {
@@ -120,7 +166,8 @@ TEST(detail_refus_du_serveur_en_pause) {
   b.d.decide(b.link, kDeny, b.now);
   Result r{"decision", "claude-code/toolu_01ABCD", false, "En pause : aucune d\xC3\xA9""cision accept\xC3\xA9""e"};
   b.d.on_result(r, b.now);
-  CHECK_EQ(b.d.feedback(b.now), r.text);
+  CHECK_EQ(b.d.status(b.now), "\xE2\x9C\x97 " + r.text + " · " + kTitle);
+  CHECK(b.d.tone(b.now) == DetailState::Tone::Error);
   // Un résultat pour un autre geste ne compte pas.
   b.d.decide(b.link, kDeny, b.now);
   b.d.on_result(Result{"decision", "autre", true, ""}, b.now);
@@ -135,7 +182,8 @@ TEST(detail_sans_resultat_apres_10_s) {
   CHECK(b.d.busy());
   b.d.tick(b.now + 10000);
   CHECK(!b.d.busy());
-  CHECK_EQ(b.d.feedback(b.now + 10000), std::string("Pas de r\xC3\xA9ponse du serveur."));
+  CHECK_EQ(b.d.status(b.now + 10000), "Pas de r\xC3\xA9ponse du serveur · " + kTitle);
+  CHECK(b.d.tone(b.now + 10000) == DetailState::Tone::Error);
 }
 
 TEST(detail_acquitter_une_fin) {
@@ -143,12 +191,9 @@ TEST(detail_acquitter_une_fin) {
   b.d.open_notice("claude-code/sess-3#1796810400");
   CHECK(b.d.dismiss(b.link, b.now) == Link::Gesture::Sent);
   CHECK(b.sent.size() == 1 && b.sent[0].find("\"dismiss\"") != std::string::npos);
-  b.d.on_result(Result{"dismiss", "claude-code/sess-3#1796810400", true, ""}, b.now);
-  CHECK_EQ(b.d.feedback(b.now), std::string("Acquitt\xC3\xA9"));
-  // Fermer oublie tout.
   b.d.close();
-  CHECK(!b.d.is_open() && !b.d.busy());
-  CHECK_EQ(b.d.feedback(b.now), std::string(""));
+  b.d.on_result(Result{"dismiss", "claude-code/sess-3#1796810400", true, ""}, b.now);
+  CHECK_EQ(b.d.status(b.now), std::string("\xE2\x9C\x93 Acquitt\xC3\xA9""e · Ranger les brouillons"));
 }
 
 TEST(detail_decidee_plus_rien_ne_part) {
@@ -160,12 +205,13 @@ TEST(detail_decidee_plus_rien_ne_part) {
   CHECK(b.link.take_result(r));
   b.d.on_result(r, b.now);
   // L'instantané suivant n'est pas encore là : la demande est toujours
-  // montrée, mais décidée ; un nouvel appui n'envoie rien.
+  // montrée, mais décidée ; un nouvel appui n'envoie rien (elle est déjà
+  // acceptée : le détail peut se fermer).
   DetailState::View v = b.view();
   CHECK(v.request && b.d.decided(*v.request));
   CHECK(b.d.decide(b.link, kDeny, b.now + 500) == Link::Gesture::Sent);
   CHECK_EQ(b.sent.size(), size_t(1));
-  CHECK_EQ(b.d.feedback(b.now + 500), std::string("Autoris\xC3\xA9"));
+  CHECK_EQ(b.d.status(b.now + 500), "\xE2\x9C\x93 Autoris\xC3\xA9""e · " + kTitle);
 }
 
 // Le geste vise la demande que le panneau montrait : si une autre l'a
@@ -179,13 +225,12 @@ TEST(detail_geste_lie_a_la_demande_dessinee) {
   CHECK_EQ(b.sent.size(), size_t(1));
 }
 
-// Le texte de retour ne vaut que pour la demande (ou notification) dont il
-// parle : une nouvelle demande de la même session ne montre pas « Autorisé ».
-TEST(detail_retour_lie_a_sa_demande) {
+// La raison d'un geste qui n'est pas parti ne vaut que pour la demande (ou
+// notification) dont elle parle.
+TEST(detail_raison_liee_a_sa_demande) {
   Bench b;
   b.d.open_session("claude-code/sess-1");
-  b.d.decide(b.link, kAllowOnce, b.now, "claude-code/toolu_01ABCD");
-  b.d.on_result(Result{"decision", "claude-code/toolu_01ABCD", true, ""}, b.now);
-  CHECK_EQ(b.d.feedback(b.now, "claude-code/toolu_01ABCD"), std::string("Autoris\xC3\xA9"));
+  b.d.decide(b.link, kAllowOnce, b.now, "claude-code/autre");
+  CHECK(!b.d.feedback(b.now, "claude-code/autre").empty());
   CHECK_EQ(b.d.feedback(b.now, "claude-code/toolu_02"), std::string(""));
 }
