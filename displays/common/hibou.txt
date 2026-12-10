@@ -1,0 +1,42 @@
+# hibou.txt — la mascotte d'Agent Beacon (13 × 14), référence unique.
+# Copies vérifiées par test : displays/common/owl_pose.cpp,
+# server/internal/owl/owl.go, menubar/internal/icon/icon.go.
+[grille]
+D...........D
+DD.........DD
+BDBBBBBBBBBDB
+BBFFFFBFFFFBB
+BFYYYFBFYYYFB
+BFYKYFOFYKYFB
+BFYYYFOFYYYFB
+BBFFFBBBFFFBB
+DBLLLLLLLLLBD
+DBLBLBLBLBLBD
+DBLLLLLLLLLBD
+.DBLBLBLBLBD.
+..DBBBBBBBD..
+...OO...OO...
+[couleurs]
+D 5E3A1A
+B 8B5A2B
+F C9A06A
+L E3C79A
+Y F2C14E
+K 1A1A1A
+O E8762C
+[gris]
+D 4A4A4A
+B 6E6E6E
+F 9A9A9A
+L B5B5B5
+Y C8C8C8
+K 1A1A1A
+O 858585
+[ferme]
+4 BFFFFFBFFFFFB
+5 BFKKKFOFKKKFB
+6 BFFFFFOFFFFFB
+[gauche]
+5 BFKYYFOFKYYFB
+[droite]
+5 BFYYKFOFYYKFB
