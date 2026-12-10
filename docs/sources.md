@@ -77,6 +77,20 @@ Claude Code écrit le fil de chaque session dans un fichier JSONL (`transcript_p
 
 Les réponses des sous-agents (`isSidechain`) et les messages produits par Claude Code lui-même (modèle `<synthetic>`) ne comptent ni pour le modèle ni pour le contexte. Un chemin de transcript n'est retenu que s'il est absolu, propre et finit en `.jsonl` ; il n'est que lu, pour ces quelques champs.
 
+**Détail de la session** (S34, montré seulement quand une vue l'a ouverte : page `/?session=`) : la même lecture tire au passage un résumé de son activité, sans ouvrir aucun fichier de plus ; `Detail` (capacité `detail` de la source) en rend la dernière copie sans rien relire, et un changement du résumé ne réveille pas le cœur (la vue ouverte relit toutes les 2 s). Fil principal seulement (`isSidechain` ignoré).
+
+| Information | Tirée de |
+| --- | --- |
+| Dernier prompt | ligne `last-prompt` ; à défaut, dernier texte de l'utilisateur qui n'est ni un résultat d'outil, ni une `<task-notification>`, ni une ligne `isMeta`, blocs `<system-reminder>` retirés |
+| Mode | `permissionMode` des lignes de prompt (`default`, `plan`, `acceptEdits`, `auto`, `bypassPermissions`) |
+| Actions | `tool_use` appariés à leur `tool_result` (`is_error` ou `interrupted` = échec), durée entre les deux horodatages ; masqués : `mcp__ccd_*`, `ToolSearch` et les outils de liste de tâches (`TaskCreate`, `TaskUpdate`, `TaskList`, `TaskGet`, `TodoWrite`) ; argument court : commande de `Bash`, nom du fichier de `Read` / `Edit` / `Write`, motif de `Grep` / `Glob`, description d'`Agent`, hôte de `WebFetch`… |
+| Tâches | `mcp__ccd_turn__update_plan` de Claude Desktop rejoué (`items`, `advance`, `done`, `start`), `TaskCreate` (identifiant pris dans son résultat) / `TaskUpdate`, `TodoWrite` |
+| Dernière phrase | dernier paragraphe du dernier texte de l'assistant (pas les messages `<synthetic>`) |
+| Sous-agents actifs | `Agent` sans résultat, ou lancé en fond (`isAsync`) tant qu'aucune `<task-notification>` ne cite son `tool-use-id` |
+| Fichiers touchés | `Edit` / `Write` / `NotebookEdit` réussis, relatifs au `cwd` s'ils sont dedans ; +/- comptés sur `structuredPatch`, inconnus sinon |
+
+**Bornes** (le résumé ne grossit pas avec la session) : 5 actions, 64 appels sans résultat (les plus anciens oubliés), 50 tâches, 16 sous-agents, 1 000 chemins retenus (au-delà, le nombre de fichiers continue de compter), 5 derniers fichiers ; prompt et dernière phrase coupés à 1 000 octets, argument à 512, sur une frontière de caractère.
+
 **Sessions autonomes** (`claude -p`, SDK : `entrypoint` `sdk-…`, ou `kind` autre que `interactive` dans `sessions/<pid>.json`) : marquées `autonomous` (« autonome » sur la page). Leurs permissions sont montrées comme les autres ; les règles d'affichage (S10) ne leur feront pas de notification « terminé », personne n'étant devant l'écran.
 
 ### Amorçage par `sessions/<pid>.json`

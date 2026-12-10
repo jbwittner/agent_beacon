@@ -156,7 +156,7 @@ func (s *Source) refresh(all bool) {
 			r = &transcript{path: j.path}
 			s.readers[j.id] = r
 		}
-		changed, err := r.read()
+		info, act, err := r.read()
 		if err != nil {
 			if msg := err.Error(); msg != r.lastErr {
 				r.lastErr = msg
@@ -165,14 +165,25 @@ func (s *Source) refresh(all bool) {
 			continue
 		}
 		r.lastErr = ""
-		if !changed {
+		if !info && !act {
 			continue
+		}
+		var detail core.SessionDetail
+		if act {
+			detail = r.act.detail() // copie, hors verrou
 		}
 		s.mu.Lock()
 		if x, ok := s.sessions[j.id]; ok && x.transcriptPath == j.path {
-			x.info = r.info
-			x.derive()
-			s.publish(x)
+			if act {
+				// Le détail n'est lu qu'à la demande (Detail) : son changement
+				// ne réveille pas le cœur.
+				x.detail = detail
+			}
+			if info {
+				x.info = r.info
+				x.derive()
+				s.publish(x)
+			}
 		}
 		s.mu.Unlock()
 	}

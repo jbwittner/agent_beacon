@@ -42,7 +42,7 @@ func appendTo(t *testing.T, path, s string) {
 func TestTranscriptRead(t *testing.T) {
 	path := writeTranscript(t, lineUser, `{"type":"queue-operation"}`, "pas du json", lineAssistant, lineAgentName, lineTitle, lineSidechain, lineSynthetic)
 	tr := &transcript{path: path}
-	changed, err := tr.read()
+	changed, _, err := tr.read()
 	if err != nil || !changed {
 		t.Fatalf("read : %v %v", changed, err)
 	}
@@ -63,7 +63,7 @@ func TestTranscriptRead(t *testing.T) {
 	if tr.info != want {
 		t.Errorf("info %+v\nattendu %+v", tr.info, want)
 	}
-	if changed, _ := tr.read(); changed {
+	if changed, _, _ := tr.read(); changed {
 		t.Error("relecture sans ajout : changement annoncé")
 	}
 }
@@ -78,11 +78,11 @@ func TestTranscriptIncremental(t *testing.T) {
 	// Ligne en cours d'écriture : pas lue tant qu'elle n'est pas finie.
 	half := len(lineAssistant) / 2
 	appendTo(t, path, lineAssistant[:half])
-	if changed, _ := tr.read(); changed || tr.info.Model != "" {
+	if changed, _, _ := tr.read(); changed || tr.info.Model != "" {
 		t.Fatalf("ligne incomplète lue : %+v", tr.info)
 	}
 	appendTo(t, path, lineAssistant[half:]+"\n")
-	if changed, _ := tr.read(); !changed || tr.info.Model != "claude-opus-5-5" {
+	if changed, _, _ := tr.read(); !changed || tr.info.Model != "claude-opus-5-5" {
 		t.Fatalf("suite non lue : %+v", tr.info)
 	}
 	appendTo(t, path, `{"type":"assistant","message":{"model":"claude-sonnet-5-5","usage":{"input_tokens":10,"cache_read_input_tokens":20,"cache_creation_input_tokens":30}},"gitBranch":"s9"}`+"\n")
@@ -109,7 +109,7 @@ func TestTranscriptLongLine(t *testing.T) {
 	big := `{"type":"user","message":{"content":"` + strings.Repeat("x", MaxLine) + `"}}`
 	path := writeTranscript(t, lineUser, big, lineAssistant)
 	tr := &transcript{path: path}
-	if _, err := tr.read(); err != nil {
+	if _, _, err := tr.read(); err != nil {
 		t.Fatal(err)
 	}
 	if tr.info.Model != "claude-opus-5-5" {
@@ -119,7 +119,7 @@ func TestTranscriptLongLine(t *testing.T) {
 
 func TestTranscriptMissing(t *testing.T) {
 	tr := &transcript{path: filepath.Join(t.TempDir(), "absent.jsonl")}
-	if _, err := tr.read(); err == nil {
+	if _, _, err := tr.read(); err == nil {
 		t.Error("transcript absent : pas d'erreur")
 	}
 }

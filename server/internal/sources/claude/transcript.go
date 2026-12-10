@@ -29,7 +29,12 @@ type transcript struct {
 	lastErr string // dernière erreur journalisée, pour ne pas la répéter
 
 	info transcriptInfo
+	act  activity // détail de la session, à côté de info (qui reste comparable)
 }
+
+// openFile : ouverture du transcript (remplacée par les tests qui comptent
+// les ouvertures).
+var openFile = os.Open
 
 // transcriptInfo : ce que le transcript dit d'une session.
 type transcriptInfo struct {
@@ -73,31 +78,33 @@ type record struct {
 	} `json:"message"`
 }
 
-// read lit les lignes ajoutées depuis la lecture précédente ; vrai si
-// l'information a changé. Fichier raccourci (réécrit) : relu depuis le début.
-func (t *transcript) read() (bool, error) {
-	f, err := os.Open(t.path)
+// read lit les lignes ajoutées depuis la lecture précédente ; info : les
+// informations de la session ont changé, act : son détail a changé.
+// Fichier raccourci (réécrit) : relu depuis le début.
+func (t *transcript) read() (info, act bool, err error) {
+	f, err := openFile(t.path)
 	if err != nil {
-		return false, err
+		return false, false, err
 	}
 	defer f.Close()
 	st, err := f.Stat()
 	if err != nil {
-		return false, err
+		return false, false, err
 	}
 	if !st.Mode().IsRegular() {
-		return false, errors.New("pas un fichier ordinaire")
+		return false, false, errors.New("pas un fichier ordinaire")
 	}
 	before := t.info
 	if st.Size() < t.off { // réécrit
 		*t = transcript{path: t.path}
+		t.act.dirty = true // détail vidé, à republier même si rien ne suit
 	}
 	if st.Size() == t.size {
-		return false, nil
+		return false, t.act.changed(), nil
 	}
 	t.size = st.Size()
 	if _, err := f.Seek(t.off, io.SeekStart); err != nil {
-		return false, err
+		return false, false, err
 	}
 	r := bufio.NewReaderSize(f, 64<<10)
 	for {
@@ -113,7 +120,7 @@ func (t *transcript) read() (bool, error) {
 			break
 		}
 	}
-	return t.info != before, nil
+	return t.info != before, t.act.changed(), nil
 }
 
 // readLine lit une ligne jusqu'au saut de ligne compris : son contenu (nil
@@ -156,14 +163,17 @@ func (t *transcript) apply(line []byte) {
 	if json.Unmarshal(line, &rec) != nil {
 		return
 	}
+	var ts time.Time
 	if rec.Timestamp != "" {
-		if ts, err := time.Parse(time.RFC3339Nano, rec.Timestamp); err == nil {
-			if t.info.Started.IsZero() {
-				t.info.Started = ts
-			}
-			if ts.After(t.info.Last) {
-				t.info.Last = ts
-			}
+		ts, _ = time.Parse(time.RFC3339Nano, rec.Timestamp)
+	}
+	t.act.apply(&rec, ts)
+	if !ts.IsZero() {
+		if t.info.Started.IsZero() {
+			t.info.Started = ts
+		}
+		if ts.After(t.info.Last) {
+			t.info.Last = ts
 		}
 	}
 	if b := strings.TrimSpace(rec.GitBranch); b != "" {

@@ -117,6 +117,8 @@ type session struct {
 	pidFile              pidFile
 	transcriptPath       string
 	info                 transcriptInfo
+	// detail : copie du détail tiré du transcript, lue par Detail.
+	detail core.SessionDetail
 }
 
 type pending struct {
@@ -146,9 +148,22 @@ func (s *Source) logf(format string, args ...any) {
 // Name : nom de la source.
 func (s *Source) Name() string { return Name }
 
-// Capabilities : répond aux permissions.
+// Capabilities : répond aux permissions, donne le détail des sessions.
 func (s *Source) Capabilities() core.Capabilities {
-	return core.Capabilities{ReplyPermission: true}
+	return core.Capabilities{ReplyPermission: true, Detail: true}
+}
+
+// Detail : le détail de la session id, tiré de son transcript par la
+// lecture habituelle (aucune lecture de plus) ; ErrUnknownSession si elle
+// n'est pas suivie.
+func (s *Source) Detail(ctx context.Context, id string) (core.SessionDetail, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	x, ok := s.sessions[id]
+	if !ok {
+		return core.SessionDetail{}, core.ErrUnknownSession
+	}
+	return x.detail, nil
 }
 
 // Run publie les sessions et demandes connues, puis relève sessions et
