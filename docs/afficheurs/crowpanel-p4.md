@@ -9,7 +9,7 @@ L'écran de bureau d'Agent Beacon : plusieurs sessions à la fois, les demandes 
 | Chemin | Rôle |
 | --- | --- |
 | `lv_conf.h` | réglages de LVGL 9.5, communs à la carte et au simulateur (RGB565 comme la dalle) ; ceux du poste (mémoire, SDL, PNG) sous `BEACON_SIM` |
-| `ui/` | la mise en page : `screen.*` (onglets, pages, glissement, retour à l'accueil, plein écran), `page_all.*` (page Tout), `page_tool.*` (page d'un outil), `detail.*` (panneau de détail d'une session, Autoriser / Refuser / Acquitter ; sa logique est dans `displays/common/detail_state.*`), `widgets.*` (conteneurs, étiquettes sur une ligne, recherches dans l'instantané) ; LVGL et la liaison de `displays/common` seulement, ni pilote, ni SDL, ni port — le même code sur la carte et dans le simulateur |
+| `ui/` | la mise en page : `screen.*` (onglets, pages, glissement, retour à l'accueil, plein écran), `page_all.*` (page Tout), `page_tool.*` (page d'un outil), `detail.*` (panneau de détail d'une session, Autoriser / Refuser / Acquitter ; sa logique est dans `displays/common/detail_state.*`), `saver_view.*` (économiseur ; quand l'allumer : `displays/common/saver.*`), `widgets.*` (conteneurs, étiquettes sur une ligne, recherches dans l'instantané) ; LVGL et la liaison de `displays/common` seulement, ni pilote, ni SDL, ni port — le même code sur la carte et dans le simulateur |
 | `ui/fonts/` | polices Montserrat Medium avec les accents (ASCII, Latin-1, ’ – — … • →) et les symboles `LV_SYMBOL_*` de LVGL, générées : une taille par ligne de `tailles` |
 | `sim/main.cpp` | le simulateur : fenêtre SDL2 ou captures sans fenêtre |
 
@@ -103,5 +103,16 @@ Captures : `./dev.sh captures crowpanel-p4 -o docs/afficheurs/crowpanel-p4 displ
 | ![Pause](crowpanel-p4/pause.png) | ![Message](crowpanel-p4/message.png) |
 
 Captures : `./dev.sh captures crowpanel-p4 -o docs/afficheurs/crowpanel-p4 displays/scenarios/crowpanel-alertes.txt` (les instantanés du scénario gardent le même `remaining_s` : le compte à rebours y repart à chaque instantané, pas avec le vrai serveur).
+
+### Courbes et économiseur
+
+- **Courbes des 24 h** (rubrique `quota_history`) : sous chaque barre d'une page d'outil, la courbe de la fenêtre sur les 24 dernières heures, 20 points de 72 min calculés par le serveur, dans la couleur du niveau ; une case sans mesure laisse un trou, un point isolé reste visible. Rien sans mesure.
+- **Économiseur** : après 5 min sans agent qui travaille ou attend et sans toucher (`displays/common/saver.*`), l'écran s'assombrit : l'heure en grand, les quotas en discret, les mascottes de Claude et de Copilot qui traversent l'écran lentement. Un toucher le réveille sans rien ouvrir dessous ; un agent qui se remet au travail ou une nouvelle demande aussi. Sur la carte, le rétroéclairage baissera en plus (S23).
+
+| Courbes | Économiseur |
+| --- | --- |
+| ![Courbes des 24 h](crowpanel-p4/courbes.png) | ![Économiseur](crowpanel-p4/economiseur.png) |
+
+Captures : `./dev.sh captures crowpanel-p4 -o docs/afficheurs/crowpanel-p4 displays/scenarios/crowpanel-repos.txt` (les courbes y sont remplies à la main ; l'exemple du protocole n'a que trois mesures par fenêtre).
 
 **Fiche de l'écran.** Les rubriques `tools` et `quota_history` sont cochées d'office à la création d'une fiche ; une fiche créée avant (simulateur lancé avant cette version : jusqu'à S22 le simulateur fenêtre n'annonçait pas `tools`) ne les reçoit pas tant qu'on ne coche pas « Outils (onglets) » et « Courbes 24 h » dans l'onglet Afficheurs de la page de suivi : l'écran n'a alors que l'onglet Tout et pas de courbes.

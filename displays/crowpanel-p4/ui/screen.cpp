@@ -121,6 +121,9 @@ Screen::Screen() {
   // Détail d'une session, par-dessus la page, sous le plein écran.
   detail_view_ = std::make_unique<DetailView>(lv_layer_top());
 
+  // Économiseur, par-dessus le détail.
+  saver_view_ = std::make_unique<SaverView>(lv_layer_top());
+
   // Bord orange pulsé à l'arrivée d'une demande, par-dessus le détail.
   pulse_ = box(lv_layer_top());
   lv_obj_set_size(pulse_, kWidth, kHeight);
@@ -159,7 +162,10 @@ void Screen::show(Link& link, uint64_t now_ms) {
   bool linked = link.state() == Link::State::Linked;
   // Un appui récent (moins de 250 ms) remet à zéro le retour à l'accueil ;
   // un détail ouvert sur une demande en cours le suspend.
-  if (lv_display_get_inactive_time(nullptr) < 250) pager_.touch(now_ms);
+  if (lv_display_get_inactive_time(nullptr) < 250) {
+    pager_.touch(now_ms);
+    saver_.touch(now_ms);
+  }
   if (linked && detail_.is_open() && detail_.holds_request(link.snapshot())) pager_.touch(now_ms);
   size_t before = pager_.index();
   pager_.tick(now_ms);
@@ -171,6 +177,12 @@ void Screen::show(Link& link, uint64_t now_ms) {
     draw(link);
   }
   draw_clock(link, now_ms);
+  saver_.update(linked && any_active(link.snapshot()), now_ms);
+  if (linked && saver_.on()) {
+    saver_view_->show(link.snapshot(), link.count_up(link.snapshot().clock_s, now_ms));
+  } else {
+    saver_view_->hide();
+  }
   if (linked) {
     if (pager_.index() == 0) all_.tick(link, now_ms);
     else tool_.tick(link, now_ms);
@@ -280,6 +292,7 @@ void Screen::watch_requests(const Link& link, uint64_t now_ms) {
     }
     if (fresh && watching_) {
       pulse_until_ = now_ms + kPulseMs;
+      saver_.touch(now_ms);  // une demande réveille l'écran
       lv_anim_t a;
       lv_anim_init(&a);
       lv_anim_set_var(&a, pulse_);

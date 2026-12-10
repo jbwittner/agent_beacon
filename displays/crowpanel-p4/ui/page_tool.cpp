@@ -11,17 +11,46 @@ namespace beacon::crowpanel {
 namespace {
 
 constexpr int kInnerWidth = 956;
-constexpr int kHeaderHeight = 104;
+constexpr int kHeaderHeight = 142;  // barres et courbe 24 h
 constexpr int kCardWidth = 310;
-constexpr int kCardHeight = 156;
+constexpr int kCardHeight = 150;
+// Hauteur utile de la page : 488 px ; en-tête (142) + trait et écart (22) +
+// deux rangées de cartes (2 × 150 + 13) = 477.
 constexpr int kCardGap = 13;
 constexpr size_t kMaxCards = 6;
+
+// history_chart : la courbe des 24 h sous la barre (rubrique quota_history),
+// couleur du niveau ; rien sans point mesuré.
+void history_chart(lv_obj_t* parent, const Window& w) {
+  bool any = false;
+  for (int64_t v : w.history) any = any || v >= 0;
+  if (!any) return;
+  lv_obj_t* chart = lv_chart_create(parent);
+  lv_obj_remove_flag(chart, LV_OBJ_FLAG_CLICKABLE);
+  lv_obj_set_pos(chart, 0, 86);
+  lv_obj_set_size(chart, LV_PCT(100), 36);
+  lv_chart_set_type(chart, LV_CHART_TYPE_LINE);
+  lv_chart_set_point_count(chart, uint32_t(w.history.size()));
+  lv_chart_set_axis_range(chart, LV_CHART_AXIS_PRIMARY_Y, 0, 100);
+  lv_chart_set_div_line_count(chart, 0, 0);
+  lv_obj_set_style_bg_opa(chart, LV_OPA_TRANSP, 0);
+  lv_obj_set_style_border_width(chart, 0, 0);
+  lv_obj_set_style_pad_all(chart, 2, 0);
+  lv_obj_set_style_line_width(chart, 2, LV_PART_ITEMS);
+  // Petits points : une mesure isolée (cases vides autour) reste visible.
+  lv_obj_set_style_size(chart, 4, 4, LV_PART_INDICATOR);
+  lv_chart_series_t* ser = lv_chart_add_series(chart, palette::level_color(w.level), LV_CHART_AXIS_PRIMARY_Y);
+  for (size_t i = 0; i < w.history.size(); ++i) {
+    int64_t v = w.history[i];
+    lv_chart_set_series_value_by_id(chart, ser, uint32_t(i), v < 0 ? LV_CHART_POINT_NONE : int32_t(v > 100 ? 100 : v));
+  }
+}
 
 // window_block : une fenêtre de quota en barre : « légende   valeur », la
 // barre dans la couleur du niveau, puis le compteur et le reset.
 void window_block(lv_obj_t* parent, const Window& w) {
   lv_obj_t* b = box(parent);
-  lv_obj_set_height(b, 84);
+  lv_obj_set_height(b, 124);
   lv_obj_set_flex_grow(b, 1);
   lv_obj_t* caption = label(b, &beacon_font_20, palette::kText, w.caption, 220);
   lv_obj_set_pos(caption, 0, 4);
@@ -36,6 +65,7 @@ void window_block(lv_obj_t* parent, const Window& w) {
   lv_obj_set_style_bg_color(bar, palette::level_color(w.level), LV_PART_INDICATOR);
   lv_obj_t* reset = label(b, &beacon_font_16, palette::kMuted, join({w.count, w.reset}));
   lv_obj_set_pos(reset, 0, 60);
+  history_chart(b, w);
 }
 
 // card : une carte de session ; r : sa demande en attente (compte à rebours).

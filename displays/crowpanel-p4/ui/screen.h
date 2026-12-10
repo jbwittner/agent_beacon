@@ -24,6 +24,8 @@
 #include "page_all.h"
 #include "page_tool.h"
 #include "pager.h"
+#include "saver.h"
+#include "saver_view.h"
 
 namespace beacon::crowpanel {
 
@@ -98,6 +100,8 @@ class Screen {
   PageTool tool_;
   DetailState detail_;
   std::unique_ptr<DetailView> detail_view_;  // sur lv_layer_top, sous overlay_
+  Saver saver_;
+  std::unique_ptr<SaverView> saver_view_;  // sur lv_layer_top, entre le détail et le bord pulsé
 };
 
 }  // namespace beacon::crowpanel
