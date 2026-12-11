@@ -37,6 +37,7 @@ constexpr int kActionRows = 5;
 constexpr int kTaskRows = 5;
 constexpr int kAgentRows = 2;
 constexpr int kFileRows = 3;
+constexpr uint64_t kFocusWaitMs = 3000;  // focus demandé sans réponse : « chargement… » ce temps-là
 constexpr int kHintX = kAllowX + kButtonW + 12;
 constexpr int kHintW = kDenyX - 12 - kHintX;
 
@@ -139,6 +140,8 @@ void DetailView::show(DetailState& state, Link& link, uint64_t now_ms) {
     add(d, std::to_string(f.files_count));
     for (const auto& x : f.files) add(d, x.path + x.change);
   }
+  waiting_ = v.session && !s.has_focus && requested_at_ != 0 && now_ms - requested_at_ < kFocusWaitMs;
+  add(d, waiting_ ? "wait" : "");
   add(d, s.paused ? "pause" : "");
   add(d, state.busy() ? "busy" : "");
   add(d, v.request && state.decided(*v.request) ? "decided" : "");
@@ -161,9 +164,17 @@ void DetailView::update(const DetailState::View& v) {
       if (bar != lv_label_get_text(bar_)) lv_label_set_text(bar_, bar.c_str());
     }
   }
-  for (const auto& [lbl, since] : running_) {
+  // since_s relu dans l'instantané courant : count_up compte depuis sa
+  // réception (le dessin peut dater d'un instantané plus ancien).
+  const Snapshot& s = link_->snapshot();
+  for (const auto& r : running_) {
+    if (!s.has_focus) break;
+    int64_t since = -1;
+    if (r.agent && r.index < s.focus.agents.size()) since = s.focus.agents[r.index].since_s;
+    if (!r.agent && r.index < s.focus.actions.size()) since = s.focus.actions[r.index].since_s;
+    if (since < 0) continue;
     std::string text = clock_text(link_->count_up(since, now_));
-    if (text != lv_label_get_text(lbl)) lv_label_set_text(lbl, text.c_str());
+    if (text != lv_label_get_text(r.label)) lv_label_set_text(r.label, text.c_str());
   }
   if (feedback_) {
     std::string reason = state_->feedback(now_, subject_);
@@ -305,7 +316,7 @@ void DetailView::build(const DetailState::View& v, const Snapshot& s, bool busy)
     bool ended = n && (n->kind == "done" || n->kind == "failed");
     if (v.session && s.has_focus && s.focus.session_id == v.session->id) {
       transcript(s.focus);
-    } else if (v.session && s.has_focus) {
+    } else if (v.session && (s.has_focus || waiting_)) {
       place(tui::line(panel_, {{"* chargement…", tui::kDim}}, kTextW), kLeft, kPromptY);
     } else if (!ended) {
       place(tui::line(panel_, {{"Rien en attente pour cette session.", tui::kDim}}, kTextW), kLeft, 300);
@@ -347,13 +358,13 @@ void DetailView::transcript(const Focus& f) {
   if (!f.said.empty()) place(tui::line(panel_, {{"● ", tui::kText}, {f.said, tui::kText, false, true}}, kTextW), kLeft, kSaidY);
 
   // right : texte à droite d'une rangée (durée, +/-), gardé pour update s'il court.
-  auto right = [&](int x, int y, const std::string& text, int64_t since_s) {
+  auto right = [&](int x, int y, const std::string& text, int64_t since_s, bool agent = false, size_t index = 0) {
     lv_obj_t* t = label(panel_, &beacon_mono_14, tui::kDim, since_s >= 0 ? clock_text(since_s) : ascii_minus(text));
     place(t, x + kColW - kTimeW, y);
     lv_obj_set_width(t, kTimeW);
     lv_label_set_long_mode(t, LV_LABEL_LONG_CLIP);
     lv_obj_set_style_text_align(t, LV_TEXT_ALIGN_RIGHT, 0);
-    if (since_s >= 0) running_.emplace_back(t, since_s);
+    if (since_s >= 0) running_.push_back({t, agent, index});
   };
 
   if (!f.actions.empty()) {
@@ -366,7 +377,7 @@ void DetailView::transcript(const Focus& f) {
       lv_color_t color = a.status == "ok" ? tui::kAllow : a.status == "error" ? tui::kRed : a.status == "unknown" ? tui::kDim : tui::kAmber;
       std::string call = a.arg.empty() ? a.tool : a.tool + "(" + a.arg + ")";
       place(tui::line(panel_, {{mark, color}, {call, tui::kText, false, true}}, kColW - kTimeW - 8), kLeft, y);
-      right(kLeft, y, a.status == "unknown" ? "inachevée" : a.duration, a.status == "running" ? a.since_s : -1);
+      right(kLeft, y, a.status == "unknown" ? "inachevée" : a.duration, a.status == "running" ? a.since_s : -1, false, i);
     }
   }
   if (f.tasks_listed && !f.tasks.empty()) {
@@ -395,7 +406,7 @@ void DetailView::transcript(const Focus& f) {
       const FocusAgent& a = f.agents[i];
       std::string text = a.kind.empty() ? a.description : a.description + " · " + a.kind;
       place(tui::line(panel_, {{"● ", tui::kAmber}, {text, tui::kText, false, true}}, kColW - kTimeW - 8), kLeft, y);
-      right(kLeft, y, "", a.since_s);
+      right(kLeft, y, "", a.since_s, true, i);
     }
   }
   if (f.files_count > 0) {

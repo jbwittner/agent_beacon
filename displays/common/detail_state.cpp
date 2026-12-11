@@ -211,9 +211,11 @@ std::string DetailState::focus_target(const Snapshot& s) {
   return session_id_;
 }
 
-void FocusSync::sync(Link& link, const std::string& target) {
-  if (target == sent_) return;
-  if (link.focus(target) == Link::Gesture::Sent) sent_ = target;
+bool FocusSync::sync(Link& link, const std::string& target) {
+  if (target == sent_) return false;
+  if (link.focus(target) != Link::Gesture::Sent) return false;
+  sent_ = target;
+  return true;
 }
 
 }  // namespace beacon

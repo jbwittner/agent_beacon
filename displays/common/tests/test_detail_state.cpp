@@ -266,10 +266,10 @@ TEST(detail_focus_sync) {
   FocusSync sync;
   sync.sync(b.link, "");  // rien d'ouvert : rien à dire
   CHECK_EQ(b.sent.size(), size_t(0));
-  sync.sync(b.link, "claude-code/sess-4");
+  CHECK(sync.sync(b.link, "claude-code/sess-4"));  // vrai : vient de partir
   CHECK_EQ(b.sent.size(), size_t(1));
   CHECK_EQ(b.sent.back(), encode_focus("claude-code/sess-4") + "\n");
-  sync.sync(b.link, "claude-code/sess-4");  // inchangé : rien de plus
+  CHECK(!sync.sync(b.link, "claude-code/sess-4"));  // inchangé : rien de plus
   CHECK_EQ(b.sent.size(), size_t(1));
   sync.sync(b.link, "");
   CHECK_EQ(b.sent.back(), encode_focus("") + "\n");

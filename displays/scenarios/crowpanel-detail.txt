@@ -45,7 +45,7 @@
 
 // --- Question : réponse dans l'outil ---
 @touch 300 295
-@wait 500
+@wait 3500
 @shot detail-question
 @touch 20 300
 @wait 300

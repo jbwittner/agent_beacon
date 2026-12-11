@@ -252,7 +252,10 @@ void Screen::show(Link& link, uint64_t now_ms) {
   }
   if (linked) {
     detail_view_->show(detail_, link, now_ms);
-    focus_.sync(link, detail_.focus_target(link.snapshot()));  // transcript demandé tant qu'il est montré
+    // Transcript demandé tant qu'il est montré, pas sous l'économiseur
+    // (personne ne regarde : plus aucune requête à l'outil).
+    std::string target = saver_on() ? std::string() : detail_.focus_target(link.snapshot());
+    if (focus_.sync(link, target) && !target.empty()) detail_view_->requested(now_ms);
     refresh_status(now_ms);
   } else {
     detail_.reset();  // liaison perdue : le geste en cours et son retour sont oubliés

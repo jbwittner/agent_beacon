@@ -110,7 +110,8 @@ Sans demande en attente, le détail montre **où en est la session** : l'écran 
 - **En-tête** : état · **mode** (« mode plan », « mode auto », « mode sans permission » en ambre) · origine.
 - **❯ dernier prompt** (deux lignes, « … »), **● dernière phrase** de l'agent.
 - **actions** (5 dernières : ✓ réussie, ✗ en échec, ● en cours, ? inachevée ; la durée d'une action en cours et celle d'un sous-agent avancent sur place à partir de `since_s`), **tâches · 3/7** (✓ ● ○, « +N »), **sous-agents · N** (2), **fichiers · N** (3, « +12 -3 » : le « − » du serveur, absent de la police à chasse fixe, s'affiche « - »). Un cadre vide n'est pas dessiné.
-- « * chargement… » tant que le focus de cette session n'est pas arrivé ; « * détail indisponible », « * session fermée »… quand le serveur le dit (`available: false`). Sans champ `focus` du tout (serveur ancien, rubrique `session_focus` non cochée), « Rien en attente pour cette session. » comme avant.
+- « * chargement… » dès que le focus part et tant que celui de cette session n'est pas arrivé ; « * détail indisponible », « * session fermée »… quand le serveur le dit (`available: false`). Si aucun champ `focus` n'arrive dans les 3 s (serveur ancien, rubrique `session_focus` non cochée), « Rien en attente pour cette session. » comme avant. Les durées en cours relisent `since_s` dans chaque instantané (capture `transcript-avance` : 8 s plus tard, 1:29 et non 1:21).
+- Sous l'**économiseur**, le focus est retiré (plus aucune requête à l'outil quand personne ne regarde) et redemandé au réveil.
 - **Fin** ouverte depuis sa notification : le transcript et **Acquitter**.
 - Le firmware annonce `session_focus` ; sur une fiche déjà connue, cocher la case une fois dans l'onglet Afficheurs ([installation](../installation.md)).
 

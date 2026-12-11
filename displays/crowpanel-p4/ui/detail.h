@@ -50,6 +50,9 @@ class DetailView {
   // montré change, met à jour sur place le compte à rebours et le retour.
   void show(DetailState& state, Link& link, uint64_t now_ms);
   void hide();
+  // requested : le focus de la session ouverte vient de partir ; sans champ
+  // focus pendant kFocusWaitMs, « chargement… » plutôt que « Rien en attente ».
+  void requested(uint64_t now_ms) { requested_at_ = now_ms; }
 
  private:
   static void on_dim(lv_event_t* e);
@@ -77,9 +80,16 @@ class DetailView {
   std::string hint_;               // texte de la rangée des boutons quand rien d'autre
   int64_t total_s_ = 0;            // durée totale de la demande (barre)
   std::string subject_;  // demande (ou notification) dessinée : les gestes la visent
-  // Durées qui courent (actions en cours, sous-agents) : étiquette et
-  // secondes annoncées par l'instantané, avancées sur place par update.
-  std::vector<std::pair<lv_obj_t*, int64_t>> running_;
+  // Durées qui courent : étiquette, et où relire since_s dans le focus de
+  // l'instantané courant (sous-agent ou action, rang), avancées par update.
+  struct Running {
+    lv_obj_t* label;
+    bool agent;
+    size_t index;
+  };
+  std::vector<Running> running_;
+  uint64_t requested_at_ = 0;  // dernier envoi du focus (requested)
+  bool waiting_ = false;       // focus demandé, pas encore reçu
 };
 
 }  // namespace beacon::crowpanel

@@ -107,7 +107,8 @@ class DetailState {
 // refait au tour suivant.
 class FocusSync {
  public:
-  void sync(Link& link, const std::string& target);
+  // sync : vrai si la cible vient de partir (changée et écrite).
+  bool sync(Link& link, const std::string& target);
 
  private:
   std::string sent_;  // dernière cible envoyée avec succès ; vide : aucune
