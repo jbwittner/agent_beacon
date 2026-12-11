@@ -11,6 +11,7 @@
 #include "beeps.h"
 #include "board.h"
 #include "esp_lvgl_port.h"
+#include "esp_system.h"
 #include "esp_timer.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
@@ -28,13 +29,37 @@ constexpr uint8_t kBacklightSaver = 15;  // économiseur, comme le CrowPanel
 
 uint64_t now_ms() { return uint64_t(esp_timer_get_time() / 1000); }
 
+// reset_text : la cause du dernier redémarrage, en ASCII pour la ligne « pret »
+// (le serveur la recopie dans son journal) : un plantage, un chien de garde
+// ou une baisse de tension se lisent sans moniteur série.
+const char* reset_text() {
+  switch (esp_reset_reason()) {
+    case ESP_RST_POWERON: return "mise sous tension";
+    case ESP_RST_EXT: return "broche de reset";
+    case ESP_RST_SW: return "logiciel";
+    case ESP_RST_PANIC: return "plantage";
+    case ESP_RST_INT_WDT: return "chien de garde des interruptions";
+    case ESP_RST_TASK_WDT: return "chien de garde des taches";
+    case ESP_RST_WDT: return "chien de garde";
+    case ESP_RST_DEEPSLEEP: return "sortie de veille";
+    case ESP_RST_BROWNOUT: return "baisse de tension";
+    case ESP_RST_SDIO: return "SDIO";
+    case ESP_RST_USB: return "USB";
+    case ESP_RST_JTAG: return "JTAG";
+    case ESP_RST_EFUSE: return "efuse";
+    case ESP_RST_PWR_GLITCH: return "creux d'alimentation";
+    case ESP_RST_CPU_LOCKUP: return "blocage du processeur";
+    default: return "inconnue";
+  }
+}
+
 }  // namespace
 
 extern "C" void app_main() {
   serial::start();
   board::start();
   const std::string id = board::display_id();
-  serial::log("pret (agent-beacon round-s3, firmware %s, id %s)", BEACON_VERSION, id.c_str());
+  serial::log("pret (agent-beacon round-s3, firmware %s, id %s, redemarrage : %s)", BEACON_VERSION, id.c_str(), reset_text());
 
   beacon::Link link(beacon::round_s3::hello(id, BEACON_VERSION),
                     [](std::string_view line) { return serial::write_line(line); });

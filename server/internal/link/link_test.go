@@ -420,9 +420,10 @@ func TestLinkSilentUntilHello(t *testing.T) {
 	r.noDecision()
 }
 
-// Le journal de démarrage de la carte (lignes non JSON, lignes trop longues)
-// est ignoré.
-func TestLinkIgnoresBootLog(t *testing.T) {
+// Le journal de démarrage de la carte (lignes non JSON) va au journal du
+// serveur sans gêner la poignée de main ; une ligne trop longue et un type
+// inconnu sont ignorés.
+func TestLinkBootLog(t *testing.T) {
 	r := newRig(t, "")
 	r.m.Ports([]usb.Port{round(pathA)})
 	d := r.op.next(pathA)
@@ -436,6 +437,62 @@ func TestLinkIgnoresBootLog(t *testing.T) {
 	d.send(hello("rond-1", true))
 	if snap := d.snapshot(); snap.Seq != 1 {
 		t.Errorf("seq %d", snap.Seq)
+	}
+	d.send(`{"type":"nouveau"}`)
+	d.send("# pret (agent-beacon round-s3, firmware 1.0.0, id rond-1, redemarrage : panique)")
+	eventually(t, "journal de la carte", func() bool {
+		return strings.Contains(r.log.String(), "carte : pret (agent-beacon round-s3, firmware 1.0.0, id rond-1, redemarrage : panique)")
+	})
+	log := r.log.String()
+	for _, want := range []string{"carte : ESP-ROM:esp32s3-20210327\n", "carte : rst:0x1 (POWERON),boot:0x8 (SPI_FAST_FLASH_BOOT)\n", "carte : {pas du json\n"} {
+		if !strings.Contains(log, want) {
+			t.Errorf("absent du journal : %q", want)
+		}
+	}
+	if strings.Contains(log, "xxxx") || strings.Contains(log, "nouveau") {
+		t.Errorf("ligne trop longue ou type inconnu au journal :\n%s", log)
+	}
+}
+
+// Le journal de la carte est borné : JournalMax lignes par JournalWindow, le
+// surplus compté puis signalé d'une ligne à la fenêtre suivante.
+func TestLinkJournalBounded(t *testing.T) {
+	r := newRig(t, "")
+	d, _ := r.linked(pathA, "rond-1")
+	for i := range JournalMax + 5 {
+		d.send(fmt.Sprintf("ligne %d", i))
+	}
+	// Lignes traitées dans l'ordre : le result du dismiss arrive après elles.
+	d.send(`{"type":"dismiss","notification_id":"inconnue"}`)
+	d.result()
+	r.clk.Add(JournalWindow)
+	d.send("après")
+	eventually(t, "surplus signalé", func() bool {
+		return strings.Contains(r.log.String(), "carte : après\n")
+	})
+	log := r.log.String()
+	if !strings.Contains(log, "carte : 5 lignes de journal sautées\n") {
+		t.Errorf("surplus non signalé :\n%s", log)
+	}
+	if strings.Contains(log, fmt.Sprintf("carte : ligne %d\n", JournalMax)) {
+		t.Errorf("plus de %d lignes", JournalMax)
+	}
+}
+
+func TestJournalText(t *testing.T) {
+	for _, c := range []struct{ in, want string }{
+		{"# son : permission\r\n", "son : permission"},
+		{"\x1b[0;32mI (123) boot: ok\x1b[0m", "I (123) boot: ok"},
+		{"a\tb\x00c\x07", "a bc"},
+		{"Guru Meditation Error: Core  0 panic'ed", "Guru Meditation Error: Core  0 panic'ed"},
+		{"\xff\xfe", "\ufffd\ufffd"},
+		{"#", ""},
+		{"   ", ""},
+		{strings.Repeat("é", JournalMaxRunes+3), strings.Repeat("é", JournalMaxRunes) + "…"},
+	} {
+		if got := journalText([]byte(c.in)); got != c.want {
+			t.Errorf("journalText(%q) = %q, attendu %q", c.in, got, c.want)
+		}
 	}
 }
 

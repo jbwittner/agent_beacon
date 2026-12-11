@@ -6,7 +6,9 @@
 // Règles tenues ici :
 //
 //   - rien n'est écrit sur un port avant un hello valide : jusque-là, la
-//     liaison lit seulement (journal de démarrage de la carte ignoré) ;
+//     liaison lit seulement ;
+//   - ce que la carte écrit hors protocole (son journal « # … », démarrage,
+//     plantage) va dans le journal du serveur, nettoyé et borné (journal.go) ;
 //   - un port exclu, d'un VID:PID inconnu, autre qu'un /dev/cu.* ou que le
 //     pty d'un simulateur vivant (internal/sims), ou quand afficheurs.json
 //     est invalide ou displays.enabled faux, n'est jamais ouvert ;
@@ -128,6 +130,12 @@ type link struct {
 	lastDetailSend time.Time
 	detailDirty    bool // détail changé, pas encore envoyé (FocusEvery)
 	detailCh       chan focusResult
+
+	// Journal de la carte (journal.go) : lignes écrites dans la fenêtre en
+	// cours, lignes sautées faute de place.
+	journalFrom    time.Time
+	journalLines   int
+	journalSkipped int
 }
 
 func signal(ch chan struct{}) {
@@ -295,7 +303,12 @@ func (l *link) check() *end {
 func (l *link) handle(ctx context.Context, line []byte) *end {
 	msg, err := protocol.Decode(line)
 	if err != nil {
-		return nil // journal de démarrage, illisible, type inconnu : ignoré
+		// Type inconnu (écran plus récent) : ignoré ; le reste (journal de
+		// la carte, démarrage, plantage, illisible) va au journal.
+		if !errors.Is(err, protocol.ErrUnknownType) {
+			l.journal(line)
+		}
+		return nil
 	}
 	if h, ok := msg.(protocol.Hello); ok {
 		l.lastValid = l.m.now()
