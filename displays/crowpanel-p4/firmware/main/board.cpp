@@ -156,6 +156,14 @@ void lvgl() {
   dsi.flags.avoid_tearing = false;
   lv_display_t* disp = lvgl_port_add_disp_dsi(&d, &dsi);
   if (!disp) ESP_ERROR_CHECK(ESP_FAIL);
+  // Carte montée dans l'autre sens : image tournée de 180°.
+  // L'EK79007 en DPI ne sait pas se retourner, d'où sw_rotate : esp_lvgl_port
+  // tourne chaque zone dessinée dans son tampon de rotation avant l'envoi.
+  // LVGL tourne aussi les points du tactile (lv_display_rotate_point) : les
+  // coordonnées vues par l'interface restent celles de l'écran.
+  lvgl_port_lock(0);
+  lv_display_set_rotation(disp, LV_DISPLAY_ROTATION_180);
+  lvgl_port_unlock();
   lvgl_port_touch_cfg_t t = {};
   t.disp = disp;
   t.handle = g_touch;
