@@ -37,6 +37,8 @@ type fake struct {
 	tokens     map[string]map[string]any  // dernier message assistant
 	messages   map[string]json.RawMessage // GET …/message sans type=assistant (réponse entière)
 	diffs      map[string]json.RawMessage // GET …/diff (réponse entière)
+	failMsgs   bool                       // GET …/message (détail) en erreur 500
+	failDiff   bool                       // GET …/diff en erreur 500
 	models     []map[string]any           // GET /api/model ; nil : 404
 	branch     string
 	replies    []reply
@@ -148,6 +150,10 @@ func (f *fake) serve(w http.ResponseWriter, r *http.Request) {
 		case len(parts) == 2 && parts[1] == "form":
 			f.write(w, map[string]any{"data": orEmpty(f.forms[id])})
 		case len(parts) == 2 && parts[1] == "message" && r.URL.Query().Get("type") != "assistant":
+			if f.failMsgs {
+				http.Error(w, "panne", http.StatusInternalServerError)
+				return
+			}
 			if m, ok := f.messages[id]; ok {
 				w.Header().Set("Content-Type", "application/json")
 				w.Write(m)
@@ -155,6 +161,10 @@ func (f *fake) serve(w http.ResponseWriter, r *http.Request) {
 			}
 			f.write(w, map[string]any{"data": []any{}})
 		case len(parts) == 2 && parts[1] == "diff":
+			if f.failDiff {
+				http.Error(w, "panne", http.StatusInternalServerError)
+				return
+			}
 			if m, ok := f.diffs[id]; ok {
 				w.Header().Set("Content-Type", "application/json")
 				w.Write(m)

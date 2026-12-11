@@ -83,9 +83,15 @@ func (s *Source) Detail(ctx context.Context, id string) (core.SessionDetail, err
 			delete(s.details, k)
 		}
 	}
+	for k := range s.good {
+		if s.sessions[k] == nil {
+			delete(s.good, k) // session partie
+		}
+	}
 	x := s.sessions[id]
 	if x == nil || x.parent != "" {
 		delete(s.details, id)
+		delete(s.good, id)
 		s.mu.Unlock()
 		return core.SessionDetail{}, core.ErrUnknownSession
 	}
@@ -94,6 +100,7 @@ func (s *Source) Detail(ctx context.Context, id string) (core.SessionDetail, err
 		return c.d, nil
 	}
 	cl := s.cl
+	last, hasLast := s.good[id]
 	var agents []core.SubAgent
 	for cid, c := range s.sessions {
 		if cid != id && c.running && s.root(cid) == id {
@@ -107,6 +114,9 @@ func (s *Source) Detail(ctx context.Context, id string) (core.SessionDetail, err
 
 	msgs, err := s.messages(ctx, cl, id, detailMessages)
 	if err != nil {
+		if hasLast {
+			return last, nil // erreur passagère : le dernier bon détail
+		}
 		return core.SessionDetail{}, err
 	}
 	if !slices.ContainsFunc(msgs, func(m ocMessage) bool { return m.Type == "user" }) {
@@ -132,6 +142,8 @@ func (s *Source) Detail(ctx context.Context, id string) (core.SessionDetail, err
 			}
 			d.Files = append(d.Files, core.File{Path: f.File, Added: f.Additions, Removed: f.Deletions})
 		}
+	} else if hasLast {
+		d.Files, d.FilesCount = last.Files, last.FilesCount // /diff en panne : les fichiers d'avant
 	}
 
 	s.mu.Lock()
@@ -139,6 +151,10 @@ func (s *Source) Detail(ctx context.Context, id string) (core.SessionDetail, err
 		s.details = map[string]cached{}
 	}
 	s.details[id] = cached{at: now, d: d}
+	if s.good == nil {
+		s.good = map[string]core.SessionDetail{}
+	}
+	s.good[id] = d
 	s.mu.Unlock()
 	return d, nil
 }

@@ -69,10 +69,11 @@ type Source struct {
 	branches  map[string]string         // dossier → branche courante
 	limits    map[string]map[string]int // dossier → « fournisseur/modèle » → tokens de contexte
 	published map[string]core.Session
-	asked     map[string]string // demande publiée → session racine
-	lostAt    time.Time         // liaison perdue depuis ; zéro : branchée ou jamais branchée
-	details   map[string]cached // détail calculé par session racine (Detail), detailCache
-	lastErr   string            // dernière erreur loguée (pas de répétition)
+	asked     map[string]string             // demande publiée → session racine
+	lostAt    time.Time                     // liaison perdue depuis ; zéro : branchée ou jamais branchée
+	details   map[string]cached             // détail calculé par session racine (Detail), detailCache
+	good      map[string]core.SessionDetail // dernier détail calculé sans erreur, rendu sur une erreur passagère
+	lastErr   string                        // dernière erreur loguée (pas de répétition)
 }
 
 // session : une session opencode (racine ou sous-agent).

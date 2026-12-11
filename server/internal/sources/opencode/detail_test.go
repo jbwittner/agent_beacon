@@ -41,6 +41,7 @@ func detailRig(t *testing.T) (*rig, *clockAt) {
 	f := newFake(t)
 	f.session("ses_1", "", "Menu", "/home/dev/site", t0)
 	f.session("ses_sub", "ses_1", "Vérifier Safari", "/home/dev/site", t0)
+	f.session("ses_fini", "ses_1", "Sous-agent fini", "/home/dev/site", t0) // pas actif
 	f.active = []string{"ses_sub"}
 	for name, m := range map[string]map[string]json.RawMessage{"testdata/messages.json": f.messages, "testdata/diff.json": f.diffs} {
 		data, err := os.ReadFile(name)
@@ -200,5 +201,44 @@ func TestDetailBounds(t *testing.T) {
 	}
 	if len(d.Actions) != 8 || d.Actions[7].Arg != "f11" || len(d.Files) != 10 || d.FilesCount != 15 {
 		t.Errorf("%d actions (dernière %q), %d fichiers sur %d", len(d.Actions), d.Actions[len(d.Actions)-1].Arg, len(d.Files), d.FilesCount)
+	}
+}
+
+// Seuls les sous-agents en cours sont listés.
+func TestDetailSubagents(t *testing.T) {
+	r, _ := detailRig(t)
+	d, err := r.src.Detail(context.Background(), "ses_1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(d.Agents) != 1 || d.Agents[0].Description != "Vérifier Safari" {
+		t.Errorf("sous-agents : %+v", d.Agents)
+	}
+}
+
+// Erreur passagère du service : le dernier bon détail est rendu, et un /diff
+// en échec garde les fichiers précédents (jamais « 0 fichier » par erreur).
+func TestDetailKeepsLastGood(t *testing.T) {
+	r, clk := detailRig(t)
+	ctx := context.Background()
+	good, err := r.src.Detail(ctx, "ses_1")
+	if err != nil || good.Prompt == "" || good.FilesCount != 2 {
+		t.Fatalf("premier détail : %+v, %v", good, err)
+	}
+	clk.add(3 * time.Second)
+	r.f.mu.Lock()
+	r.f.failDiff = true
+	r.f.mu.Unlock()
+	d, err := r.src.Detail(ctx, "ses_1")
+	if err != nil || d.FilesCount != 2 || len(d.Files) != 2 {
+		t.Errorf("diff en panne : %d fichiers sur %d, %v", len(d.Files), d.FilesCount, err)
+	}
+	clk.add(3 * time.Second)
+	r.f.mu.Lock()
+	r.f.failMsgs = true
+	r.f.mu.Unlock()
+	d, err = r.src.Detail(ctx, "ses_1")
+	if err != nil || d.Prompt != good.Prompt {
+		t.Errorf("messages en panne : %+v, %v", d, err)
 	}
 }

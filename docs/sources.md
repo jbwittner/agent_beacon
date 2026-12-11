@@ -288,7 +288,7 @@ Demandé au service **seulement** quand une vue a ouvert la session (page `/?ses
 | Sous-agents | sessions enfants en cours, déjà suivies par la source (titre, début) |
 | Fichiers | `/diff` : `file`, `additions`, `deletions` ; 10 premiers, nombre total |
 
-Réponse incomplète (part sans `state`, message sans `metadata`) : détail partiel. Service injoignable : « détail indisponible ».
+Réponse incomplète (part sans `state`, message sans `metadata`) : détail partiel. Erreur passagère du service : le dernier bon détail de la session est rendu, et un `/diff` en échec garde les fichiers précédents (jamais « 0 fichier » par erreur) ; sans détail antérieur : « détail indisponible ».
 
 ### Tests
 
