@@ -205,12 +205,6 @@ func (a *activity) call(b block, ts time.Time) {
 		}
 		a.agents[b.ID] = agentAt{sub: core.SubAgent{Description: cutBytes(oneLine(in.Description), maxArg), Kind: in.SubagentType, Started: ts}}
 		a.trimAgents()
-	case "mcp__ccd_turn__update_plan":
-		a.plan(b.Input)
-	case "TodoWrite":
-		a.todoWrite(b.Input)
-	case "TaskUpdate":
-		a.taskUpdate(b.Input)
 	}
 	if !c.hidden {
 		a.dirty = true
@@ -279,6 +273,20 @@ func (a *activity) result(b block, tur json.RawMessage, ts time.Time) {
 				}
 			}
 			a.file(filePath(c.input), added, removed)
+		}
+	// Listes de tâches : appliquées au résultat réussi seulement (un appel
+	// refusé ou en échec ne change rien).
+	case "mcp__ccd_turn__update_plan":
+		if !failed {
+			a.plan(c.input)
+		}
+	case "TodoWrite":
+		if !failed {
+			a.todoWrite(c.input)
+		}
+	case "TaskUpdate":
+		if !failed {
+			a.taskUpdate(c.input)
 		}
 	case "TaskCreate":
 		if !failed && r.Task.ID != "" {

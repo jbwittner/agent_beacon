@@ -91,6 +91,8 @@ type SessionDetail struct {
 // détail d'une de ses sessions (identifiant de la source, sans préfixe).
 // Appelable depuis n'importe quelle goroutine, rapide ; une session
 // inconnue rend ErrUnknownSession.
+// Les tranches du détail rendu peuvent être partagées avec la source :
+// lecture seule pour l'appelant.
 type Detailer interface {
 	Detail(ctx context.Context, id string) (SessionDetail, error)
 }

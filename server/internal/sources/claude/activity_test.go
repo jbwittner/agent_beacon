@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"os"
 	"reflect"
+	"regexp"
 	"strings"
 	"testing"
 	"time"
@@ -213,7 +214,7 @@ func TestActivityRules(t *testing.T) {
 			func(d core.SessionDetail) string { return expectLen(len(d.Agents), 0) }},
 		{"chaîne latérale ignorée", []string{strings.Replace(call("1", "Bash", `{"command":"x"}`, 1), `"isSidechain":false`, `"isSidechain":true`, 1)},
 			func(d core.SessionDetail) string { return expectLen(len(d.Actions), 0) }},
-		{"TodoWrite remplace la liste", []string{call("1", "TodoWrite", `{"todos":[{"content":"a","status":"completed"},{"content":"b","status":"in_progress"}]}`, 1)},
+		{"TodoWrite remplace la liste", withResults([]string{call("1", "TodoWrite", `{"todos":[{"content":"a","status":"completed"},{"content":"b","status":"in_progress"}]}`, 1)}),
 			func(d core.SessionDetail) string {
 				return expectLen(len(d.Tasks), 2) + expect(d.Tasks[1].Status, core.TaskActive)
 			}},
@@ -274,7 +275,7 @@ func TestActivityTasksOddities(t *testing.T) {
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			var a activity
-			for _, l := range tc.lines {
+			for _, l := range withResults(tc.lines) {
 				feed(t, &a, l)
 			}
 			var got []core.TaskStatus
@@ -318,6 +319,44 @@ func TestActivityBounds(t *testing.T) {
 	for _, x := range d.Actions {
 		if x.Status != core.ActionRunning {
 			t.Errorf("action %+v : le résultat tardif d'un appel oublié a été pris", x)
+		}
+	}
+}
+
+// withResults : chaque appel suivi de son résultat réussi (sauf s'il en a
+// déjà un juste après) : les listes de tâches changent au résultat.
+func withResults(lines []string) []string {
+	re := regexp.MustCompile(`"type":"tool_use","id":"([^"]+)"`)
+	var out []string
+	for i, l := range lines {
+		out = append(out, l)
+		m := re.FindStringSubmatch(l)
+		if m == nil {
+			continue
+		}
+		if i+1 < len(lines) && strings.Contains(lines[i+1], `"tool_use_id":"`+m[1]+`"`) {
+			continue
+		}
+		out = append(out, result(m[1], false, "", 1))
+	}
+	return out
+}
+
+// Un appel de liste de tâches en échec ne change pas la liste.
+func TestActivityTasksFailedCall(t *testing.T) {
+	plan := call("1", "mcp__ccd_turn__update_plan", `{"items":[{"content":"a","status":"in_progress"}]}`, 1)
+	cases := map[string][]string{
+		"update_plan en échec": {plan, result("1", false, "", 1), call("2", "mcp__ccd_turn__update_plan", `{"advance":true}`, 2), result("2", true, `"Error"`, 2)},
+		"TodoWrite en échec":   {plan, result("1", false, "", 1), call("2", "TodoWrite", `{"todos":[]}`, 2), result("2", true, `"Error"`, 2)},
+		"sans résultat":        {plan, result("1", false, "", 1), call("2", "mcp__ccd_turn__update_plan", `{"advance":true}`, 2)},
+	}
+	for name, lines := range cases {
+		var a activity
+		for _, l := range lines {
+			feed(t, &a, l)
+		}
+		if ts := a.detail().Tasks; len(ts) != 1 || ts[0].Status != core.TaskActive {
+			t.Errorf("%s : tâches %+v", name, ts)
 		}
 	}
 }

@@ -492,9 +492,15 @@ func (s *Server) serveEvents(w http.ResponseWriter, r *http.Request) {
 	if session != "" {
 		every = detailEvery // le détail change sans réveiller le cœur
 	}
+	title := "" // nom de la session ouverte, gardé quand elle se ferme
 	s.stream(w, r, true, every, func(snap core.Snapshot) ([]event, error) {
 		v := s.view(snap, per)
 		s.openDetail(r.Context(), &v, session, snap)
+		if v.Detail.Open && v.Detail.Closed && title != "" {
+			v.Detail.Title = title
+		} else if v.Detail.Open && v.Detail.Title != session {
+			title = v.Detail.Title
+		}
 		out := make([]event, 0, len(htmlEvents))
 		for _, name := range htmlEvents {
 			var buf bytes.Buffer

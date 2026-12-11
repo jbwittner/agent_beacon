@@ -127,3 +127,18 @@ func TestDetailClosed(t *testing.T) {
 		t.Errorf("source : erreur %v", err)
 	}
 }
+
+// Session terminée puis relancée (SessionEnd puis SessionStart) : son détail
+// revient sans attendre une nouvelle ligne du transcript.
+func TestDetailRevived(t *testing.T) {
+	r, path := startS1(t, 10*time.Millisecond, lineUser, detailPrompt, detailCall, detailRes)
+	detailOf(t, r, "prompt", func(d core.SessionDetail) bool { return d.Prompt != "" })
+	ctx := context.Background()
+	r.post(t, ctx, map[string]any{"hook_event_name": "SessionEnd", "session_id": "s1"}, "")
+	r.waitFor(t, "s1 fermée", func(s core.Snapshot) bool { _, ok := sessionOf(s, "s1"); return !ok })
+	r.post(t, ctx, map[string]any{"hook_event_name": "SessionStart", "session_id": "s1", "transcript_path": path, "cwd": "/tmp/p"}, "")
+	d := detailOf(t, r, "détail revenu", func(d core.SessionDetail) bool { return d.Prompt != "" })
+	if d.Prompt != "corrige le cache" || len(d.Actions) != 1 {
+		t.Errorf("détail après relance : %+v", d)
+	}
+}

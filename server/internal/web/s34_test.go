@@ -221,3 +221,24 @@ func TestDetailPanelVisible(t *testing.T) {
 		t.Error("lien sans #detail")
 	}
 }
+
+// Session fermée panneau ouvert : le titre reste son nom, pas son identifiant.
+func TestDetailClosedKeepsTitle(t *testing.T) {
+	s, src, _ := detailSetup(t, core.Capabilities{Detail: true})
+	r, stop := openEventsAt(t, s, "/events?session=essai/s1")
+	defer stop()
+	if first := readEvent(t, r, "detail"); !strings.Contains(first, "Ma session") {
+		t.Fatalf("premier détail : %q", first)
+	}
+	src.Sink().SessionClosed("s1")
+	for {
+		ev := readEvent(t, r, "detail")
+		if !strings.Contains(ev, "Session fermée.") {
+			continue
+		}
+		if !strings.Contains(ev, "Ma session") || strings.Contains(ev, "Détail · essai/s1") {
+			t.Errorf("titre après fermeture : %q", ev)
+		}
+		return
+	}
+}

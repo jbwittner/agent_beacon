@@ -89,7 +89,7 @@ Les réponses des sous-agents (`isSidechain`) et les messages produits par Claud
 | Sous-agents actifs | `Agent` sans résultat, ou lancé en fond (`isAsync`) tant qu'aucune `<task-notification>` ne cite son `tool-use-id` |
 | Fichiers touchés | `Edit` / `Write` / `NotebookEdit` réussis, relatifs au `cwd` s'ils sont dedans ; +/- comptés sur `structuredPatch`, inconnus sinon |
 
-**Bornes** (le résumé ne grossit pas avec la session) : 8 actions, 64 appels sans résultat (les plus anciens oubliés), 50 tâches, 16 sous-agents, 1 000 chemins retenus (au-delà, le nombre de fichiers continue de compter), 10 derniers fichiers ; prompt et dernière phrase coupés à 1 000 octets, argument à 512, sur une frontière de caractère.
+**Bornes** (le résumé ne grossit pas avec la session) : 8 actions, 64 appels sans résultat (les plus anciens oubliés), 50 tâches, 16 sous-agents, 1 000 chemins retenus (au-delà, le nombre de fichiers continue de compter, approché : un fichier non retenu modifié de nouveau est recompté), 10 derniers fichiers ; prompt et dernière phrase coupés à 1 000 octets, argument à 512, sur une frontière de caractère.
 
 **Sessions autonomes** (`claude -p`, SDK : `entrypoint` `sdk-…`, ou `kind` autre que `interactive` dans `sessions/<pid>.json`) : marquées `autonomous` (« autonome » sur la page). Leurs permissions sont montrées comme les autres ; les règles d'affichage (S10) ne leur feront pas de notification « terminé », personne n'étant devant l'écran.
 

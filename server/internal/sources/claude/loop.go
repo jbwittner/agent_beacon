@@ -165,21 +165,18 @@ func (s *Source) refresh(all bool) {
 			continue
 		}
 		r.lastErr = ""
-		if !info && !act {
-			continue
-		}
-		var detail core.SessionDetail
-		if act {
-			detail = r.act.detail() // copie, hors verrou
-		}
+		// Session neuve sur un lecteur déjà avancé (relancée par SessionStart
+		// juste après SessionEnd, avant que le relevé n'oublie le lecteur) :
+		// rien de neuf dans le fichier, mais ses informations et son détail
+		// sont repris du lecteur.
 		s.mu.Lock()
 		if x, ok := s.sessions[j.id]; ok && x.transcriptPath == j.path {
-			if act {
+			if act || (x.detail.Updated.IsZero() && !r.act.updated.IsZero()) {
 				// Le détail n'est lu qu'à la demande (Detail) : son changement
 				// ne réveille pas le cœur.
-				x.detail = detail
+				x.detail = r.act.detail()
 			}
-			if info {
+			if info || (x.info == transcriptInfo{} && r.info != transcriptInfo{}) {
 				x.info = r.info
 				x.derive()
 				s.publish(x)
