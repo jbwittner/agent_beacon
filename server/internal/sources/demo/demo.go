@@ -62,6 +62,7 @@ func (s *Source) Run(ctx context.Context, sink core.Sink) error {
 		step = DefaultStep
 	}
 	sink.Health(core.Health{State: core.OK})
+	s.live.now = s.clock
 	k := recorder{Sink: sink, l: &s.live} // note l'état des sessions pour Detail
 	for round := 1; ; round++ {
 		for i, act := range scenario(round) {
@@ -156,4 +157,12 @@ func (s *Source) quotas(i int) {
 		Windows: []core.QuotaWindow{
 			{Name: core.WindowMonth, Known: true, Used: 0.395, Count: 2371, Limit: 6000, ResetAt: t.Add(12 * 24 * time.Hour)},
 		}})
+}
+
+// clock : l'heure de Now, sinon time.Now.
+func (s *Source) clock() time.Time {
+	if s.Now != nil {
+		return s.Now()
+	}
+	return time.Now()
 }

@@ -3,6 +3,8 @@ package demo_test
 import (
 	"context"
 	"errors"
+	"reflect"
+	"sync"
 	"testing"
 	"time"
 
@@ -95,5 +97,41 @@ func TestDemoDetail(t *testing.T) {
 	}
 	if _, err := src.Detail(ctx, "inconnue"); !errors.Is(err, core.ErrUnknownSession) {
 		t.Errorf("session inconnue : %v", err)
+	}
+}
+
+// Le détail ne change pas d'un appel à l'autre tant que la session ne
+// change pas : ses heures partent du dernier changement de la session.
+func TestDemoDetailStable(t *testing.T) {
+	var mu sync.Mutex
+	now := time.Date(2026, 12, 10, 12, 0, 0, 0, time.UTC)
+	clock := func() time.Time { mu.Lock(); defer mu.Unlock(); return now }
+	src := &demo.Source{Step: time.Hour, Now: clock}
+	c := core.New(core.Options{RestartDelay: time.Hour})
+	if err := c.Add(src); err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan struct{})
+	go func() { c.Run(ctx); close(done) }()
+	defer func() { cancel(); <-done }()
+	deadline := time.Now().Add(2 * time.Second)
+	var first core.SessionDetail
+	var err error
+	for time.Now().Before(deadline) {
+		if first, err = src.Detail(ctx, "a"); err == nil {
+			break
+		}
+		time.Sleep(5 * time.Millisecond)
+	}
+	if err != nil {
+		t.Fatal(err)
+	}
+	mu.Lock()
+	now = now.Add(7 * time.Second)
+	mu.Unlock()
+	second, _ := src.Detail(ctx, "a")
+	if !reflect.DeepEqual(first, second) {
+		t.Errorf("détail changé sans changement de la session :\n %+v\n %+v", first, second)
 	}
 }

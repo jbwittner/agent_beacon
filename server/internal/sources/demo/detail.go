@@ -13,8 +13,10 @@ import (
 
 // live : état des sessions publiées par le scénario.
 type live struct {
-	mu     sync.Mutex
-	states map[string]core.State
+	mu      sync.Mutex
+	states  map[string]core.State
+	changed map[string]time.Time // dernier changement d'état : base des heures du détail
+	now     func() time.Time
 }
 
 // recorder : le Sink du cœur, qui note au passage l'état des sessions.
@@ -29,7 +31,10 @@ func (k recorder) Session(x core.Session) error {
 	}
 	k.l.mu.Lock()
 	if k.l.states == nil {
-		k.l.states = map[string]core.State{}
+		k.l.states, k.l.changed = map[string]core.State{}, map[string]time.Time{}
+	}
+	if st, ok := k.l.states[x.ID]; !ok || st != x.State {
+		k.l.changed[x.ID] = k.l.now()
 	}
 	k.l.states[x.ID] = x.State
 	k.l.mu.Unlock()
@@ -40,6 +45,7 @@ func (k recorder) SessionClosed(id string) {
 	k.Sink.SessionClosed(id)
 	k.l.mu.Lock()
 	delete(k.l.states, id)
+	delete(k.l.changed, id)
 	k.l.mu.Unlock()
 }
 
@@ -52,10 +58,11 @@ func (s *Source) Detail(_ context.Context, id string) (core.SessionDetail, error
 	if !ok {
 		return core.SessionDetail{}, core.ErrUnknownSession
 	}
-	now := time.Now()
-	if s.Now != nil {
-		now = s.Now()
-	}
+	// Heures comptées depuis le dernier changement de la session (et non
+	// depuis l'appel) : le détail ne change pas tant qu'elle ne change pas.
+	s.live.mu.Lock()
+	now := s.live.changed[id]
+	s.live.mu.Unlock()
 	at := func(sec int) time.Time { return now.Add(time.Duration(sec) * time.Second) }
 	done := func(tool, arg string, start, ms int) core.Action {
 		return core.Action{Tool: tool, Arg: arg, Status: core.ActionOK, Started: at(start), Ended: at(start).Add(time.Duration(ms) * time.Millisecond)}
