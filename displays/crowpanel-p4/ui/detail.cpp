@@ -124,8 +124,11 @@ void DetailView::show(DetailState& state, Link& link, uint64_t now_ms) {
   }
   // Le détail de la session (champ focus), sans les secondes qui courent
   // (avancées sur place par update).
-  add(d, s.has_focus ? "focus:" + s.focus.session_id : "");
-  if (s.has_focus) {
+  // Le détail n'entre dans l'empreinte que s'il est montré (pas sous la boîte d'une
+  // demande) : sinon la boîte serait redessinée pour rien.
+  bool shown = s.has_focus && !v.request;
+  add(d, shown ? "focus:" + s.focus.session_id : "");
+  if (shown) {
     const Focus& f = s.focus;
     for (const auto* x : {&f.reason, &f.mode, &f.prompt, &f.said, &f.tasks_progress}) add(d, *x);
     add(d, f.available ? "1" : "0");
@@ -403,6 +406,9 @@ void DetailView::transcript(const Focus& f) {
   int y = kPageY;
 
   if (page_ == "fil") {
+    if (f.prompt.empty() && f.actions.empty() && f.said.empty()) {
+      place(tui::line(panel_, {{"Rien à montrer pour l'instant.", tui::kDim}}, kTextW), kLeft, y);
+    }
     if (!f.prompt.empty()) {
       lv_obj_t* p = label(panel_, &beacon_mono_14, tui::kText, "❯ " + f.prompt);
       place(p, kLeft, y);

@@ -145,8 +145,9 @@ Link::Gesture Link::focus(std::string_view session_id) {
     focus_.clear();  // rien de gardé : le détail redemandera la session ouverte
     return Gesture::NotLinked;
   }
+  if (!send(encode_focus(session_id))) return Gesture::NotSent;  // le serveur garde l'ancien
   focus_ = std::string(session_id);
-  return send(encode_focus(session_id)) ? Gesture::Sent : Gesture::NotSent;
+  return Gesture::Sent;
 }
 
 std::string Link::take_sound() { return std::exchange(sound_, std::string()); }

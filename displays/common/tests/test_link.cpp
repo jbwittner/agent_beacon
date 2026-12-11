@@ -302,3 +302,18 @@ TEST(liaison_focus_oublie_hors_liaison) {
   b.receive(kSnapshot);
   CHECK_EQ(b.count("focus"), before);
 }
+
+// Écriture ratée : la liaison garde la session que le serveur connaît (A),
+// pas celle qui n'est pas partie (B), pour la renvoyer après les hello.
+TEST(liaison_focus_non_parti_garde_l_ancien) {
+  Bench b;
+  b.link.tick(b.now);
+  b.receive(kSnapshot);
+  CHECK(b.link.focus("A") == Link::Gesture::Sent);
+  b.broken = true;
+  CHECK(b.link.focus("B") == Link::Gesture::NotSent);
+  b.broken = false;
+  b.advance(12000);  // le serveur se tait : hello repris
+  b.receive(kSnapshot);
+  CHECK_EQ(b.sent.back(), encode_focus("A") + "\n");
+}

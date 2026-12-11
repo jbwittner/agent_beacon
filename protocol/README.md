@@ -213,7 +213,7 @@ Niveaux (`level`), dans cet ordre de priorité : `absent` (donnée manquante, ja
 
 | Champ | Sens |
 | --- | --- |
-| `session_id` | la session ouverte (celle du message `focus`) ; sa ligne `sessions[]` est toujours envoyée |
+| `session_id` | la session ouverte (celle du message `focus`) ; sa ligne `sessions[]` est toujours envoyée, sauf au tout dernier recours de la réduction (en-tête seul) |
 | `available`, `reason` | faux : rien d'autre que `reason` (« chargement… », « session fermée », « pas de détail pour cette source », « détail indisponible », « trop grand ») |
 | `mode`, `mode_alert` | mode de permission en clair (« plan », « éditions acceptées », « auto », « sans permission »), vide s'il n'y a rien à signaler ; `mode_alert` : à montrer en alerte |
 | `prompt`, `said` | dernier prompt de l'utilisateur, dernière phrase de l'agent (300 caractères au plus) |
