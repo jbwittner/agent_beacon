@@ -280,7 +280,7 @@ func (l *link) check() *end {
 		if !l.fetching && now.Sub(l.lastFetch) >= FocusEvery {
 			l.fetch()
 		}
-		if l.detailDirty && now.Sub(l.lastDetailSend) >= FocusEvery {
+		if l.detailDirty && l.pending == 0 && now.Sub(l.lastDetailSend) >= FocusEvery {
 			l.detailDirty, l.lastDetailSend = false, now
 			return l.send()
 		}
@@ -429,6 +429,7 @@ func (l *link) send() *end {
 		f := *l.focusIn
 		in.Focus = &f
 	}
+	l.detailDirty = false // cet instantané porte le dernier détail connu
 	snap := l.stream.Next(in)
 	data, err := protocol.Encode(snap)
 	if err != nil {
@@ -506,6 +507,7 @@ func (l *link) onFocus(f protocol.FocusRequest) *end {
 	l.clearFocus()
 	l.focusID = f.SessionID
 	l.focusIn = &protocol.FocusInput{SessionID: f.SessionID, Loading: true}
+	l.lastDetailSend = time.Time{} // son premier détail part tout de suite
 	l.fetch()
 	return l.send()
 }
@@ -543,6 +545,10 @@ func (l *link) onDetail(fr focusResult) *end {
 		return nil
 	}
 	l.focusIn = &fr.in
+	if l.pending > 0 {
+		l.dirty = true // décision en cours : l'instantané suivra son result
+		return nil
+	}
 	now := l.m.now()
 	if now.Sub(l.lastDetailSend) < FocusEvery {
 		l.detailDirty = true

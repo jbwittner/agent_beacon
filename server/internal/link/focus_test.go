@@ -271,3 +271,75 @@ func TestFocusCloseWithoutSection(t *testing.T) {
 		t.Errorf("%d appels à Detail", f.count())
 	}
 }
+
+// Nouveau focus peu après le détail du précédent : son détail part tout de
+// suite, sans attendre FocusEvery.
+func TestFocusSwitchImmediate(t *testing.T) {
+	f := &details{answer: func(id string, n int) (core.SessionDetail, error) { return core.SessionDetail{Prompt: id}, nil }}
+	r, d := focusRig(t, f)
+	r.session("s2")
+	d.snapshot()
+	d.send(focusLine("essai/s1"))
+	focusOf(t, d)
+	if fo := focusOf(t, d); fo == nil || fo.Prompt != "essai/s1" {
+		t.Fatalf("détail de s1 : %+v", fo)
+	}
+	d.send(focusLine("essai/s2"))
+	focusOf(t, d) // chargement
+	if fo := focusOf(t, d); fo == nil || fo.Prompt != "essai/s2" {
+		t.Errorf("détail de s2 : %+v", fo)
+	}
+}
+
+// Un instantané parti pour une autre raison porte déjà le dernier détail :
+// pas d'instantané redondant ensuite.
+func TestFocusNoRedundantSnapshot(t *testing.T) {
+	f := &details{answer: func(id string, n int) (core.SessionDetail, error) {
+		if n == 1 {
+			return core.SessionDetail{Prompt: "v1"}, nil
+		}
+		return core.SessionDetail{Prompt: "v2"}, nil
+	}}
+	r, d := focusRig(t, f)
+	d.send(focusLine("essai/s1"))
+	focusOf(t, d) // chargement
+	if fo := focusOf(t, d); fo == nil || fo.Prompt != "v1" {
+		t.Fatalf("v1 : %+v", fo)
+	}
+	r.session("s2") // instantané + nouveau calcul (v2, retenu sans partir : moins de 2 s)
+	d.snapshot()
+	eventually(t, "v2 calculé", func() bool { return f.count() >= 2 })
+	time.Sleep(50 * time.Millisecond)
+	r.session("s3") // cet instantané porte v2
+	if fo := focusOf(t, d); fo == nil || fo.Prompt != "v2" {
+		t.Fatalf("instantané du changement : %+v", fo)
+	}
+	eventually(t, "calcul suivant", func() bool { return f.count() >= 3 })
+	time.Sleep(50 * time.Millisecond)
+	r.advance(FocusEvery)
+	d.silent(300 * time.Millisecond)
+}
+
+// Décision en cours : un détail qui change n'envoie rien avant le result.
+func TestFocusWaitsForResult(t *testing.T) {
+	f := &details{answer: func(id string, n int) (core.SessionDetail, error) {
+		return core.SessionDetail{Prompt: fmt.Sprint("appel ", n)}, nil
+	}}
+	r, d := focusRig(t, f)
+	r.request("r1", core.Permission)
+	d.snapshot()
+	d.send(focusLine("essai/s1"))
+	focusOf(t, d)
+	focusOf(t, d)
+	release := r.src.Hold()
+	d.send(`{"type":"decision","request_id":"essai/r1","answer":"allow_once"}`)
+	<-r.src.Entered()
+	before := f.count()
+	r.advance(FocusEvery) // nouveau calcul, détail changé
+	eventually(t, "détail recalculé", func() bool { return f.count() > before })
+	d.silent(300 * time.Millisecond)
+	release()
+	if typ, line := d.next(); typ != protocol.TypeResult {
+		t.Errorf("%s avant le result : %s", typ, line)
+	}
+}
