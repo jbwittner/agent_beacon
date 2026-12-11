@@ -89,7 +89,7 @@ Les réponses des sous-agents (`isSidechain`) et les messages produits par Claud
 | Sous-agents actifs | `Agent` sans résultat, ou lancé en fond (`isAsync`) tant qu'aucune `<task-notification>` ne cite son `tool-use-id` |
 | Fichiers touchés | `Edit` / `Write` / `NotebookEdit` réussis, relatifs au `cwd` s'ils sont dedans ; +/- comptés sur `structuredPatch`, inconnus sinon |
 
-**Bornes** (le résumé ne grossit pas avec la session) : 5 actions, 64 appels sans résultat (les plus anciens oubliés), 50 tâches, 16 sous-agents, 1 000 chemins retenus (au-delà, le nombre de fichiers continue de compter), 5 derniers fichiers ; prompt et dernière phrase coupés à 1 000 octets, argument à 512, sur une frontière de caractère.
+**Bornes** (le résumé ne grossit pas avec la session) : 8 actions, 64 appels sans résultat (les plus anciens oubliés), 50 tâches, 16 sous-agents, 1 000 chemins retenus (au-delà, le nombre de fichiers continue de compter), 10 derniers fichiers ; prompt et dernière phrase coupés à 1 000 octets, argument à 512, sur une frontière de caractère.
 
 **Sessions autonomes** (`claude -p`, SDK : `entrypoint` `sdk-…`, ou `kind` autre que `interactive` dans `sessions/<pid>.json`) : marquées `autonomous` (« autonome » sur la page). Leurs permissions sont montrées comme les autres ; les règles d'affichage (S10) ne leur feront pas de notification « terminé », personne n'étant devant l'écran.
 
@@ -282,11 +282,11 @@ Demandé au service **seulement** quand une vue a ouvert la session (page `/?ses
 | --- | --- |
 | Dernier prompt | `metadata.displayText` du dernier message `user`, sinon son `text` sans `<system-reminder>` |
 | Mode | `agent` du dernier message `assistant` (`build` = rien à signaler, `plan`…) |
-| Actions | parts `tool` (`completed` = réussie, `error` = échec, sinon en cours ; `time.ran` → `time.completed`), 5 dernières ; masquées : `todowrite`, `todoread`, `question` ; argument : commande de `shell`, fichier de `read` / `edit` / `write`, motif de `grep`, description de `subagent`, `id` de `skill`… |
+| Actions | parts `tool` (`completed` = réussie, `error` = échec, sinon en cours ; `time.ran` → `time.completed`), 8 dernières ; masquées : `todowrite`, `todoread`, `question` ; argument : commande de `shell`, fichier de `read` / `edit` / `write`, motif de `grep`, description de `subagent`, `id` de `skill`… |
 | Tâches | dernier `todowrite` (`todos[]`) |
 | Dernière phrase | dernier paragraphe de la dernière part `text` |
 | Sous-agents | sessions enfants en cours, déjà suivies par la source (titre, début) |
-| Fichiers | `/diff` : `file`, `additions`, `deletions` ; 5 premiers, nombre total |
+| Fichiers | `/diff` : `file`, `additions`, `deletions` ; 10 premiers, nombre total |
 
 Réponse incomplète (part sans `state`, message sans `metadata`) : détail partiel. Service injoignable : « détail indisponible ».
 

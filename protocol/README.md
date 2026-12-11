@@ -217,10 +217,10 @@ Niveaux (`level`), dans cet ordre de priorité : `absent` (donnée manquante, ja
 | `available`, `reason` | faux : rien d'autre que `reason` (« chargement… », « session fermée », « pas de détail pour cette source », « détail indisponible », « trop grand ») |
 | `mode`, `mode_alert` | mode de permission en clair (« plan », « éditions acceptées », « auto », « sans permission »), vide s'il n'y a rien à signaler ; `mode_alert` : à montrer en alerte |
 | `prompt`, `said` | dernier prompt de l'utilisateur, dernière phrase de l'agent (300 caractères au plus) |
-| `actions[]` | 5 dernières actions, de la plus ancienne à la plus récente : `tool`, `arg` (argument court), `status` (`running`, `ok`, `error`, `unknown` = jamais terminée dans une session au repos), `duration` (« 2,1 s », « 1:20 » d'une action finie), `since_s` (secondes écoulées d'une action en cours, que l'écran fait avancer ; -1 sinon) |
+| `actions[]` | 8 dernières actions, de la plus ancienne à la plus récente : `tool`, `arg` (argument court), `status` (`running`, `ok`, `error`, `unknown` = jamais terminée dans une session au repos), `duration` (« 2,1 s », « 1:20 » d'une action finie), `since_s` (secondes écoulées d'une action en cours, que l'écran fait avancer ; -1 sinon) |
 | `tasks` | `listed` (l'agent a une liste), `progress` (« 3/7 »), `items[]` (`text`, `status` : `todo`, `active`, `done` ; 10 au plus), `more` (tâches non envoyées) |
 | `agents[]` | sous-agents en cours (4 au plus) : `description`, `kind`, `since_s` |
-| `files` | `count` (fichiers touchés en tout), `items[]` (5 derniers : `path` coupé par le début, `change` « +12 −3 » ou vide) |
+| `files` | `count` (fichiers touchés en tout), `items[]` (10 derniers pour Claude, 10 premiers de `/diff` pour opencode : `path` coupé par le début à 90 caractères, `change` « +12 −3 » ou vide) |
 
 Le détail se rafraîchit au rythme de la liaison : un instantané part quand il change, au plus toutes les 2 s, et jamais en attendant l'outil (D82).
 

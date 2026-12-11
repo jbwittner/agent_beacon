@@ -17,12 +17,12 @@ import (
 // Bornes du résumé d'activité : sa taille ne dépend pas de la longueur de
 // la session.
 const (
-	maxActions = 5    // actions gardées (terminées et en cours confondues à l'affichage)
+	maxActions = 8    // actions gardées (terminées et en cours confondues à l'affichage) : la page « fil » du CrowPanel
 	maxPending = 64   // appels sans résultat gardés ; au-delà, les plus anciens oubliés
 	maxTasks   = 50   // éléments de la liste de tâches
 	maxAgents  = 16   // sous-agents en cours
 	maxFiles   = 1000 // chemins retenus ; au-delà, FilesCount compte seul
-	lastFiles  = 5    // derniers fichiers montrés
+	lastFiles  = 10   // derniers fichiers montrés (page « fichiers » du CrowPanel)
 	maxText    = 1000 // octets gardés du prompt et de la dernière phrase
 	maxArg     = 512  // octets gardés de l'argument d'une action
 )

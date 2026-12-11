@@ -86,7 +86,7 @@ type FocusFile struct {
 }
 
 // focusPath : longueur d'un chemin de fichier sur un écran.
-const focusPath = 48
+const focusPath = 90 // une page du détail a toute la largeur
 
 // focusShort : longueur du prompt et de la phrase au dernier pas de
 // réduction.

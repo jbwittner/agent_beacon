@@ -306,7 +306,7 @@ func TestActivityBounds(t *testing.T) {
 	// Résultat tardif d'un appel oublié (le premier des 200) : ignoré.
 	feed(t, &a, result("p0", false, "", 4))
 	d := a.detail()
-	if len(d.Actions) != maxActions || d.FilesCount != 5000 || len(d.Files) != lastFiles {
+	if len(d.Actions) != 8 || d.FilesCount != 5000 || len(d.Files) != 10 {
 		t.Errorf("actions %d, fichiers %d (%d montrés)", len(d.Actions), d.FilesCount, len(d.Files))
 	}
 	if n := len(a.files); n > maxFiles {

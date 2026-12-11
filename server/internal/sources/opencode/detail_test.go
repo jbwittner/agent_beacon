@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"log"
 	"os"
 	"reflect"
@@ -175,5 +176,29 @@ func TestDetailPartial(t *testing.T) {
 	}
 	if d.Prompt != "bonjour" || len(d.Actions) != 2 || d.Actions[0].Status != core.ActionRunning || d.Actions[1].Status != core.ActionOK {
 		t.Errorf("détail partiel : %+v", d)
+	}
+}
+
+// Bornes pour les pages du CrowPanel : 8 actions, 10 fichiers (nombre total gardé).
+func TestDetailBounds(t *testing.T) {
+	r, _ := detailRig(t)
+	var parts []string
+	for i := range 12 {
+		parts = append(parts, fmt.Sprintf(`{"type":"tool","name":"read","state":{"status":"completed","input":{"path":"/p/f%d"}},"time":{"ran":%d,"completed":%d}}`, i, 1796900000000+i*1000, 1796900000500+i*1000))
+	}
+	var files []string
+	for i := range 15 {
+		files = append(files, fmt.Sprintf(`{"file":"f%d.go","additions":1,"deletions":0}`, i))
+	}
+	r.f.mu.Lock()
+	r.f.messages["ses_1"] = json.RawMessage(`{"data":[{"type":"assistant","content":[` + strings.Join(parts, ",") + `]},{"type":"user","text":"x"}]}`)
+	r.f.diffs["ses_1"] = json.RawMessage(`{"data":[` + strings.Join(files, ",") + `]}`)
+	r.f.mu.Unlock()
+	d, err := r.src.Detail(context.Background(), "ses_1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(d.Actions) != 8 || d.Actions[7].Arg != "f11" || len(d.Files) != 10 || d.FilesCount != 15 {
+		t.Errorf("%d actions (dernière %q), %d fichiers sur %d", len(d.Actions), d.Actions[len(d.Actions)-1].Arg, len(d.Files), d.FilesCount)
 	}
 }

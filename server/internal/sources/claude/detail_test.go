@@ -3,6 +3,7 @@ package claude
 import (
 	"context"
 	"errors"
+	"fmt"
 	"os"
 	"sync/atomic"
 	"testing"
@@ -65,12 +66,15 @@ func TestDetailFromTranscript(t *testing.T) {
 	if d.Prompt != "corrige le cache" || d.Actions[0].Tool != "Bash" || d.Actions[0].Status != core.ActionOK {
 		t.Errorf("détail %+v", d)
 	}
-	// Six appels de plus : le dernier est en cours, le plus ancien sort.
-	for _, id := range []string{"c1", "c2", "c3", "c4", "c5"} {
+	// maxActions appels de plus : le dernier est en cours, le premier (Bash) sort.
+	var last string
+	for i := 1; i <= maxActions; i++ {
+		id := fmt.Sprint("c", i)
+		last = id
 		appendLine(t, path, `{"type":"assistant","isSidechain":false,"timestamp":"2026-12-08T21:21:00.000Z","message":{"model":"claude-opus-5-5","content":[{"type":"tool_use","id":"`+id+`","name":"Read","input":{"file_path":"/tmp/p/`+id+`"}}]}}`)
 	}
 	d = detailOf(t, r, "nouvelles actions", func(d core.SessionDetail) bool { return len(d.Actions) == maxActions && d.Actions[0].Tool == "Read" })
-	if d.Actions[maxActions-1].Status != core.ActionRunning || d.Actions[maxActions-1].Arg != "c5" {
+	if d.Actions[maxActions-1].Status != core.ActionRunning || d.Actions[maxActions-1].Arg != last {
 		t.Errorf("dernière action %+v", d.Actions[maxActions-1])
 	}
 }

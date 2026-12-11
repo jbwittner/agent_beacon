@@ -27,11 +27,11 @@ const detailCache = 2 * time.Second
 
 // Bornes, comme le détail de Claude Code.
 const (
-	detailActions  = 5
+	detailActions  = 8
 	detailMessages = 50  // messages lus d'abord
 	detailMore     = 200 // relus si aucun prompt n'est dans les premiers
 	detailTasks    = 50
-	detailFiles    = 5
+	detailFiles    = 10
 	detailText     = 1000 // octets du prompt et de la dernière phrase
 	detailArg      = 512  // octets de l'argument d'une action
 )
