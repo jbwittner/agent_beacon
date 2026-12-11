@@ -108,16 +108,20 @@ Captures : `./dev.sh captures crowpanel-p4 -o docs/afficheurs/crowpanel-p4 displ
 Sans demande en attente, le détail montre **où en est la session** : l'écran envoie `focus` avec l'id de la session ouverte (`DetailState::focus_target` : session ouverte, aucune permission ni question montrée ; `FocusSync` ne l'envoie que quand cette cible change, et le retire à la fermeture), et dessine le champ `focus` des instantanés suivants ([protocole](../../protocol/README.md)). La boîte de permission, elle, ne change pas : une demande qui apparaît reprend la place et le focus est retiré.
 
 - **En-tête** : état · **mode** (« mode plan », « mode auto », « mode sans permission » en ambre) · origine.
-- **❯ dernier prompt** (deux lignes, « … »), **● dernière phrase** de l'agent.
-- **actions** (5 dernières : ✓ réussie, ✗ en échec, ● en cours, ? inachevée ; la durée d'une action en cours et celle d'un sous-agent avancent sur place à partir de `since_s`), **tâches · 3/7** (✓ ● ○, « +N »), **sous-agents · N** (2), **fichiers · N** (3, « +12 -3 » : le « − » du serveur, absent de la police à chasse fixe, s'affiche « - »). Un cadre vide n'est pas dessiné.
+- **Pages** (choix de l'auteur, après une grille à deux colonnes qui laissait des trous quand un bloc manquait, par exemple les tâches côté opencode) : une rangée d'onglets sous la session, un par bloc qui a du contenu — **fil**, **tâches · 3/7**, **sous-agents · N**, **fichiers · N** —, puis la page choisie, toute la largeur. On change de page en **touchant un onglet** ou en **glissant** (gauche : suivante, droite : précédente, sans boucler) ; une autre session revient au fil. Un seul redessin par changement de page (un défilement au doigt aurait redessiné à chaque mouvement, ~150 ms par image sur la carte).
+- **fil** : **❯ dernier prompt** (deux lignes, « … »), les dernières actions (8 au plus : ✓ réussie, ✗ en échec, ● en cours, ? inachevée ; la durée d'une action en cours avance sur place à partir de `since_s`), et **● la dernière phrase** en bas de la page. **tâches** : ✓ ● ○, 10 au plus puis « +N ». **sous-agents** : description · sorte et depuis quand (avance sur place). **fichiers** : 10 au plus, « +12 -3 » (le « − » du serveur, absent de la police à chasse fixe, s'affiche « - »), puis « +N ».
 - « * chargement… » dès que le focus part et tant que celui de cette session n'est pas arrivé ; « * détail indisponible », « * session fermée »… quand le serveur le dit (`available: false`). Si aucun champ `focus` n'arrive dans les 3 s (serveur ancien, rubrique `session_focus` non cochée), « Rien en attente pour cette session. » comme avant. Les durées en cours relisent `since_s` dans chaque instantané (capture `transcript-avance` : 8 s plus tard, 1:29 et non 1:21).
 - Sous l'**économiseur**, le focus est retiré (plus aucune requête à l'outil quand personne ne regarde) et redemandé au réveil.
 - **Fin** ouverte depuis sa notification : le transcript et **Acquitter**.
 - Le firmware annonce `session_focus` ; sur une fiche déjà connue, cocher la case une fois dans l'onglet Afficheurs ([installation](../installation.md)).
 
-| Transcript | Plein (textes longs, emoji) | Fin, Acquitter |
+| Fil | Tâches | Sous-agents |
 | --- | --- | --- |
-| ![Transcript d'une session au travail](crowpanel-p4/transcript.png) | ![Transcript plein](crowpanel-p4/transcript-plein.png) | ![Fin avec transcript](crowpanel-p4/transcript-termine.png) |
+| ![Page fil](crowpanel-p4/transcript.png) | ![Page tâches](crowpanel-p4/transcript-taches.png) | ![Page sous-agents](crowpanel-p4/transcript-agents.png) |
+
+| Fichiers | Plein (textes longs, emoji) | Fin, Acquitter |
+| --- | --- | --- |
+| ![Page fichiers](crowpanel-p4/transcript-fichiers.png) | ![Transcript plein](crowpanel-p4/transcript-plein.png) | ![Fin avec transcript](crowpanel-p4/transcript-termine.png) |
 
 | Chargement | Listes vides | Indisponible |
 | --- | --- | --- |

@@ -25,18 +25,17 @@ constexpr int kSessionY = 236;
 constexpr int kCountdownY = 404;
 constexpr int kBarCells = 100;            // barre du délai : 800 px
 constexpr int kDimHeight = 568;           // fond du détail : tout sauf la barre d'état (y 572)
-// Transcript (S36), sous la session (titre 112, méta 133, via 154).
-constexpr int kPromptY = 178;             // « ❯ prompt », deux lignes
-constexpr int kSaidY = kPromptY + 2 * tui::kLine;
-constexpr int kColumnsY = 250;            // actions | tâches, légende et 5 lignes (jusqu'à 376)
-constexpr int kLowerY = 378;              // sous-agents | fichiers, légende et 3 lignes (jusqu'à 462, Acquitter en 464)
-constexpr int kColW = 440;
-constexpr int kRightX = 520;
-constexpr int kTimeW = 84;                // durée ou +/- à droite d'une colonne (10 caractères)
-constexpr int kActionRows = 5;
-constexpr int kTaskRows = 5;
-constexpr int kAgentRows = 2;
-constexpr int kFileRows = 3;
+// Transcript (S36), sous la session (titre 112, méta 133, via 154) : une
+// rangée d'onglets, puis la page choisie, toute la largeur.
+constexpr int kPromptY = 178;             // raison quand le détail n'est pas disponible
+constexpr int kTabsY = 172;               // onglets « fil », « tâches · 3/7 »…
+constexpr int kTabH = 34;
+constexpr int kTabPad = 12;
+constexpr int kTabGap = 10;
+constexpr int kPageY = 220;               // première rangée d'une page
+constexpr int kPageRows = 11;             // jusqu'à 451 (Acquitter en 464)
+constexpr int kSaidY = kPageY + (kPageRows - 1) * tui::kLine;  // dernière phrase, en bas de la page « fil »
+constexpr int kTimeW = 84;                // durée ou +/- à droite d'une rangée (10 caractères)
 constexpr uint64_t kFocusWaitMs = 3000;  // focus demandé sans réponse : « chargement… » ce temps-là
 constexpr int kHintX = kAllowX + kButtonW + 12;
 constexpr int kHintW = kDenyX - 12 - kHintX;
@@ -142,6 +141,12 @@ void DetailView::show(DetailState& state, Link& link, uint64_t now_ms) {
   }
   waiting_ = v.session && !s.has_focus && requested_at_ != 0 && now_ms - requested_at_ < kFocusWaitMs;
   add(d, waiting_ ? "wait" : "");
+  std::string session_id = v.session ? v.session->id : "";
+  if (session_id != page_session_) {
+    page_session_ = session_id;
+    page_ = "fil";  // une autre session : retour au fil
+  }
+  add(d, page_);
   add(d, s.paused ? "pause" : "");
   add(d, state.busy() ? "busy" : "");
   add(d, v.request && state.decided(*v.request) ? "decided" : "");
@@ -220,6 +225,11 @@ void DetailView::build(const DetailState::View& v, const Snapshot& s, bool busy)
 
   panel_ = box(dim_);
   lv_obj_add_flag(panel_, LV_OBJ_FLAG_CLICKABLE);  // un toucher dans le cadre ne ferme pas
+  // Glisser : page du transcript. Sans chaîne de défilement, LVGL ne remonte
+  // pas jusqu'à lv_layer_top (défilant) et le geste arrive au cadre.
+  lv_obj_remove_flag(panel_, LV_OBJ_FLAG_SCROLL_CHAIN);
+  lv_obj_remove_flag(panel_, LV_OBJ_FLAG_GESTURE_BUBBLE);  // le geste s'arrête au cadre
+  lv_obj_add_event_cb(panel_, on_gesture, LV_EVENT_GESTURE, this);
   lv_obj_set_pos(panel_, kBoxX, kBoxY);
   lv_obj_set_size(panel_, kBoxW, kBoxH);
   lv_obj_set_style_radius(panel_, 10, 0);
@@ -335,57 +345,87 @@ void DetailView::build(const DetailState::View& v, const Snapshot& s, bool busy)
   lv_obj_set_style_text_align(feedback_, LV_TEXT_ALIGN_CENTER, 0);
 }
 
-// column : la légende d'une colonne du transcript (« actions », « tâches · 3/7 »).
-lv_obj_t* DetailView::column(int x, int y, const std::string& legend, lv_color_t color) {
-  lv_obj_t* l = tui::line(panel_, {{legend, color, true, true}}, kColW);
-  place(l, x, y);
-  return l;
+// pages : les pages du transcript qui ont du contenu, « fil » d'abord.
+std::vector<std::string> DetailView::pages(const Focus& f) {
+  std::vector<std::string> out = {"fil"};
+  if (f.tasks_listed && !f.tasks.empty()) out.push_back("taches");
+  if (!f.agents.empty()) out.push_back("agents");
+  if (f.files_count > 0) out.push_back("fichiers");
+  return out;
 }
 
-// transcript : prompt, dernière phrase, actions, tâches, sous-agents, fichiers ;
-// un cadre vide n'est pas dessiné ; available faux : la raison seule.
+// transcript : une rangée d'onglets (une page par bloc qui a du contenu),
+// puis la page choisie, toute la largeur : « fil » (prompt, actions,
+// dernière phrase), « tâches », « sous-agents », « fichiers ». On change de
+// page en touchant un onglet ou en glissant. available faux : la raison seule.
 void DetailView::transcript(const Focus& f) {
   if (!f.available) {
     place(tui::line(panel_, {{"* " + f.reason, tui::kDim, false, true}}, kTextW), kLeft, kPromptY);
     return;
   }
-  if (!f.prompt.empty()) {
-    lv_obj_t* p = label(panel_, &beacon_mono_14, tui::kText, "❯ " + f.prompt);
-    place(p, kLeft, kPromptY);
-    lv_obj_set_size(p, kTextW, 2 * tui::kLine);
-    lv_label_set_long_mode(p, LV_LABEL_LONG_DOT);
+  tab_keys_ = pages(f);
+  if (std::find(tab_keys_.begin(), tab_keys_.end(), page_) == tab_keys_.end()) page_ = "fil";
+
+  // Onglets.
+  int x = kLeft;
+  for (size_t i = 0; i < tab_keys_.size(); ++i) {
+    const std::string& k = tab_keys_[i];
+    std::string text = k == "fil"      ? "fil"
+                       : k == "taches" ? (f.tasks_progress.empty() ? "tâches" : "tâches · " + f.tasks_progress)
+                       : k == "agents" ? "sous-agents · " + std::to_string(f.agents.size())
+                                       : "fichiers · " + std::to_string(f.files_count);
+    bool on = k == page_;
+    lv_obj_t* tab = box(panel_);
+    int w = int(tui::chars(text)) * int(lv_font_get_glyph_width(&beacon_mono_14, 'M', 0)) + 2 * kTabPad;
+    place(tab, x, kTabsY);
+    lv_obj_set_size(tab, w, kTabH);
+    lv_obj_set_style_radius(tab, 6, 0);
+    lv_obj_set_style_border_width(tab, 1, 0);
+    lv_obj_set_style_border_color(tab, on ? tui::kBlue : tui::kFrame, 0);
+    lv_obj_t* l = tui::line(tab, {{text, on ? tui::kText : tui::kDim, on}}, LV_SIZE_CONTENT);
+    lv_obj_align(l, LV_ALIGN_LEFT_MID, kTabPad, 0);
+    lv_obj_add_flag(tab, LV_OBJ_FLAG_CLICKABLE);
+    lv_obj_set_user_data(tab, reinterpret_cast<void*>(static_cast<intptr_t>(i)));
+    lv_obj_add_event_cb(tab, on_tab, LV_EVENT_CLICKED, this);
+    x += w + kTabGap;
   }
-  if (!f.said.empty()) place(tui::line(panel_, {{"● ", tui::kText}, {f.said, tui::kText, false, true}}, kTextW), kLeft, kSaidY);
 
   // right : texte à droite d'une rangée (durée, +/-), gardé pour update s'il court.
-  auto right = [&](int x, int y, const std::string& text, int64_t since_s, bool agent = false, size_t index = 0) {
+  auto right = [&](int y, const std::string& text, int64_t since_s, bool agent = false, size_t index = 0) {
     lv_obj_t* t = label(panel_, &beacon_mono_14, tui::kDim, since_s >= 0 ? clock_text(since_s) : ascii_minus(text));
-    place(t, x + kColW - kTimeW, y);
+    place(t, kLeft + kTextW - kTimeW, y);
     lv_obj_set_width(t, kTimeW);
     lv_label_set_long_mode(t, LV_LABEL_LONG_CLIP);
     lv_obj_set_style_text_align(t, LV_TEXT_ALIGN_RIGHT, 0);
     if (since_s >= 0) running_.push_back({t, agent, index});
   };
+  constexpr int kRowW = kTextW - kTimeW - 8;
+  int y = kPageY;
 
-  if (!f.actions.empty()) {
-    column(kLeft, kColumnsY, "actions", tui::kDim);
-    size_t first = f.actions.size() > size_t(kActionRows) ? f.actions.size() - kActionRows : 0;
-    int y = kColumnsY + tui::kLine;
+  if (page_ == "fil") {
+    if (!f.prompt.empty()) {
+      lv_obj_t* p = label(panel_, &beacon_mono_14, tui::kText, "❯ " + f.prompt);
+      place(p, kLeft, y);
+      lv_obj_set_size(p, kTextW, 2 * tui::kLine);
+      lv_label_set_long_mode(p, LV_LABEL_LONG_DOT);
+      y += 2 * tui::kLine + 6;
+    }
+    size_t room = size_t((kSaidY - y) / tui::kLine);
+    size_t first = f.actions.size() > room ? f.actions.size() - room : 0;
     for (size_t i = first; i < f.actions.size(); ++i, y += tui::kLine) {
       const FocusAction& a = f.actions[i];
       std::string mark = a.status == "ok" ? "✓ " : a.status == "error" ? "✗ " : a.status == "unknown" ? "? " : "● ";
       lv_color_t color = a.status == "ok" ? tui::kAllow : a.status == "error" ? tui::kRed : a.status == "unknown" ? tui::kDim : tui::kAmber;
       std::string call = a.arg.empty() ? a.tool : a.tool + "(" + a.arg + ")";
-      place(tui::line(panel_, {{mark, color}, {call, tui::kText, false, true}}, kColW - kTimeW - 8), kLeft, y);
-      right(kLeft, y, a.status == "unknown" ? "inachevée" : a.duration, a.status == "running" ? a.since_s : -1, false, i);
+      place(tui::line(panel_, {{mark, color}, {call, tui::kText, false, true}}, kRowW), kLeft, y);
+      right(y, a.status == "unknown" ? "inachevée" : a.duration, a.status == "running" ? a.since_s : -1, false, i);
     }
-  }
-  if (f.tasks_listed && !f.tasks.empty()) {
-    column(kRightX, kColumnsY, f.tasks_progress.empty() ? "tâches" : "tâches · " + f.tasks_progress, tui::kDim);
-    int y = kColumnsY + tui::kLine;
-    size_t shown = std::min(f.tasks.size(), size_t(kTaskRows));
+    if (!f.said.empty()) place(tui::line(panel_, {{"● ", tui::kText}, {f.said, tui::kText, false, true}}, kTextW), kLeft, kSaidY);
+  } else if (page_ == "taches") {
+    size_t rows = size_t(kPageRows);
+    size_t shown = std::min(f.tasks.size(), rows);
     int64_t more = f.tasks_more + int64_t(f.tasks.size() - shown);
-    if (more > 0 && shown == size_t(kTaskRows)) {
+    if (more > 0 && shown == rows) {
       --shown;  // la dernière rangée dit « +N »
       ++more;
     }
@@ -394,30 +434,60 @@ void DetailView::transcript(const Focus& f) {
       bool done = t.status == "done", active = t.status == "active";
       place(tui::line(panel_, {{done ? "✓ " : active ? "● " : "○ ", done ? tui::kAllow : active ? tui::kAmber : tui::kDim},
                                {t.text, done ? tui::kDim : tui::kText, false, true}},
-                      kColW),
-            kRightX, y);
+                      kTextW),
+            kLeft, y);
     }
-    if (more > 0) place(tui::line(panel_, {{"+" + std::to_string(more), tui::kDim}}, kColW), kRightX, y);
-  }
-  if (!f.agents.empty()) {
-    column(kLeft, kLowerY, "sous-agents · " + std::to_string(f.agents.size()), tui::kDim);
-    int y = kLowerY + tui::kLine;
-    for (size_t i = 0; i < f.agents.size() && i < size_t(kAgentRows); ++i, y += tui::kLine) {
+    if (more > 0) place(tui::line(panel_, {{"+" + std::to_string(more), tui::kDim}}, kTextW), kLeft, y);
+  } else if (page_ == "agents") {
+    for (size_t i = 0; i < f.agents.size() && i < size_t(kPageRows); ++i, y += tui::kLine) {
       const FocusAgent& a = f.agents[i];
       std::string text = a.kind.empty() ? a.description : a.description + " · " + a.kind;
-      place(tui::line(panel_, {{"● ", tui::kAmber}, {text, tui::kText, false, true}}, kColW - kTimeW - 8), kLeft, y);
-      right(kLeft, y, "", a.since_s, true, i);
+      place(tui::line(panel_, {{"● ", tui::kAmber}, {text, tui::kText, false, true}}, kRowW), kLeft, y);
+      right(y, "", a.since_s, true, i);
     }
-  }
-  if (f.files_count > 0) {
-    column(kRightX, kLowerY, "fichiers · " + std::to_string(f.files_count), tui::kDim);
-    int y = kLowerY + tui::kLine;
-    for (size_t i = 0; i < f.files.size() && i < size_t(kFileRows); ++i, y += tui::kLine) {
-      const FocusFile& x = f.files[i];
-      place(tui::line(panel_, {{x.path, tui::kText, false, true}}, kColW - kTimeW - 8), kRightX, y);
-      right(kRightX, y, x.change, -1);
+  } else {
+    size_t rows = size_t(kPageRows);
+    size_t shown = std::min(f.files.size(), rows);
+    int64_t more = f.files_count - int64_t(shown);
+    if (more > 0 && shown == rows) {
+      --shown;
+      ++more;
     }
+    for (size_t i = 0; i < shown; ++i, y += tui::kLine) {
+      const FocusFile& x2 = f.files[i];
+      place(tui::line(panel_, {{x2.path, tui::kText, false, true}}, kRowW), kLeft, y);
+      right(y, x2.change, -1);
+    }
+    if (more > 0) place(tui::line(panel_, {{"+" + std::to_string(more), tui::kDim}}, kTextW), kLeft, y);
   }
+}
+
+// go : affiche la page de rang i (onglet touché ou glissement) ; le détail
+// est redessiné au tour suivant.
+void DetailView::go(int i) {
+  if (i < 0 || i >= int(tab_keys_.size()) || tab_keys_[size_t(i)] == page_) return;
+  page_ = tab_keys_[size_t(i)];
+  digest_.clear();
+}
+
+void DetailView::on_tab(lv_event_t* e) {
+  auto* self = static_cast<DetailView*>(lv_event_get_user_data(e));
+  if (!tapped(e)) return;
+  auto* tab = static_cast<lv_obj_t*>(lv_event_get_current_target(e));
+  self->go(int(reinterpret_cast<intptr_t>(lv_obj_get_user_data(tab))));
+}
+
+// on_gesture : glisser vers la gauche montre la page suivante, vers la
+// droite la précédente, sans boucler.
+void DetailView::on_gesture(lv_event_t* e) {
+  auto* self = static_cast<DetailView*>(lv_event_get_user_data(e));
+  lv_indev_t* indev = lv_indev_active();
+  if (!indev || self->tab_keys_.empty()) return;
+  lv_dir_t dir = lv_indev_get_gesture_dir(indev);
+  auto it = std::find(self->tab_keys_.begin(), self->tab_keys_.end(), self->page_);
+  int i = it == self->tab_keys_.end() ? 0 : int(it - self->tab_keys_.begin());
+  if (dir == LV_DIR_LEFT) self->go(i + 1);
+  if (dir == LV_DIR_RIGHT) self->go(i - 1);
 }
 
 // sent : un geste parti ferme le détail (le résultat va dans la barre

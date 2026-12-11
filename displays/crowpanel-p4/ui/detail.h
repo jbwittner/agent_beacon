@@ -64,7 +64,10 @@ class DetailView {
   lv_obj_t* button(const std::string& number, const std::string& text, lv_color_t color, int x, lv_event_cb_t cb, bool enabled);
   void update(const DetailState::View& v);
   void transcript(const Focus& f);  // le détail de la session (champ focus), à la place de « Rien en attente »
-  lv_obj_t* column(int x, int y, const std::string& legend, lv_color_t color);
+  static std::vector<std::string> pages(const Focus& f);
+  void go(int i);
+  static void on_tab(lv_event_t* e);
+  static void on_gesture(lv_event_t* e);
   void sent(Link::Gesture g);
 
   DetailState* state_ = nullptr;
@@ -89,6 +92,11 @@ class DetailView {
   };
   std::vector<Running> running_;
   uint64_t requested_at_ = 0;  // dernier envoi du focus (requested)
+  // Page du transcript : « fil », « taches », « agents », « fichiers » ;
+  // revient à « fil » pour une autre session. tab_keys_ : onglets dessinés.
+  std::string page_ = "fil";
+  std::string page_session_;
+  std::vector<std::string> tab_keys_;
   bool waiting_ = false;       // focus demandé, pas encore reçu
 };
 
