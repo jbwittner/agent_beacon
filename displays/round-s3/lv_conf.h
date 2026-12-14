@@ -2,8 +2,9 @@
  * simulateur. Seuls les écarts aux valeurs par défaut de LVGL sont écrits
  * ici ; le reste vient de lv_conf_internal.h. Une même mise en page doit
  * donner les mêmes pixels sur la carte et dans le simulateur : les réglages
- * qui touchent au dessin (profondeur de couleur, polices) sont communs, seuls
- * ceux du poste (mémoire, SDL, PNG des captures) sont sous BEACON_SIM.
+ * qui touchent au dessin (profondeur de couleur, polices) sont communs ; ceux
+ * du poste (mémoire, SDL, PNG des captures) sont sous BEACON_SIM, la mémoire
+ * de la carte dans son #else.
  *
  * Le firmware (S26) lira ce fichier au lieu du Kconfig du composant LVGL
  * (CONFIG_LV_CONF_SKIP=n). */
@@ -42,6 +43,13 @@
 #define LV_USE_LOG 1
 #define LV_LOG_LEVEL LV_LOG_LEVEL_WARN
 #define LV_LOG_PRINTF 1
+#else
+/* Carte : tas de LVGL en PSRAM et grand, comme le CrowPanel (ses 64 Kio par
+ * défaut en RAM interne n'y tenaient pas une page plus l'économiseur, hibou et
+ * mascottes : lv_realloc rendait NULL et LVGL plantait, 14 décembre 2026). */
+#define LV_MEM_SIZE (2 * 1024 * 1024U)
+#define LV_MEM_POOL_INCLUDE <esp_heap_caps.h>
+#define LV_MEM_POOL_ALLOC(size) heap_caps_malloc(size, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT)
 #endif
 
 #endif /* LV_CONF_H */

@@ -8,7 +8,7 @@ Le petit écran d'Agent Beacon : les quotas d'un fournisseur à la fois en annea
 
 | Chemin | Rôle |
 | --- | --- |
-| `lv_conf.h` | réglages de LVGL 9.5, ceux du CrowPanel (RGB565, Montserrat 48 de LVGL) ; ceux du poste sous `BEACON_SIM` ; le firmware (S26) le lira aussi |
+| `lv_conf.h` | réglages de LVGL 9.5, ceux du CrowPanel (RGB565, Montserrat 48 de LVGL) ; ceux du poste sous `BEACON_SIM`, le tas de LVGL de la carte (2 Mio en PSRAM, comme le CrowPanel) dans son `#else` ; le firmware (S26) le lit aussi |
 | `ui/` | la mise en page : `screen.*` (pages, points de page, glissement, anneau de pause, ce qui passe devant les pages), `notice_view.*` (notifications plein écran), `cover.*` (plein écran à mascottes : démarrage, message, Déconnecté, refus), `saver_view.*` (économiseur), `page_quota.*` (page d'un fournisseur), `page_agents.*` (page Agents), `layout.*` (géométrie, pastilles, rangée « en cours / attend »), `hello.h` (le `hello` de la carte et du simulateur) ; LVGL et `displays/common` seulement, ni pilote, ni SDL, ni port |
 | `ui/fonts/` | polices Montserrat Medium 16, 20, 28 avec les accents et les symboles `LV_SYMBOL_*` (`./dev.sh fonts round-s3`, une taille par ligne de `tailles`) ; le grand pourcentage est la Montserrat 48 de LVGL (ASCII : chiffres, espace, %) |
 | `sim/main.cpp` | le simulateur : branche `ui/` (480×480, cadran rond, son `hello`) au simulateur commun `displays/common/host/lvgl_sim.*` |

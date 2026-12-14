@@ -120,11 +120,17 @@ extern "C" void app_main() {
 #endif
     beacon::Link::State state = link.state();
     bool saver_now = screen->saver_on();
+    // Tas de LVGL relevé à chaque bascule de l'économiseur (évènement qui
+    // revient) : un plancher qui monte d'une fois sur l'autre = une fuite.
+    lv_mem_monitor_t mem{};
+    if (saver_now != saver) lv_mem_monitor(&mem);
     lvgl_port_unlock();
     if (saver_now != saver) {
       saver = saver_now;
       board::backlight(saver ? kBacklightSaver : kBacklightOn);
-      serial::log("economiseur : %s", saver ? "allume" : "eteint");
+      serial::log("economiseur : %s (memoire lvgl : %u Kio utilises, max %u Kio, libre %u Kio, frag %u %%)",
+                  saver ? "allume" : "eteint", unsigned((mem.total_size - mem.free_size) / 1024),
+                  unsigned(mem.max_used / 1024), unsigned(mem.free_size / 1024), unsigned(mem.frag_pct));
     }
     if (state != shown) {
       shown = state;
